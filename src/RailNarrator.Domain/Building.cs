@@ -258,23 +258,15 @@ public static class MathsRegionDetector
             scores[i] = IsIsolatedLetter(text, i) ? (byte)2 : (byte)0;
         }
 
-        // A symbol with a sub- or superscript: one letter standing as a word of its own, perhaps
-        // under a maths accent, followed directly by a glyph set below or above the line ("y1",
-        // "yn", "yˆt+1", "σ2"). The letter is part of the expression, and it is evidence as good
-        // as a strong symbol: a footnote mark or an ordinal sits on a word or a number, and an
-        // initial ("R. G.") has nothing after it.
+        // A symbol with a sub- or superscript ("y1", "yn", "yˆt+1", "σ2") is evidence as good as a
+        // strong symbol; the letter, its accents and its script are part of the expression.
         var scriptedSymbol = new bool[text.Length];
         if (glyphs is not null && options.UseScriptSizeCues)
         {
-            for (int i = 0; i + 1 < text.Length; i++)
+            foreach (var script in Scripts(text, glyphs))
             {
-                if (!char.IsLetter(text[i]) || IsMathsAccent(text[i])) continue;
-                if (i > 0 && !(char.IsWhiteSpace(text[i - 1]) || text[i - 1] is '(' or '[' or ',' or '=' or '+' or '-' or '/' or '|')) continue;
-                int next = i + 1;
-                while (next < text.Length && IsMathsAccent(text[next])) next++;
-                if (next >= text.Length || !IsScriptOf(text, glyphs, i, next)) continue;
-                scriptedSymbol[i] = true;
-                for (int k = i; k <= next; k++) scores[k] = Math.Max(scores[k], (byte)2);
+                scriptedSymbol[script.Symbol] = true;
+                for (int k = script.Symbol; k < script.Range.End; k++) scores[k] = Math.Max(scores[k], (byte)2);
             }
         }
 
@@ -322,48 +314,138 @@ public static class MathsRegionDetector
     private static bool IsTall(char c) => char.IsUpper(c) || char.IsDigit(c) || c is 'b' or 'd' or 'f' or 'h' or 'k' or 'l' or 't' or 'i' or 'j';
 
     /// <summary>
-    /// True when the glyph at <paramref name="next"/> is set as a subscript or superscript of the
-    /// letter at <paramref name="symbol"/>: right beside it, smaller than a glyph of its kind on the
-    /// row, and with its bottom clearly below the baseline or clearly above it. Size and baseline
-    /// are measured where the letter is, from the letters and digits around it on its row (italic
-    /// "f" and other descenders aside); a glyph cue's own <see cref="GlyphCue.LineBaselineY"/> is
-    /// the line's lowest ink, descenders included, and a run's glyphs can come from several pages,
-    /// so nothing is taken from elsewhere.
+    /// The subscripts and superscripts set on a symbol in <paramref name="text"/>: one letter
+    /// standing as a word of its own, perhaps under a maths accent, followed directly by glyphs set
+    /// below or above the line ("y1", "yn", "yˆt+1", "σ2", "T−1/2"). A footnote mark or an ordinal
+    /// sits on a word or a number, and an initial ("R. G.") has nothing after it, so neither counts.
     /// </summary>
-    private static bool IsScriptOf(string text, IReadOnlyList<GlyphCue> glyphs, int symbol, int next)
+    /// <param name="text">The prose run.</param>
+    /// <param name="glyphs">One cue per character of <paramref name="text"/>.</param>
+    /// <returns>Each script's characters (not its symbol's), in text order, and whether it is raised.</returns>
+    public static IReadOnlyList<ScriptSpan> FindScripts(string text, IReadOnlyList<GlyphCue> glyphs)
     {
-        char c = text[next];
-        // A sign is not a script on its own: "C++" raises its pluses, and a hyphen sits above the baseline.
-        if (!char.IsLetterOrDigit(c)) return false;
-        PageRect s = glyphs[symbol].Rect, n = glyphs[next].Rect;
-        float size = glyphs[symbol].LineMedianHeight;
-        if (size <= 0f || s.Height <= 0f || n.Height <= 0f) return false;
-        // Beside the letter: past its middle (the halves of a ligature share one box), not a word's
-        // width away, and on its row.
-        if (n.Left < s.MidX || n.Left - s.Right > size || n.Top > s.Bottom || n.Bottom < s.Top) return false;
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(glyphs);
+        if (glyphs.Count != text.Length)
+            throw new ArgumentException($"Expected {text.Length} glyph cues, got {glyphs.Count}.", nameof(glyphs));
+        return Scripts(text, glyphs).Select(s => new ScriptSpan(s.Range, s.Raised)).ToList();
+    }
 
-        var tall = new List<float>();
-        var small = new List<float>();
-        var bottoms = new List<float>();
+    private readonly record struct FoundScript(int Symbol, TextRange Range, bool Raised);
+
+    private static List<FoundScript> Scripts(string text, IReadOnlyList<GlyphCue> glyphs)
+    {
+        var found = new List<FoundScript>();
+        for (int i = 0; i + 1 < text.Length; i++)
+        {
+            // A closing bracket can carry a power too: "λ(1 − λ)k".
+            bool bracket = text[i] is ')' or ']';
+            if (!bracket && (!char.IsLetter(text[i]) || IsMathsAccent(text[i]))) continue;
+            if (!bracket && i > 0 && !(char.IsWhiteSpace(text[i - 1]) || text[i - 1] is '(' or '[' or ',' or '=' or '+' or '-' or '−' or '/' or '|')) continue;
+            if (bracket && !BracketsNotation(text, i)) continue;
+            int first = i + 1;
+            while (first < text.Length && IsMathsAccent(text[first])) first++;
+            // A power on a bracket can be a word space away in the text, though its ink touches.
+            if (bracket && first + 1 < text.Length && text[first] == ' '
+                && glyphs[first + 1].Rect.Left - glyphs[i].Rect.Right < glyphs[i].LineMedianHeight * 0.5f)
+                first++;
+            if (first >= text.Length || Measure(text, glyphs, i) is not { } row) continue;
+            // A sign is not a script on its own: "C++" raises its pluses, and a hyphen sits above the baseline.
+            if (!char.IsLetterOrDigit(text[first])) continue;
+            PageRect s = glyphs[i].Rect, n = glyphs[first].Rect;
+            // Beside the letter: past its middle (the halves of a ligature share one box), not a
+            // word's width away, and on its row.
+            if (n.Left < s.MidX || n.Left - s.Right > row.Size || n.Top > s.Bottom || n.Bottom < s.Top) continue;
+            int direction = row.Direction(text[first], n);
+            if (direction == 0 || bracket && direction > 0) continue;
+
+            // The script goes on while its glyphs stay set off the same way: "t+1", "−1/2".
+            int end = first + 1;
+            while (end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] is not (',' or '.' or ';' or ':' or ')' or ']')
+                   && glyphs[end].Rect.Left >= glyphs[end - 1].Rect.Left
+                   && row.Direction(text[end], glyphs[end].Rect, signsToo: true) == direction)
+                end++;
+            while (end > first + 1 && !char.IsLetterOrDigit(text[end - 1])) end--;
+            found.Add(new FoundScript(i, TextRange.FromBounds(first, end), direction < 0));
+            i = end - 1;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// True when the bracketed group closing at <paramref name="close"/> is notation, "(1 − λ)": a
+    /// symbol in it and no word. A footnote mark after "(see Smith)" or "(1993)" is not a power.
+    /// </summary>
+    private static bool BracketsNotation(string text, int close)
+    {
+        char open = text[close] == ')' ? '(' : '[';
+        int start = text.LastIndexOf(open, close);
+        if (start < 0 || close - start > 40) return false;
+        int letters = 0;
+        bool symbol = false;
+        for (int k = start + 1; k < close; k++)
+        {
+            letters = char.IsLetter(text[k]) ? letters + 1 : 0;
+            if (letters >= 3) return false;
+            symbol |= char.IsLetter(text[k]);
+        }
+        return symbol;
+    }
+
+    /// <summary>
+    /// Where a symbol's row sits: its baseline and the height of its tall and its small glyphs,
+    /// measured from the letters and digits around the symbol on its row (italic "f" and other
+    /// descenders aside). A glyph cue's own <see cref="GlyphCue.LineBaselineY"/> is the line's
+    /// lowest ink, descenders included, and a run's glyphs can come from several pages, so nothing
+    /// is taken from elsewhere.
+    /// </summary>
+    private static Row? Measure(string text, IReadOnlyList<GlyphCue> glyphs, int symbol)
+    {
+        PageRect s = glyphs[symbol].Rect;
+        float size = glyphs[symbol].LineMedianHeight;
+        if (size <= 0f || s.Height <= 0f) return null;
+        var near = new List<(bool Tall, PageRect Rect)>();
         for (int k = Math.Max(0, symbol - 16); k < Math.Min(text.Length, symbol + 17); k++)
         {
             char ck = text[k];
-            if (k == next || !char.IsLetterOrDigit(ck) || IsMathsAccent(ck)) continue;
+            if (!char.IsLetterOrDigit(ck) || IsMathsAccent(ck) || HasDescender(ck)) continue;
             var r = glyphs[k].Rect;
             if (r.Height <= 0f || Math.Abs(r.MidY - s.MidY) > size * 1.5f || Math.Abs(r.Left - s.Left) > size * 25f) continue;
-            if (HasDescender(ck)) continue;
-            (IsTall(ck) ? tall : small).Add(r.Height);
-            bottoms.Add(r.Bottom);
+            near.Add((IsTall(ck), r));
         }
-        var kind = IsTall(c) ? tall : small;
-        if (kind.Count < 2 || bottoms.Count < 4) return false;
-        if (n.Height >= Median(kind) * 0.88f) return false;
+        // Only glyphs near full size for their kind say where the row is: a stretch of notation can
+        // hold more script glyphs than glyphs on the line ("et+1 = yt+1 − yˆt+1").
+        float maxTall = near.Where(x => x.Tall).Select(x => x.Rect.Height).DefaultIfEmpty(0f).Max();
+        float maxSmall = near.Where(x => !x.Tall).Select(x => x.Rect.Height).DefaultIfEmpty(0f).Max();
+        var full = near.Where(x => x.Rect.Height >= (x.Tall ? maxTall : maxSmall) * 0.85f).ToList();
+        var tall = full.Where(x => x.Tall).Select(x => x.Rect.Height).ToList();
+        var small = full.Where(x => !x.Tall).Select(x => x.Rect.Height).ToList();
+        var bottoms = full.Select(x => x.Rect.Bottom).ToList();
+        if (bottoms.Count < 4) return null;
+        return new Row(Median(bottoms), tall.Count >= 2 ? Median(tall) : null, small.Count >= 2 ? Median(small) : null, size);
+    }
 
-        // The baseline: the median bottom of the row's glyphs that are not themselves small.
-        float baseline = Median(bottoms);
-        float drop = n.Bottom - baseline;   // page y grows downwards
-        if (drop > size * 0.2f) return !HasDescender(c);
-        return drop < -size * 0.45f;
+    private sealed record Row(float Baseline, float? Tall, float? Small, float Size)
+    {
+        /// <summary>
+        /// 1 when <paramref name="c"/> is set as a subscript (smaller than its kind on the row, its
+        /// bottom clearly below the baseline), -1 as a superscript (its bottom clearly above), else 0.
+        /// A letter with a descender reaches below the baseline in any case and is not judged
+        /// lowered. A sign, inside a script only, is judged by where it sits.
+        /// </summary>
+        public int Direction(char c, PageRect glyph, bool signsToo = false)
+        {
+            if (glyph.Height <= 0f) return 0;
+            if (char.IsLetterOrDigit(c))
+            {
+                if ((IsTall(c) ? Tall : Small) is not { } normal || glyph.Height >= normal * 0.88f) return 0;
+            }
+            else if (!signsToo || c is not ('+' or '-' or '−' or '*' or '/' or '′' or '='))
+                return 0;
+            float drop = glyph.Bottom - Baseline;   // page y grows downwards
+            if (drop > Size * 0.2f) return HasDescender(c) ? 0 : 1;
+            return drop < -Size * 0.45f ? -1 : 0;
+        }
     }
 
     private static float Median(List<float> values)

@@ -1290,10 +1290,12 @@ public sealed class ReadingUnitBuilder
     // Inline maths detected in the run being cut, in run offsets. Filled while regions are
     // classified, read when the prose units around it are made.
     private readonly List<TextRange> _detectedInlineMaths = [];
+    private readonly List<ScriptSpan> _detectedScripts = [];
 
     private IReadOnlyList<ReadingUnit> CutUnits(ReadingRun run, ExtractionSnapshot snapshot)
     {
         _detectedInlineMaths.Clear();
+        _detectedScripts.Clear();
         string text = run.AsString();
         var units = new List<ReadingUnit>();
         int unitSeq = 0;
@@ -1584,6 +1586,9 @@ public sealed class ReadingUnitBuilder
         IReadOnlyList<TextRange> inline = glyphs.Count == slice.Length
             ? MathsRegionDetector.DetectInline(slice, glyphs, _options.MathsOptions)
             : MathsRegionDetector.DetectInline(slice, null, _options.MathsOptions);
+        if (glyphs.Count == slice.Length && _options.MathsOptions.UseScriptSizeCues)
+            foreach (var script in MathsRegionDetector.FindScripts(slice, glyphs))
+                _detectedScripts.Add(script with { Range = new TextRange(from + script.Range.Start, script.Range.Length) });
 
         // Apply manual overrides to inline detection too.
         var forcedMaths = new List<TextRange>();
@@ -1676,7 +1681,16 @@ public sealed class ReadingUnitBuilder
         }
 
         var anchors = BuildAnchors(glyphs, snapshot, seq, kind);
-        var (original, fragments, lineBreakOffsets) = ExtractOriginal(glyphs, anchors);
+        var (original, fragments, lineBreakOffsets, offsets) = ExtractOriginal(glyphs, anchors);
+
+        // The scripts inside this unit, from the run's offsets to the unit's text.
+        var scripts = new List<ScriptSpan>();
+        foreach (var script in _detectedScripts)
+        {
+            if (script.Range.Start < range.Start || script.Range.End > range.End) continue;
+            if (!offsets.TryGetValue(script.Range.Start, out int start) || !offsets.TryGetValue(script.Range.End - 1, out int last)) continue;
+            if (last >= start) scripts.Add(script with { Range = TextRange.FromBounds(start, last + 1) });
+        }
 
         var warnings = new List<string>();
         if (glyphs.Count > 0 && glyphs.All(x => x.Glyph.FromOcr))
@@ -1707,6 +1721,7 @@ public sealed class ReadingUnitBuilder
         {
             SourceFragments = fragments,
             LineBreakOffsets = lineBreakOffsets,
+            Scripts = scripts,
         };
     }
 
@@ -1717,16 +1732,18 @@ public sealed class ReadingUnitBuilder
     /// character came from and where a space stands in for a line break. A line-break space belongs
     /// to the fragment that follows it, so no fragment is left pointing only at whitespace.
     /// </summary>
-    private static (string Text, IReadOnlyList<UnitSourceFragment> Fragments, IReadOnlyList<int> LineBreakOffsets) ExtractOriginal(
+    /// <returns>The text, its fragments and line breaks, and where each run index landed in the text.</returns>
+    private static (string Text, IReadOnlyList<UnitSourceFragment> Fragments, IReadOnlyList<int> LineBreakOffsets, Dictionary<int, int> Offsets) ExtractOriginal(
         List<(RunGlyph Glyph, int RunIndex)> glyphs, IReadOnlyList<SourceAnchor> anchors)
     {
-        if (glyphs.Count == 0) return ("", [], []);
+        var offsets = new Dictionary<int, int>();
+        if (glyphs.Count == 0) return ("", [], [], offsets);
 
         var sb = new System.Text.StringBuilder(glyphs.Count);
         var fragments = new List<UnitSourceFragment>();
         var breaks = new List<int>();
         (int PageIndex, int LineOrdinal, string? LineId)? lastLine = null;
-        foreach (var (g, _) in glyphs)
+        foreach (var (g, runIndex) in glyphs)
         {
             var line = (g.PageIndex, g.LineOrdinal, g.LineId);
             if (lastLine is { } previous && previous != line)
@@ -1735,6 +1752,7 @@ public sealed class ReadingUnitBuilder
                 sb.Append(' ');
             }
             int offset = sb.Length;
+            offsets[runIndex] = offset;
             sb.Append(g.Character);
             // SourceIndex comes from extraction, not a guessed character count. Spaces and
             // line breaks remain in the text but need no highlight geometry of their own.
@@ -1750,7 +1768,8 @@ public sealed class ReadingUnitBuilder
         return (text,
             fragments.Where(f => f.OriginalRange.Start >= trim && f.OriginalRange.End <= trim + text.Length)
                 .Select(f => f with { OriginalRange = new TextRange(f.OriginalRange.Start - trim, f.OriginalRange.Length) }).ToArray(),
-            breaks.Where(i => i >= trim && i < trim + text.Length).Select(i => i - trim).ToArray());
+            breaks.Where(i => i >= trim && i < trim + text.Length).Select(i => i - trim).ToArray(),
+            offsets.Where(o => o.Value >= trim && o.Value < trim + text.Length).ToDictionary(o => o.Key, o => o.Value - trim));
     }
 
     private static IReadOnlyList<SourceAnchor> BuildAnchors(

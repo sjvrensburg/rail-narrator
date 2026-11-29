@@ -2182,3 +2182,27 @@ threads meeting.
    of 6, the sentence above spoken as "y one through y n … y hat sub t plus one".
    *Not verified:* with Heron (block roles do not change the glyphs this reads); scanned pages,
    whose OCR boxes may not keep scripts apart; a corpus outside statistics.
+
+127. **Subscripts and superscripts read as maths in a sentence read as printed**
+   (`fix/inline-maths-scripts`, 2026-11-29). Without a language model a sentence with maths in it
+   is read as printed, and a text layer sets scripts on the line: "observations y1, . . . , yn
+   and want a forecast yˆt+1" was spoken "y1", "yn", "yˆt+one". The unit builder now keeps each
+   script it finds on the page (`ReadingUnit.Scripts`: its characters and whether it is raised;
+   a script goes on while its glyphs stay set off the same way, "t+1", "−1/2"), and the planner
+   reads them as the rule reader reads a formula: "y sub one", "y sub one one" (subscript digits
+   are indices), "y hat sub t plus one", "s squared", "to the fourth power", "to the k-th power",
+   each word mapped to the characters it reads. A spacing hat, tilde, bar, dot or check after a
+   lone letter is read ("x bar") with or without geometry. Two changes to detection came with it:
+   the row is measured from glyphs near full size for their kind ("et+1 = yt+1 − yˆt+1" has more
+   script glyphs than line glyphs, and its median bottom was a subscript's), and a closing
+   bracket can carry a power ("λ(1 − λ)k", a word space away in the text) when the group holds a
+   symbol and no word, so "(1993) 3" and "(see Smith) 3" are footnote marks. `ProsePipeline` is
+   now `prose/18-scripts-read-sub-and-power`.
+   *Checked here:* the sample narrated with the formula model and with nothing set up reads "y
+   sub one, . . . , y sub n and want a forecast y hat sub t plus one", "lambda(one - lambda) to
+   the k-th power" and "e sub t plus one = y sub t plus one-y hat sub t plus one", and the first
+   sentence is now word-timed (Phonon). On the 16 PDFs of entry 126, 111 sentences are flagged
+   beyond `main`'s and none lost; against entry 126, eight more (notation and tables of it) and
+   four short display-equation fragments fewer. Tests: `ScriptReadingTests`, `ScriptedSymbolTests`.
+   *Not done:* "=" and a minus sign set between operands are still read as printed ("plus
+   one = y", "one-y hat"); whether an engine voices "=" was not checked.

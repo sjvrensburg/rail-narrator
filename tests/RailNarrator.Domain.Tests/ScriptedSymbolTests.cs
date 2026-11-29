@@ -9,7 +9,7 @@ namespace RailNarrator.Domain.Tests;
 /// strong-symbol rule used to read it as prose: the sentence was read as printed even with a
 /// language model, "yˆt+one" included. The geometry here follows what pdfTeX's Latin Modern gives
 /// at 11 pt (measured on the website's sample note): a subscript about 72 % of its class's height,
-/// its bottom 1.5 pt below the baseline.
+/// its bottom 1.5 pt below the baseline; a superscript's bottom about 4 pt above it.
 /// </summary>
 public sealed class ScriptedSymbolTests
 {
@@ -30,8 +30,8 @@ public sealed class ScriptedSymbolTests
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (char.IsWhiteSpace(c)) { rects.Add(new PageRect(x, Baseline, x, Baseline)); x += 4f; continue; }
-            bool tall = char.IsUpper(c) || char.IsDigit(c) || "bdfhklti".Contains(c);
+            if (char.IsWhiteSpace(c) && marks[i] != 'n') { rects.Add(new PageRect(x, Baseline, x, Baseline)); x += 4f; continue; }
+            bool tall = char.IsUpper(c) || char.IsDigit(c) || "bdfhklti()λ".Contains(c);
             bool descends = "gjpqy".Contains(c);
             float height = tall ? 7.0f : descends ? 7.05f : 5.0f;
             float bottom = descends ? Baseline + 2.1f : Baseline;
@@ -39,7 +39,7 @@ public sealed class ScriptedSymbolTests
             switch (marks[i])
             {
                 case 's': height *= 0.72f; bottom = Baseline + 1.5f; width = 3f; break;
-                case 'u': height *= 0.72f; bottom = Baseline - 3.0f; width = 3f; break;
+                case 'u': height *= 0.72f; bottom = Baseline - 4.0f; width = 3f; break;   // LaTeX raises a superscript about 0.36 em
                 case 'c': height *= 0.75f; break;
                 case 'f': bottom = Baseline + 2.0f; height = 9.7f; break;
                 case 'a':
@@ -47,6 +47,7 @@ public sealed class ScriptedSymbolTests
                     rects.Add(new PageRect(letter.Left + 1.5f, letter.Top - 2.7f, letter.Right - 0.2f, letter.Top - 0.8f));
                     continue;
                 case 'l': rects.Add(rects[^1]); continue;
+                case 'n': rects.Add(new PageRect(x, Baseline, x, Baseline)); x += 0.8f; continue;   // a word space whose ink gap is narrow
             }
             rects.Add(new PageRect(x, bottom - height, x + width, bottom));
             x += width + 0.6f;
@@ -153,4 +154,53 @@ public sealed class ScriptedSymbolTests
         marks[text.IndexOf("fi", StringComparison.Ordinal) + 1] = 'l';
         Assert.False(HasMaths(text, new string(marks)));
     }
+
+    private static IReadOnlyList<ScriptSpan> Scripts(string text, string marks) => MathsRegionDetector.FindScripts(text, Line(text, marks));
+
+    private static string Marks(string text, params (string At, string Marks)[] set)
+    {
+        var marks = new string('.', text.Length).ToCharArray();
+        foreach (var (at, m) in set)
+        {
+            int start = text.IndexOf(at, StringComparison.Ordinal);
+            for (int k = 0; k < m.Length; k++) if (m[k] != '.') marks[start + k] = m[k];
+        }
+        return new string(marks);
+    }
+
+    [Fact]
+    public void AScriptRunsOnWhileItsGlyphsStaySetOff()
+    {
+        const string text = "and want a forecast yˆt+1 of the next value.";
+        var scripts = Scripts(text, Marks(text, ("yˆt+1", ".asss")));
+        var only = Assert.Single(scripts);
+        Assert.Equal("t+1", text.Substring(only.Range.Start, only.Range.Length));
+        Assert.False(only.Raised);
+    }
+
+    [Fact]
+    public void MoreScriptGlyphsThanLineGlyphs_StillFindTheBaseline()
+    {
+        // In "With et+1 = yt+1 − yˆt+1," the subscripts outnumber the glyphs on the line.
+        const string text = "With et+1 = yt+1 − yˆt+1, we minimise the sum of the errors";
+        var marks = Marks(text, ("et+1", ".sss"), ("yt+1", ".sss"), ("yˆt+1", ".asss"));
+        var scripts = Scripts(text, marks);
+        Assert.Equal(["t+1", "t+1", "t+1"], scripts.Select(x => text.Substring(x.Range.Start, x.Range.Length)).ToArray());
+    }
+
+    [Fact]
+    public void APowerOnABracket_EvenAWordSpaceAway()
+    {
+        const string text = "old is λ(1 − λ) k, so it shrinks with age.";
+        var scripts = Scripts(text, Marks(text, (") k", ".nu")));
+        var only = Assert.Single(scripts);
+        Assert.Equal("k", text.Substring(only.Range.Start, only.Range.Length));
+        Assert.True(only.Raised);
+    }
+
+    [Theory]
+    [InlineData("as Runkle (1993) 3 show for the data.")]
+    [InlineData("as was found (see Smith) 3 in the data.")]
+    public void AFootnoteMarkAfterABracket_IsNotAPower(string text)
+        => Assert.Empty(Scripts(text, Marks(text, (") 3", ".nu"))));
 }
