@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rail Narrator — PDFs read aloud, maths included</title>
+  <meta name="description" content="Rail Narrator reads a PDF aloud, highlights each word where it is printed and keeps it in view. Made for papers and technical documents: it can say what an equation means. Free and open source, for Linux, with a Windows preview.">
+  <meta name="author" content="Stéfan Janse van Rensburg">
+  <link rel="canonical" href="https://sjvrensburg.github.io/rail-narrator/">
+  <link rel="icon" href="img/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="img/logo.png" type="image/png">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sjvrensburg.github.io/rail-narrator/">
+  <meta property="og:title" content="Rail Narrator — PDFs read aloud, maths included">
+  <meta property="og:description" content="Reads a PDF aloud with the page in front of you: the word being spoken is highlighted where it is printed. Equations are read for meaning.">
+  <meta property="og:image" content="https://sjvrensburg.github.io/rail-narrator/img/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f4eee2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="system.css">
+  <link rel="stylesheet" href="style.css">
+  <noscript><style>[data-reveal]{opacity:1 !important;transform:none !important;} .needs-js{display:none !important;}</style></noscript>
+  <script>
+    (function () {
+      var stored = localStorage.getItem('rn-theme');
+      var theme = stored || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Rail Narrator",
+    "description": "A desktop application that reads a PDF aloud, highlights the passage being spoken in the page itself and follows it, with maths read for meaning.",
+    "url": "https://sjvrensburg.github.io/rail-narrator/",
+    "downloadUrl": "https://github.com/sjvrensburg/rail-narrator/releases/latest",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": ["Linux", "Windows"],
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "softwareVersion": "0.1.9",
+    "license": "https://opensource.org/licenses/MIT",
+    "author": { "@type": "Person", "name": "Stéfan Janse van Rensburg" },
+    "codeRepository": "https://github.com/sjvrensburg/rail-narrator"
+  }
+  </script>
+</head>
+<body>
+
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="header">
+    <div class="header__left">
+      <span class="header__logo brand"><img src="img/logo.svg" alt="" width="40" height="40"><span class="brand-wordmark">Rail Narrator</span></span>
+      <nav aria-label="Sections">
+        <a href="#listen">Listen</a>
+        <a href="#maths">Maths</a>
+        <a href="#features">Features</a>
+        <a href="#getting-started">Get Started</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="https://github.com/sjvrensburg/rail-narrator">GitHub</a>
+        <a href="https://sjvrensburg.github.io/railreader2/">RailReader2</a>
+      </nav>
+    </div>
+    <button class="theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch between light and dark" title="Switch between light and dark">
+      <span id="theme-icon" aria-hidden="true"></span>
+    </button>
+  </header>
+
+  <main id="main-content">
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="card card--leaf split">
+      <div class="hero__text">
+        <span class="badge-early" data-rise="1">Early release · v0.1</span>
+        <h1 class="headline-lg" data-rise="1">Papers, read aloud with the page <em class="italic-display">in front of you</em>.</h1>
+        <p class="hero__lede" data-rise="2">
+          Rail Narrator reads a PDF aloud. The word being spoken is highlighted where it is
+          printed, and the view follows it. Made for papers and technical documents, it can say
+          what an equation <em>means</em>, in the paper&rsquo;s own terms, instead of reading out symbols.
+        </p>
+        <ul class="feature-list" data-rise="3">
+          <li>Desktop app for Linux; Windows as a preview</li>
+          <li>Free &amp; open source (MIT)</li>
+          <li>Voices run on your computer</li>
+        </ul>
+        <div class="hero__buttons" data-rise="4">
+          <a href="https://github.com/sjvrensburg/rail-narrator/releases/latest" class="btn btn--primary">Download the latest release</a>
+          <a href="#listen" class="btn btn--secondary">Hear a sample</a>
+        </div>
+      </div>
+      <div class="hero__media" data-rise="4">
+        <div class="media-frame frame">
+          <img src="img/reading.webp" alt="Rail Narrator reading a one-page note aloud: the script of passages in the sidebar, and on the page the word being spoken, &lsquo;respond&rsquo;, outlined in amber" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}">
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Listen -->
+  <section class="section" id="listen">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">01</span>
+      <p class="kicker label-sm">Hear it</p>
+      <h2>Listen to a page</h2>
+      <p>
+        A one-page note, narrated by Rail Narrator and saved with the document, as it would be on
+        your computer. The highlight below is drawn from the word timings saved with the audio,
+        the way the app draws it. Choose a voice, or how the maths is read.
+      </p>
+    </div>
+
+    <div class="player card card--leaf" id="player" data-reveal>
+      <div class="player__viewport" id="viewport" aria-label="The page being read">
+        <div class="player__sheet" id="sheet">
+          <img src="samples/page-1.webp" alt="The sample note: A short note on exponential smoothing, with an introduction, a section deriving the smoothing recursion with two numbered equations, and a section on choosing the constant" width="1191" height="1684">
+          <svg id="overlay" viewBox="0 0 595.28 841.89" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+      </div>
+
+      <div class="player__side">
+        <div class="transport">
+          <button class="play-btn needs-js" id="play" type="button" aria-label="Play">
+            <svg id="play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          </button>
+          <div class="transport__track needs-js">
+            <input type="range" id="seek" min="0" max="160" step="0.1" value="0" aria-label="Position in the narration">
+            <div class="transport__time"><span id="t-now">0:00</span><span id="t-total">0:00</span></div>
+          </div>
+          <noscript><p>The interactive player needs JavaScript. The recordings can be played directly:
+            <a href="samples/maeve-claude.mp3">Maeve, maths by Claude</a>,
+            <a href="samples/maeve-formula.mp3">maths by the formula model</a>,
+            <a href="samples/maeve-nothing.mp3">nothing set up</a>.</p></noscript>
+        </div>
+
+        <fieldset class="choice needs-js">
+          <legend>Voice</legend>
+          <div class="chips" id="voices">
+            <button type="button" class="chip" data-voice="maeve">Maeve<small>Phonon · British</small></button>
+            <button type="button" class="chip" data-voice="hugh">Hugh<small>Phonon · British</small></button>
+            <button type="button" class="chip" data-voice="harper">Harper<small>Phonon · American</small></button>
+            <button type="button" class="chip" data-voice="easton">Easton<small>Phonon · American</small></button>
+            <button type="button" class="chip" data-voice="isabella">Isabella<small>Kokoro · British</small></button>
+            <button type="button" class="chip" data-voice="michael">Michael<small>Kokoro · American</small></button>
+          </div>
+        </fieldset>
+
+        <fieldset class="choice needs-js">
+          <legend>Maths</legend>
+          <div class="chips" id="maths-modes">
+            <button type="button" class="chip" data-maths="claude">Language model<small>Claude</small></button>
+            <button type="button" class="chip" data-maths="formula">Formula model<small>on your computer</small></button>
+            <button type="button" class="chip" data-maths="nothing">Nothing set up</button>
+          </div>
+          <p class="choice__hint" id="maths-hint"></p>
+        </fieldset>
+
+        <div class="now needs-js" id="now" aria-live="off">
+          <div class="now__tags" id="now-tags"></div>
+          <div class="now__text" id="now-text">Press play, or click a sentence on the page.</div>
+          <p class="now__why" id="now-why"></p>
+        </div>
+
+        <p class="player__foot">
+          The sample: <a href="samples/smoothing-note.pdf">smoothing-note.pdf</a>, written for this
+          page. <a href="#how-made">How these recordings were made</a>.
+        </p>
+      </div>
+    </div>
+
+    <details class="script needs-js" id="script">
+      <summary>The script: every passage, as spoken</summary>
+      <ol id="script-list"></ol>
+    </details>
+  </section>
+
+
+  <!-- Maths -->
+  <section class="section" id="maths">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">02</span>
+      <p class="kicker label-sm">Maths for meaning</p>
+      <h2>One equation, three ways</h2>
+      <p>
+        Text needs nothing more than a voice. Maths is read in one of three ways, and you choose
+        which. Here is the same sentence and equation from the sample, as each one reads it.
+      </p>
+    </div>
+
+    <figure class="equation-crop" data-reveal>
+      <img src="samples/eq1.webp" alt="From the sample: The forecast for the next period is a weighted average of the newest observation and the previous forecast: y-hat t plus 1 equals lambda y t plus (1 minus lambda) y-hat t. Equation (1)." width="920" height="126" loading="lazy">
+    </figure>
+
+    <div class="readings" data-reveal>
+      <article class="reading reading--plain">
+        <h3>With nothing set up</h3>
+        <p class="reading__what">An equation on a line of its own is announced, not read. A sentence with maths in it is read as printed, its subscripts and powers as maths (&ldquo;y sub one&rdquo;).</p>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-nothing.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:09</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> This equation could not be read reliably.</blockquote>
+      </article>
+      <article class="reading reading--para">
+        <h3>The formula model</h3>
+        <p class="reading__what">Reads the equation symbol by symbol. 594&nbsp;MB, runs on your computer and sends nothing out.</p>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-formula.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:13</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> y hat sub t plus one equals lambda y sub t plus the quantity one minus lambda, end quantity, y hat sub t</blockquote>
+      </article>
+      <article class="reading reading--para">
+        <h3>A language model</h3>
+        <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. A model on your own computer, or Claude (here).</p>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:17</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the new forecast, y hat sub t plus one, equals lambda times the latest observation, y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
+      </article>
+    </div>
+
+    <p class="honest" data-reveal>
+      A language model is set up by you: any OpenAI-compatible server on your own computer
+      (llama.cpp&rsquo;s <code>llama-server</code>, Ollama, LM Studio), which sends nothing out and
+      costs nothing, or Claude, which sends each passage with maths to Anthropic as a picture of
+      that part of the page with the text around it, paid for through your Anthropic account. A
+      passage spoken in other words than the page&rsquo;s is highlighted in violet, so it is plain
+      that what you hear is not what is printed.
+      <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/maths.md">Reading maths</a>
+      says what each choice downloads, sends and costs.
+    </p>
+  </section>
+
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" tabindex="-1" onclick="closeLightbox()">
+    <img id="lightbox-img" src="" alt="">
+  </div>
+
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">03</span>
+      <p class="kicker label-sm">What it does</p>
+      <h2>A narrator that knows where it is on the page</h2>
+      <p>It reads the page&rsquo;s structure first, so what you hear and what you see stay together.</p>
+    </div>
+
+    <div class="feature-rows">
+      <div class="feature-row" data-reveal>
+        <div class="feature-row__text">
+          <p class="feature-row__eyebrow label-sm">Reading aloud</p>
+          <h3>Your eyes and ears in the same place</h3>
+          <p>The passage being read is highlighted where it is printed. With a voice that times its words, the highlight moves word by word; the view follows the reading at any zoom.</p>
+          <p>Scroll away to look at a figure, and following pauses, then picks up again. Click any sentence to read from there. The script of every passage is in the sidebar.</p>
+        </div>
+        <div class="feature-row__media">
+          <figure class="frame"><img src="img/reading.webp" alt="Rail Narrator reading: the word &lsquo;respond&rsquo; outlined in amber on the page, with the passage being read selected in the script sidebar" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+        </div>
+      </div>
+
+      <div class="feature-row" data-reveal>
+        <div class="feature-row__text">
+          <p class="feature-row__eyebrow label-sm">Maths</p>
+          <h3>Equations, explained as they are read</h3>
+          <p>A language model looks at each equation and each sentence with maths in it, and the narrator says what it means. The maths is interpreted just before it is read, a few passages ahead, so a document opens at once.</p>
+          <p>Maths review shows what was recognised and what will be spoken, side by side. Correct it in your own words, or ask again.</p>
+        </div>
+        <div class="feature-row__media">
+          <figure class="frame"><img src="img/maths-review.webp" alt="A passage with an equation highlighted in violet, and the Maths review sidebar showing the recognised expression above the spoken version" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+        </div>
+      </div>
+
+      <div class="feature-row" data-reveal>
+        <div class="feature-row__text">
+          <p class="feature-row__eyebrow label-sm">Notes</p>
+          <h3>Take notes without losing your place</h3>
+          <p>Press <code>N</code> to note what was just read, or <code>H</code> to highlight it without stopping. Annotate mode (<code>Ctrl+E</code>) adds highlighters, underline, strikeout, sticky notes, a pen and boxes.</p>
+          <p>Your notes are kept beside the PDF, never written into it. Export them as Markdown, as an annotated copy of the PDF, or for RailReader2. Open a revised version of the paper and they follow you, placed by the words they quote.</p>
+        </div>
+        <div class="feature-row__media">
+          <figure class="frame"><img src="img/notes.webp" alt="Two highlights on the page, one with a note, listed in the Review notes sidebar with the words they quote" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+        </div>
+      </div>
+
+      <div class="feature-row" data-reveal>
+        <div class="feature-row__text">
+          <p class="feature-row__eyebrow label-sm">Set-up</p>
+          <h3>Nothing fetched until you say so</h3>
+          <p>Rail Narrator comes without speech models. The first time it starts, a set-up window takes you through a voice, the layout model and maths, and lists every download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
+          <p>Speech, layout and formula models run on your computer. Nothing leaves it unless you set up a remote maths endpoint yourself.</p>
+        </div>
+        <div class="feature-row__media">
+          <figure class="frame"><img src="img/setup-maths.webp" alt="The set-up window&rsquo;s maths step, explaining the three ways maths is read and what each sends and costs" loading="lazy" width="781" height="687" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+        </div>
+      </div>
+    </div>
+
+    <p class="more-label label-sm">And also</p>
+    <div class="features">
+      <div class="feature" data-reveal>
+        <h3>Skips what you would skip</h3>
+        <p>Contents pages and a first page&rsquo;s affiliations are passed over. With the layout model, so are running heads, page numbers, footnotes, references, figures and table cells; the sample above skips its header, page number and references.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Narrate a whole document ahead</h3>
+        <p><strong>File &rarr; Save narration with document&hellip;</strong> prepares every passage once and keeps it beside the PDF. From then on it plays with no language model and no speech engine; the player above plays such files.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Audiobooks</h3>
+        <p><strong>File &rarr; Export audiobook (M4B)&hellip;</strong> turns a saved narration into an audiobook with a chapter at each heading (needs <a href="https://ffmpeg.org/">ffmpeg</a>, which you install).</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Two speech engines</h3>
+        <p><strong>Phonon</strong> (71&nbsp;MB): fast, 25 British and American voices, each word highlighted as it is spoken. <strong>Kokoro</strong> (164&nbsp;MB): another set of voices, slower, with word timing as an extra download.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Word timing that is measured</h3>
+        <p>A word is highlighted only when its timing comes from the voice model itself or from a forced aligner. Where neither has it, the whole sentence is highlighted instead; a time is never guessed from the letters.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>From the command line</h3>
+        <p><code>rail-narrator narrate paper.pdf</code> prepares the narration; <code>rail-narrator export paper.pdf</code> writes the audiobook.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Colour filters</h3>
+        <p>High contrast, amber and invert, on the page only, as in RailReader2. Press <code>C</code> to cycle. Settings also has a high-contrast highlight.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Outline and sections</h3>
+        <p>The PDF&rsquo;s own outline is in the sidebar: choose a heading to read from it. The status bar names the section being read.</p>
+      </div>
+      <div class="feature" data-reveal>
+        <h3>Speed and position</h3>
+        <p>Play faster or slower without changing the voice&rsquo;s pitch. Close a document and it opens where you stopped.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="section">
+    <div class="divider" data-reveal>
+      <svg class="spark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C11.2 5 5 11.2 0 12C5 12.8 11.2 19 12 24C12.8 19 19 12.8 24 12C19 11.2 12.8 5 12 0Z"/></svg>
+    </div>
+    <p class="story-hook" data-reveal>
+      A companion to <a href="https://sjvrensburg.github.io/railreader2/">RailReader2</a>, the
+      rail-reading PDF viewer, and built on the same engine,
+      <a href="https://github.com/sjvrensburg/RailReaderCore">RailReaderCore</a>.
+    </p>
+  </section>
+
+
+  <!-- Getting started -->
+  <section class="section" id="getting-started">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">04</span>
+      <p class="kicker label-sm">Five minutes</p>
+      <h2>Getting Started</h2>
+    </div>
+    <ol class="steps" data-reveal>
+      <li>
+        <strong>Linux:</strong> download <code>rail-narrator-x86_64.AppImage</code> from the
+        <a href="https://github.com/sjvrensburg/rail-narrator/releases/latest">releases page</a>,
+        make it executable (<code>chmod +x rail-narrator-x86_64.AppImage</code>) and run it. It
+        includes everything it needs, sound included. An archive is there too; it needs
+        PortAudio (<code>libportaudio2</code> on Debian and Ubuntu, <code>portaudio</code> on Fedora).
+        Either needs a Linux from 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36).
+      </li>
+      <li>
+        <strong>Windows (preview):</strong> run <code>rail-narrator-setup-x64.exe</code>. It
+        installs for your user and needs no administrator rights; or unzip the
+        <code>win-x64</code> zip anywhere. Neither is code-signed, so SmartScreen may warn you:
+        choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+      </li>
+      <li>
+        <strong>Set up:</strong> the first start takes you through a voice (Phonon, 71&nbsp;MB,
+        recommended), the layout model (69&nbsp;MB, recommended) and maths, then downloads what
+        you chose. You can skip it and come back from <strong>Help &rarr; Set up Rail
+        Narrator&hellip;</strong>
+      </li>
+      <li>
+        Open a PDF with <strong>File &rarr; Open PDF&hellip;</strong> (<code>Ctrl+O</code>), or drop
+        one on the window, and press <strong>Space</strong>. A document is never read aloud until
+        you ask.
+      </li>
+    </ol>
+    <p class="note" data-reveal>
+      <strong>An early release.</strong> It works end to end on Linux, where it was developed. The
+      Windows build is built and tested automatically, but nobody has yet run it on a Windows PC:
+      please <a href="https://github.com/sjvrensburg/rail-narrator/issues">report what you find</a>.
+      English only, for now. Scanned PDFs are read through OCR, which has been tried on only a few
+      scans. <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/status.md">What has been verified</a>,
+      and how it was measured.
+    </p>
+  </section>
+
+
+  <!-- Shortcuts -->
+  <section class="section" id="shortcuts">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">05</span>
+      <p class="kicker label-sm">At your fingertips</p>
+      <h2>Keyboard Shortcuts</h2>
+      <p>Press <code>F1</code> in the app for the full list.</p>
+    </div>
+    <table class="shortcuts-table" data-reveal>
+      <thead class="sr-only"><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">Reading</th></tr>
+        <tr><td>Space</td><td>Play or pause</td></tr>
+        <tr><td>Ctrl+Right / Ctrl+Left</td><td>Next or previous passage</td></tr>
+        <tr><td>Ctrl+R</td><td>Replay the passage</td></tr>
+        <tr><td>Click a passage</td><td>Read from there</td></tr>
+        <tr><td>Escape</td><td>Back to the reading after browsing; otherwise pause</td></tr>
+      </tbody>
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">Following</th></tr>
+        <tr><td>Ctrl+F</td><td>Follow the reading on or off</td></tr>
+        <tr><td>F9</td><td>Resume following after browsing</td></tr>
+      </tbody>
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">Notes</th></tr>
+        <tr><td>N / Shift+N</td><td>Pause and write a note on the sentence just read / the whole passage</td></tr>
+        <tr><td>H / Shift+H</td><td>Highlight the sentence just read / the whole passage, without stopping</td></tr>
+        <tr><td>Ctrl+Enter</td><td>In a note: save it and read on</td></tr>
+        <tr><td>Ctrl+E</td><td>Annotate mode on or off</td></tr>
+        <tr><td>1 to 5</td><td>In annotate mode: choose a colour</td></tr>
+        <tr><td>Ctrl+Z / Ctrl+Shift+Z</td><td>Undo or redo an annotation</td></tr>
+      </tbody>
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">Page</th></tr>
+        <tr><td>Page Down / Page Up</td><td>Next or previous page (pauses following)</td></tr>
+        <tr><td>Ctrl+G</td><td>Go to a page</td></tr>
+        <tr><td>Ctrl+= / Ctrl+-</td><td>Zoom in or out</td></tr>
+        <tr><td>C</td><td>Next colour filter</td></tr>
+      </tbody>
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">Window</th></tr>
+        <tr><td>Ctrl+O</td><td>Open a PDF (or drop one on the window)</td></tr>
+        <tr><td>F6</td><td>Sidebar: outline, script, maths review, notes</td></tr>
+        <tr><td>Ctrl+,</td><td>Settings</td></tr>
+        <tr><td>F1</td><td>All keyboard shortcuts</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+
+  <!-- How the samples were made -->
+  <section class="section" id="how-made">
+    <div class="section__head" data-reveal>
+      <span class="folio label-sm">06</span>
+      <p class="kicker label-sm">The fine print</p>
+      <h2>How these recordings were made</h2>
+    </div>
+    <div class="story" data-reveal>
+      <p>
+        The sample note was written for this page and typeset with LaTeX. Each recording is the
+        file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
+        with the Docling Heron layout model; the formula model read the equations where it is
+        named, and Claude (<code>claude-opus-5-5</code>) where it is named. Its audio was
+        converted to MP3 for the web, and nothing was edited or re-recorded.
+      </p>
+      <p>
+        The word highlights are the timings saved with each passage: from the voice model&rsquo;s
+        own attention (Phonon) or its phoneme durations (Kokoro). No forced aligner was installed.
+        A passage without word timing (a maths passage, or one the engine could not time
+        word for word) is highlighted whole, as in the app.
+      </p>
+      <p>
+        Without a language model, a sentence with maths in it is read as printed, with the
+        subscripts and powers found on the page read as such: &ldquo;observations y sub one,
+        &hellip;, y sub n&rdquo;. A language model says what the sentence means instead, in words
+        that can differ from one run to the next. The script lists every passage exactly as spoken.
+      </p>
+    </div>
+  </section>
+
+  </main>
+
+  <footer class="footer">
+    <p>
+      Rail Narrator &mdash;
+      <a href="https://github.com/sjvrensburg/rail-narrator">source</a> &middot;
+      <a href="https://github.com/sjvrensburg/rail-narrator/releases">releases</a> &middot;
+      <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/maths.md">reading maths</a> &middot;
+      <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/status.md">status</a> &middot;
+      <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/packaging/THIRD-PARTY-NOTICES.txt">third-party notices</a> &middot;
+      <a href="https://sjvrensburg.github.io/railreader2/">RailReader2</a> &middot;
+      MIT License
+    </p>
+  </footer>
+
+  <script src="player.js"></script>
+  <script>
+    var _lightboxTrigger = null;
+    function openLightbox(img) {
+      _lightboxTrigger = img;
+      var lb = document.getElementById('lightbox');
+      var lbImg = document.getElementById('lightbox-img');
+      lbImg.src = img.src;
+      lbImg.alt = img.alt;
+      lb.classList.add('active');
+      lb.focus();
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('active');
+      if (_lightboxTrigger) { _lightboxTrigger.focus(); _lightboxTrigger = null; }
+    }
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLightbox(); });
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      document.getElementById('theme-icon').textContent = theme === 'dark' ? '☀️' : '🌙';
+    }
+    function toggleTheme() {
+      var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('rn-theme', next);
+      applyTheme(next);
+    }
+    applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
+
+    (function () {
+      var els = document.querySelectorAll('[data-reveal]');
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || !('IntersectionObserver' in window)) {
+        els.forEach(function (el) { el.classList.add('reveal-in'); });
+        return;
+      }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { entry.target.classList.add('reveal-in'); io.unobserve(entry.target); }
+        });
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+      els.forEach(function (el) { io.observe(el); });
+    })();
+  </script>
+</body>
+</html>

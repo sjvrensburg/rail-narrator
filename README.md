@@ -5,6 +5,8 @@ page itself and keeps that passage in view. It is made for papers and technical 
 mathematics included: instead of reading out symbols, it can say what an equation *means*, in the
 paper's own terms.
 
+Hear it read a page, maths included, on its [website](https://sjvrensburg.github.io/rail-narrator/).
+
 It is a companion to [RailReader2](https://github.com/sjvrensburg/railreader2) and is built on the
 same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore).
 

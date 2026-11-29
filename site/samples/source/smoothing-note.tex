@@ -1,0 +1,76 @@
+% The document the website's audio samples read. Written for the site (MIT, like the rest of the
+% repository); typeset with `pdflatex smoothing-note.tex`. See site/samples/README.md.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape A short note on exponential smoothing}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\title{\bfseries A short note on exponential smoothing}
+\author{A Rail Narrator sample document}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent Exponential smoothing forecasts a series from a weighted average of its past, with
+weights that fade as the observations grow older. This note derives the weights, shows how the
+single smoothing constant is chosen, and says when the method should not be used.
+\end{abstract}
+
+\section{Introduction}
+
+A forecaster who watches a noisy series has two wishes that pull against each other. The
+forecast should respond quickly when the level of the series moves, and it should ignore the
+noise that moves it from one period to the next. Suppose we have observations
+$y_1, \dots, y_n$ and want a forecast $\hat{y}_{t+1}$ of the next value. Averaging every
+observation ignores the noise but responds slowly; using only the latest value responds at once
+but passes all of the noise on.
+
+\section{The smoothing recursion}
+
+Exponential smoothing settles the conflict with one constant $\lambda$ between zero and one. The
+forecast for the next period is a weighted average of the newest observation and the previous
+forecast:
+\begin{equation}
+  \hat{y}_{t+1} = \lambda y_t + (1 - \lambda)\,\hat{y}_t .
+  \label{eq:recursion}
+\end{equation}
+Substituting the recursion into itself, again and again, writes the forecast in terms of the
+observations alone:
+\begin{equation}
+  \hat{y}_{t+1} = \lambda \sum_{k=0}^{t-1} (1 - \lambda)^{k}\, y_{t-k} + (1 - \lambda)^{t}\, \hat{y}_1 .
+  \label{eq:weights}
+\end{equation}
+The weight on an observation $k$ periods old is $\lambda(1-\lambda)^k$, so it shrinks
+geometrically with age. A value of $\lambda$ close to one follows the series closely; a value
+close to zero smooths it heavily.
+
+\section{Choosing the constant}
+
+The constant is usually chosen to make the one-step forecast errors small. With
+$e_{t+1} = y_{t+1} - \hat{y}_{t+1}$, we minimise the sum of squared errors
+\begin{equation}
+  S(\lambda) = \sum_{t=1}^{n-1} e_{t+1}^{2}
+\end{equation}
+over the interval from zero to one, which a simple grid search does well enough. The method
+assumes that the series has no trend and no season. When it has either, the forecasts lag behind,
+and a method with a separate trend term, such as Holt's, should be used instead.
+
+\section*{References}
+\small
+\noindent Brown, R. G. (1959). \textit{Statistical Forecasting for Inventory Control}.
+McGraw-Hill, New York.\par
+\noindent Holt, C. C. (2004). Forecasting seasonals and trends by exponentially weighted moving
+averages. \textit{International Journal of Forecasting}, 20(1), 5--10.\par
+
+\end{document}

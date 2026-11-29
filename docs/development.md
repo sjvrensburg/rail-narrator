@@ -135,6 +135,20 @@ model and voices only, from `tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1`),
 `THIRD-PARTY-NOTICES.txt`. Models are never included. ffmpeg is never bundled on any platform:
 audiobook export runs the ffmpeg the reader installed, so its licence binds no one here.
 
+## The website
+
+`site/` is the project's website (<https://sjvrensburg.github.io/rail-narrator/>), plain HTML and
+CSS in RailReader2's Folio style (`system.css` is RailReader2's, unchanged; `style.css` is its
+`style.css` with this site's parts added). `.github/workflows/pages.yml` publishes it to GitHub
+Pages when `site/` changes on `main`; the repository's Pages source must be *GitHub Actions*. To
+look at it locally, serve `site/` with a server that honours Range requests (Python's
+`http.server` does not, and an MP3 cannot then be seeked).
+
+Its audio samples are real saved narrations of a note written for the site, and its player draws
+the highlight from their saved timings by the app's rules; `site/samples/README.md` says how each
+was made and how to make them again. A change to how the app reads or highlights is a reason to
+remake them, and its screenshots (`site/img/`), taken from the app with the headless harness above.
+
 ## Known limitations (technical)
 
 See `docs/status.md` for the full list. The headline items:
