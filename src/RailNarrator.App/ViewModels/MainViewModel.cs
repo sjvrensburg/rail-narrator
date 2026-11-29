@@ -140,6 +140,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         GoToPage = new RelayCommand(() => GoToPageRequested?.Invoke(), () => HasDocument);
         ReloadDocument = new RelayCommand(() => _documentPath is { } open ? LoadDocumentAsync(open) : Task.CompletedTask,
             () => HasDocument && !Busy, OnCommandError);
+        ReloadFromPages = new RelayCommand(ReloadWithOrWithoutSavedNarration,
+            () => HasDocument && !Busy && (PlaysSavedNarration || _readFromPagesPath is not null), OnCommandError);
+        DeleteSavedNarration = new RelayCommand(AskToDeleteSavedNarration,
+            () => HasDocument && !Busy && HasSavedNarrationFile && _narration is null, OnCommandError);
         MarkAsMaths = new RelayCommand(() => RegionOverrideRequested?.Invoke(true), () => HasDocument && Playback.ActiveCue is not null);
         RestoreAsProse = new RelayCommand(() => RegionOverrideRequested?.Invoke(false), () => HasDocument && Playback.ActiveCue is not null);
         RefreshRecent();
@@ -1870,7 +1874,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Coordinator.ForgetRecording();
         _savedNarration?.Dispose();
         _savedNarration = null;
-        OnPropertyChanged(nameof(PlaysSavedNarration));
+        _readFromPagesPath = null;
+        HasSavedNarrationFile = false;
+        SavedNarrationChanged();
         DetachReview();
         // No document, no progress: the coordinator keeps its plan, and its last snapshot with it.
         Playback = Playback with { SegmentId = null, SegmentIndex = 0, SegmentCount = 0, PositionSeconds = 0,
@@ -2227,6 +2233,27 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>File ▸ Reload: opens the open document again, which applies maths region corrections.</summary>
     public RelayCommand ReloadDocument { get; }
 
+    /// <summary>
+    /// File ▸ Reload without the saved narration: the document read from its pages and planned
+    /// afresh, with the narration saved beside it left where it is. Once that is done the same
+    /// item goes back: Reload with the saved narration.
+    /// </summary>
+    public RelayCommand ReloadFromPages { get; }
+
+    public string ReloadFromPagesHeader
+        => _readFromPagesPath is not null ? "Reload _with the saved narration" : "Reload _without the saved narration";
+
+    private Task ReloadWithOrWithoutSavedNarration()
+    {
+        if (_documentPath is not { } open) return Task.CompletedTask;
+        if (_readFromPagesPath is null) return LoadDocumentAsync(open, fromPages: true);
+        _readFromPagesPath = null;
+        return LoadDocumentAsync(open);
+    }
+
+    /// <summary>File ▸ Delete the saved narration…</summary>
+    public RelayCommand DeleteSavedNarration { get; }
+
     /// <summary>Maths ▸ Mark this passage as maths / as prose; the window resolves the passage's regions.</summary>
     public RelayCommand MarkAsMaths { get; }
     public RelayCommand RestoreAsProse { get; }
@@ -2263,9 +2290,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// thread between awaits, which froze the window for a couple of seconds at the end of every
     /// load — exactly when a progress display has to keep moving.
     /// </remarks>
-    public async Task LoadDocumentAsync(string path)
+    /// <param name="fromPages">
+    /// Read the pages and plan afresh although a narration is saved beside the document. It holds
+    /// for later reloads of the same document too, until it is narrated again, closed or replaced
+    /// by another: a reload asked for by a maths correction must not go back to the recording.
+    /// </param>
+    public async Task LoadDocumentAsync(string path, bool fromPages = false)
     {
         if (!File.Exists(path)) { StatusMessage = $"No such file: {path}"; return; }
+        fromPages = fromPages || SamePath(_readFromPagesPath, path);
         // Re-entrancy: argv/menu/keyboard/drop can all call this directly. Said, not swallowed: a
         // dropped file or a recent document that silently does nothing looks broken.
         if (Busy) { StatusMessage = $"Wait for the current task to finish, then open {Path.GetFileName(path)} again."; return; }
@@ -2299,10 +2332,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             var cachedPlan = await _services.PlanStore.TryGetPlanAsync(hash);
             // A narration saved beside the document is the script and the audio already made: it is
             // read from, and neither the maths model nor the speech engine is asked.
-            var (saved, savedProblem) = await Task.Run(() =>
+            var (saved, savedProblem, narrationOnDisk) = await Task.Run(() =>
             {
-                var opened = SavedNarration.TryOpen(SavedNarration.PathFor(path), hash, out string? problem);
-                return (opened, problem);
+                string narrationPath = SavedNarration.PathFor(path);
+                bool onDisk = File.Exists(narrationPath);
+                // Left alone when the reader asked for the pages: neither opened nor judged.
+                if (fromPages) return ((SavedNarration?)null, (string?)null, onDisk);
+                var opened = SavedNarration.TryOpen(narrationPath, hash, out string? problem);
+                return (opened, problem, onDisk);
             });
             pendingNarration = saved;
             if (savedProblem is not null)
@@ -2418,7 +2455,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _savedNarration = saved;
             pendingNarration = null;
             committed = true;
-            OnPropertyChanged(nameof(PlaysSavedNarration));
+            _readFromPagesPath = fromPages && narrationOnDisk ? path : null;
+            HasSavedNarrationFile = narrationOnDisk;
+            SavedNarrationChanged();
             AttachReview(review);
             if (inPdf is not null) ShowPdfAnnotationsOf(inPdf);
 
@@ -2448,7 +2487,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 StatusMessage += $" Playing the narration saved with the document ({saved.VoiceDescription}).";
                 Notes.Add($"Playing the narration saved with the document: {saved.Manifest.Passages} passages, " +
                           $"{HeadlessNarration.Minutes(saved.Manifest.Seconds)}, voice {saved.VoiceDescription}. " +
-                          "No language model or speech engine is used; choosing another voice goes back to live speech.");
+                          "No language model or speech engine is used; choosing another voice goes back to live speech. " +
+                          "File ▸ Reload without the saved narration reads the pages again.");
+            }
+            else if (_readFromPagesPath is not null)
+            {
+                StatusMessage += " Read from the pages, not from the saved narration.";
             }
             OnPropertyChanged(nameof(MathEndpointSummary));
             OnPropertyChanged(nameof(CacheBytes));
@@ -2533,6 +2577,96 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>True when the open document is read from a narration saved beside it.</summary>
     public bool PlaysSavedNarration => _savedNarration is not null;
 
+    /// <summary>
+    /// The document the reader asked to read from its pages while a narration is saved beside it.
+    /// Reloading it keeps reading the pages; a narration saved anew, a close or another document
+    /// ends that.
+    /// </summary>
+    private string? _readFromPagesPath;
+
+    /// <summary>
+    /// True when a narration file lies beside the open document, used or not (one of another
+    /// version of the document is not played, and is still there to delete or replace).
+    /// </summary>
+    public bool HasSavedNarrationFile { get; private set; }
+
+    private static bool SamePath(string? a, string? b)
+        => a is not null && b is not null && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.Ordinal);
+
+    private void SavedNarrationChanged()
+    {
+        OnPropertyChanged(nameof(PlaysSavedNarration));
+        OnPropertyChanged(nameof(HasSavedNarrationFile));
+        OnPropertyChanged(nameof(ReloadFromPagesHeader));
+        ReloadFromPages.RaiseCanExecuteChanged();
+        DeleteSavedNarration.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Asks before the narration beside the document is deleted: it took as long to make as the
+    /// document takes to hear, and perhaps money, and it does not come back.
+    /// </summary>
+    private void AskToDeleteSavedNarration()
+    {
+        if (DocumentPath is not { } documentPath) return;
+        string target = SavedNarration.PathFor(documentPath);
+        if (!File.Exists(target))
+        {
+            HasSavedNarrationFile = false;
+            SavedNarrationChanged();
+            ShowNotice("There is no narration saved beside this document.");
+            return;
+        }
+        ShowNotice($"Delete {Path.GetFileName(target)} ({HeadlessNarration.Megabytes(target)})? It cannot be brought back; " +
+                   "the document is then read from its pages, and narrating it again takes as long as it did.",
+            "Delete", () => RunObserved(DeleteSavedNarrationAsync(documentPath), "The saved narration could not be deleted"));
+    }
+
+    private async Task DeleteSavedNarrationAsync(string documentPath)
+    {
+        // The notice may be answered later: never while a narration is being written to that file,
+        // and not while a load is under way, which could not then be followed by the reload below.
+        if (_narration is not null) { ShowNotice("A narration is being saved; stop it first (File ▸ Stop narrating)."); return; }
+        if (Busy) { ShowNotice("Wait for the current task to finish, then delete the saved narration again."); return; }
+        string target = SavedNarration.PathFor(documentPath);
+        try
+        {
+            // The open document may be reading from it. The file is opened so that it can be
+            // deleted under the reader (FileShare.Delete), and the reload below lets go of it.
+            await Task.Run(() => File.Delete(target));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowNotice($"The saved narration could not be deleted: {ex.Message}");
+            return;
+        }
+        Notes.Add($"Deleted the saved narration {target}.");
+        if (!SamePath(DocumentPath, documentPath))
+        {
+            ShowNotice($"Deleted the narration saved beside {Path.GetFileName(documentPath)}.");
+            return;
+        }
+        _readFromPagesPath = null;
+        HasSavedNarrationFile = false;
+        SavedNarrationChanged();
+        if (PlaysSavedNarration) await LoadDocumentAsync(documentPath);
+        // Still the recording: the reload did not go through (its reason is in the status line and in Notes).
+        ShowNotice(PlaysSavedNarration
+            ? "The saved narration was deleted, but the document could not be read again; close it and open it again."
+            : "The saved narration was deleted. The document is read from its pages.");
+    }
+
+    /// <summary>
+    /// A document read from its saved narration is narrated again from its pages: the recording's
+    /// plan holds what was said then, so saving it again would only copy it. The reader is asked
+    /// in the usual way once the pages are read, when the number of maths passages is known.
+    /// </summary>
+    private async Task ReloadThenAskToNarrateAsync(string documentPath)
+    {
+        await LoadDocumentAsync(documentPath, fromPages: true);
+        if (SamePath(DocumentPath, documentPath) && !PlaysSavedNarration) AskToNarrateDocument();
+    }
+
     /// <summary>File ▸ Save narration with document…</summary>
     public RelayCommand NarrateDocument { get; }
 
@@ -2550,6 +2684,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         // The notice may be acted on after another document is opened: it narrates this one, to its own path.
         if (Plan is not { } plan || DocumentPath is not { } documentPath) return;
+        if (PlaysSavedNarration)
+        {
+            ShowNotice("This document is read from its saved narration. To narrate it again it is first read from its pages; " +
+                       "the saved narration stays until the new one is complete.",
+                "Read the pages", () => RunObserved(ReloadThenAskToNarrateAsync(documentPath), "Could not read the document again"));
+            return;
+        }
         int maths = plan.Segments.Count(s => s.Provenance == ScriptProvenance.PendingInterpretation);
         string mathsNote = maths == 0 ? "" : _services.MathInterpreter is null
             ? $" {maths} maths passages will be read as notation: no maths model is set up."
@@ -2561,7 +2702,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         // First, where a narrow status bar still shows it: it is the part the reader can act on.
         if (fellBack > 0 && _services.MathInterpreter is not null)
             mathsNote = $" {fellBack} maths passages were not interpreted in this reading and will be saved as they are (reload first to try again)." + mathsNote;
-        ShowNotice($"Save a narration of all {plan.SegmentCount} passages?{mathsNote}",
+        string replaces = HasSavedNarrationFile ? " It replaces the narration already saved." : "";
+        ShowNotice($"Save a narration of all {plan.SegmentCount} passages?{replaces}{mathsNote}",
             "Narrate", () => _ = NarrateDocumentAsync(plan, documentPath));
     }
 
@@ -2574,6 +2716,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _narration = cts;
         NarrateDocument.RaiseCanExecuteChanged();
         StopNarration.RaiseCanExecuteChanged();
+        DeleteSavedNarration.RaiseCanExecuteChanged();
         long lastShown = 0;
         ShowNotice($"Narrating the document: starting ({plan.SegmentCount} passages).", "Stop", () => cts.Cancel());
         try
@@ -2592,6 +2735,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             int uninterpreted = manifest.ByRule + manifest.Unread + manifest.AsPrinted;
             string maths = uninterpreted == 0 ? "" : $" {uninterpreted} maths passages were not interpreted (see Notes).";
             Notes.Add(HeadlessNarration.Summary(manifest, target));
+            // The new narration is the one to play: a reload no longer keeps to the pages.
+            if (SamePath(_readFromPagesPath, documentPath)) _readFromPagesPath = null;
+            if (DocumentPath == documentPath)
+            {
+                HasSavedNarrationFile = true;
+                SavedNarrationChanged();
+            }
             if (DocumentPath == documentPath)
                 ShowNotice($"Narration saved beside the document ({HeadlessNarration.Minutes(manifest.Seconds)}, {HeadlessNarration.Megabytes(target)}).{maths}",
                     "Reload to play from it", () => ReloadDocument.Execute(null));
@@ -2618,6 +2768,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             _narration = null;
             NarrateDocument.RaiseCanExecuteChanged();
             StopNarration.RaiseCanExecuteChanged();
+            DeleteSavedNarration.RaiseCanExecuteChanged();
         }
     }
 
@@ -3061,6 +3212,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         _overrides = [.. _overrides.Where(o => !(o.PageIndex == pageIndex && o.Region == region)),
                       new MathsRegionOverride(pageIndex, region, treatAsMaths)];
+        // A saved narration is what was said then: a correction reaches only a reading of the pages.
+        if (PlaysSavedNarration)
+        {
+            ShowNotice((treatAsMaths ? "Passage marked as maths." : "Passage restored to prose.") +
+                       " The saved narration does not change; the correction applies when the document is read from its pages.",
+                "Reload without the saved narration", () => ReloadFromPages.Execute(null));
+            return;
+        }
         ShowNotice(treatAsMaths ? "Passage marked as maths. It applies when the document is reloaded (File ▸ Reload)."
                                 : "Passage restored to prose. It applies when the document is reloaded (File ▸ Reload).",
             "Reload now", () => ReloadDocument.Execute(null));
@@ -3241,6 +3400,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         NarrateDocument.RaiseCanExecuteChanged();
         ExportAudiobook.RaiseCanExecuteChanged();
         ReloadDocument.RaiseCanExecuteChanged();
+        ReloadFromPages.RaiseCanExecuteChanged();
+        DeleteSavedNarration.RaiseCanExecuteChanged();
         GoToPage.RaiseCanExecuteChanged();
         ZoomIn.RaiseCanExecuteChanged();
         ZoomOut.RaiseCanExecuteChanged();

@@ -63,6 +63,11 @@
         <MenuItem Header="Save _narration with document…" Command="{Binding NarrateDocument}"
                   ToolTip.Tip="Interprets the maths and speaks every passage now, and saves the result beside the PDF for playback without a language model or a speech engine" />
         <MenuItem Header="Stop narra_ting" Command="{Binding StopNarration}" />
+        <!-- A saved narration is played as recorded, so these are the ways back to the pages. -->
+        <MenuItem Header="{Binding ReloadFromPagesHeader}" Command="{Binding ReloadFromPages}"
+                  ToolTip.Tip="Without: reads the pages again and plans afresh, leaving the saved narration where it is; Save narration with document… then replaces it. With: goes back to playing the saved narration" />
+        <MenuItem Header="_Delete the saved narration…" Command="{Binding DeleteSavedNarration}"
+                  ToolTip.Tip="Deletes the narration saved beside the PDF, after asking; the document is then read from its pages" />
         <MenuItem Header="Export _audiobook (M4B)…" Command="{Binding ExportAudiobook}"
                   ToolTip.Tip="Writes the saved narration as one audiobook file with a chapter at each heading, beside the PDF (needs ffmpeg)" />
         <Separator />
