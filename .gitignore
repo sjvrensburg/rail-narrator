@@ -20,6 +20,8 @@ models/
 *.pcm
 *.mp3
 !tests/fixtures/**/*.wav
+# The website's recordings are published (site/samples/README.md says how they were made).
+!site/samples/*.mp3
 
 ## Local secrets: endpoint keys live here, never in committed files.
 *.env
