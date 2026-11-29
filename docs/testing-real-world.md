@@ -71,6 +71,60 @@ model's own count and times. `--no-llm` leaves the language model out: display e
 by rule from the transcription, which takes about a minute for the GARCH paper and needs no
 server. The model's `inference.yml` is looked for beside it as `<name>_inference.yml`.
 
+## Exporting maths passages as training data
+
+`tools/RailNarrator.InterpretExport` writes what the application would send to its maths
+interpreter, for every pending maths passage, and sends nothing: the resolver builds each request
+(`MathInterpretationResolver.PrepareAsync`) and the tool records it. It is for a model trained to
+take the interpreter's place, and for holding such a model to what the application accepts.
+
+```bash
+dotnet build tools/RailNarrator.InterpretExport -c Release
+X=tools/RailNarrator.InterpretExport/bin/Release/net10.0/rail-narrator-interpret-export
+
+$X export paper.pdf --out out/paper                       # one PDF, into the directory named
+$X export papers/ more.pdf --out out                      # several, each into out/<file name>/
+$X export --corpus corpus.jsonl --pdf-dir pdf --out out   # a manifest's rows, each into out/<id>/
+$X check answers.jsonl --passages out/paper/passages.jsonl
+$X prompt > prompt.json
+```
+
+The layout model and the formula model are the installed ones, chosen as the application chooses
+them (`LayoutModelResolver`, on the CPU); `--layout-model` and `--formula-model` name others.
+`--evidence image|formula|both` is the application's `MathLlmEvidence` (default both), and
+`--no-formula-model` exports what a reader without the formula model sends. Without an installed
+formula model the export says so and carries page images only.
+
+A corpus manifest is JSON lines with an `id` and optionally `file` (default `<id>.pdf`, a slash in
+the id written `_`), `split` and `license`, which are copied into every record; `--split NAME`
+takes only those rows. A document whose `manifest.json` has the same fingerprint (the PDF's hash,
+the options, the models, the prompt, extractor and prose versions, the RailReader assemblies) is
+skipped, so a run that stopped is run again as it was; `--force` exports it again. A PDF that
+cannot be read is reported and the rest go on, with exit status 1; `ROOT/exports.jsonl` lists
+every document with its status and counts.
+
+Per document:
+
+- `passages.jsonl`, one passage a line: `id` (`<PDF hash, 10>-p<page>-<request hash, 10>`: the same
+  from one export to the next while the request is the same, and unique across documents),
+  `request_hash` (`MathInterpretationResolver.RequestKey` with no interpreter revision),
+  `document`, `document_sha256`, `source_id`, `split`, `license`, `page` (from 1), `kind`,
+  `has_display_equation`, `leads_into_equation`, `language`, `evidence`, `prompt_version`,
+  `text_layer`, `context_before`, `context_after`, `formulas` (LaTeX), `formula_notes` (what the
+  comparison with the text layer found, as the prompt's "Note:" lines), `formula_disagrees`,
+  `images` (paths under the directory) and `image_sizes`, `user_text` (the user turn exactly as
+  `MathInterpretationPrompt.User` writes it), and `warnings` (a crop or a transcription that failed).
+- `img/<id>-<n>.png`: the crops, as sent.
+- `manifest.json`, written last: the format number, the fingerprint, the document, the options,
+  the models and versions, the system text, and a summary (passages by kind, how many carry a
+  formula, disagree with the text layer, have warnings or no image, the longest text layer).
+
+`check` reads JSON lines with an answer (`--field`, else `reply`, `target`, `answer`, `spoken` or
+`content`) and the passage's `text_layer` (in the row, or found by `id` in a `--passages` file) and
+writes one line for each: `accepted`, `spoken` (the answer as the application would speak it) and
+`problems`. It is `MathAnswerVerdict.Of`, the call both interpreters make. Given no file it reads
+standard input and answers each line as it arrives, so another program can keep it running.
+
 ## Driving the GUI without taking over the desktop
 
 - **A file dialog escapes the nested compositor.** Avalonia asks xdg-desktop-portal on the

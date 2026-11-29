@@ -356,8 +356,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
                 continue;
             }
 
-            string spoken = MathAnswerText.Clean(content);
-            var found = SpokenMathsValidator.Problems(spoken, request);
+            var (spoken, found) = MathAnswerVerdict.Of(content, request);
             if (found.Count == 0) return new MathInterpretationResult(spoken, warnings, []);
             problems.AddRange(found);
 
@@ -430,6 +429,26 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
     public void Dispose()
     {
         if (_ownsClient) _http.Dispose();
+    }
+}
+
+/// <summary>
+/// An interpreter's verdict on one answer: the words that would be spoken, and why they would be
+/// refused. Every maths client uses it, so a tool that asks "would the application accept this
+/// answer?" (training data, a gate) gets the application's own reply.
+/// </summary>
+/// <param name="Spoken">The answer with its wrapping stripped (leaked thinking, quotation marks round the whole, line breaks).</param>
+/// <param name="Problems">Why the application would refuse it; empty when it would be spoken.</param>
+public sealed record MathAnswerVerdict(string Spoken, IReadOnlyList<string> Problems)
+{
+    public bool Accepted => Problems.Count == 0;
+
+    /// <summary>What the application does with a model's reply to an interpretation request.</summary>
+    public static MathAnswerVerdict Of(string? content, MathInterpretationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string spoken = MathAnswerText.Clean(content);
+        return new MathAnswerVerdict(spoken, SpokenMathsValidator.Problems(spoken, request));
     }
 }
 

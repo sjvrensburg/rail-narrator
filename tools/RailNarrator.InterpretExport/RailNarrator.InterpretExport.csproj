@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>RailNarrator.InterpretExport</RootNamespace>
+    <AssemblyName>rail-narrator-interpret-export</AssemblyName>
+    <Description>Training data for a model in place of the maths interpreter: exports, for each maths passage of a PDF or a corpus, the exact request the app would send (page crops, text layer, context, formula transcriptions), and says whether the app would speak an answer. Sends nothing to any model.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RailNarrator.Domain/RailNarrator.Domain.csproj" />
+    <ProjectReference Include="../../src/RailNarrator.Pdf/RailNarrator.Pdf.csproj" />
+    <ProjectReference Include="../../src/RailNarrator.Inference/RailNarrator.Inference.csproj" />
+    <ProjectReference Include="../../src/RailNarrator.Infrastructure/RailNarrator.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

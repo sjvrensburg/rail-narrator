@@ -429,8 +429,7 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
                 continue;
             }
 
-            string spoken = MathAnswerText.Clean(reply.Text);
-            var found = SpokenMathsValidator.Problems(spoken, request);
+            var (spoken, found) = MathAnswerVerdict.Of(reply.Text, request);
             if (found.Count == 0) return new MathInterpretationResult(spoken, [], []);
             problems.AddRange(found);
 
