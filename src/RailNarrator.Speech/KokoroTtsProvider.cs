@@ -518,7 +518,7 @@ public sealed class KokoroTtsProvider : ITtsProvider
     {
         if (_gpu is null) return (null, null);
         if (!File.Exists(_gpu.ModelPath))
-            return (null, $"the WebGPU Kokoro model is not at '{_gpu.ModelPath}' (make it with tools/kokoro-webgpu-model.sh)");
+            return (null, $"the WebGPU Kokoro model is not at '{_gpu.ModelPath}' (there is no download for it: it is made from the source code with tools/kokoro-webgpu-model.sh)");
         KokoroSessionRunner? runner = null;
         try
         {
@@ -527,7 +527,7 @@ public sealed class KokoroTtsProvider : ITtsProvider
             string fingerprint = await Task.Run(() => CacheKey.Sha256HexOfFile(_gpu.ModelPath), ct).ConfigureAwait(false);
             runner = await Task.Run(() => new KokoroSessionRunner(_gpu.ModelPath, options, "webgpu", fingerprint), ct).ConfigureAwait(false);
             if (!runner.TakesInt32Tokens)
-                throw new InvalidOperationException("the model still takes int64 tokens, which the WebGPU plugin cannot accept; convert it with tools/kokoro-webgpu-model.sh");
+                throw new InvalidOperationException("the model still takes int64 tokens, which the WebGPU plugin cannot accept; convert it with tools/kokoro-webgpu-model.sh from the source code");
 
             var voice = KokoroVoiceManager.GetVoice(_settings.DefaultVoice) ?? KokoroVoiceManager.Voices[0];
             int[] tokens = Tokenizer.Tokenize("Ready to read.", voice.GetLangCode(), true);

@@ -210,7 +210,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
         }
         else if (settings.SpeechProviderId == PhononTtsProvider.Id)
         {
-            notes.Add($"Phonon is chosen but not installed (looked for '{phononLibrary}' and '{phononModel}'). Run tools/setup-phonon.sh.");
+            // A release carries the runtime, so there the model is what is missing, and the menu fetches it.
+            notes.Add(File.Exists(phononLibrary)
+                ? $"Phonon is chosen but its model is not installed (looked in '{phononModel}'). Download it from Models and endpoints ▸ Download Phonon speech model."
+                : $"Phonon is chosen but its runtime is not installed (looked for '{phononLibrary}'). A release of Rail Narrator carries it beside the application; from the source code, tools/setup-phonon.sh builds it.");
         }
 
         string zonosUrl = settings.ZonosBaseUrl ?? "http://127.0.0.1:19191";
@@ -311,14 +314,14 @@ public sealed class ServiceRegistry : IAsyncDisposable
             segmentResolver = new MathInterpretationResolver(null, extraction, new DiskTextCache(),
                 PlannerOptionsFor(settings, interpret: true), formulas: formulas, formulaReader: formulaReader);
             notes.Add("No LLM is configured for maths. Display equations are read by rule from the formula model's " +
-                      "transcription (the notation, not its meaning) and sentences with maths are read as printed; set a " +
-                      "language model in Settings to have them interpreted.");
+                      "transcription (the notation, not its meaning) and sentences with maths are read as printed; choose a " +
+                      "language model in Settings ▸ Maths to have them interpreted.");
         }
         else
         {
             notes.Add("No LLM is configured for maths. Sentences with maths are read as printed and equations are " +
-                      "announced as unreadable; set MathLlmBaseUrl and MathLlmModel (any OpenAI-compatible endpoint, " +
-                      "ideally one that accepts images), or choose Claude, in Settings to have them interpreted.");
+                      "announced as unreadable; choose a language model in Settings ▸ Maths (Claude, or any OpenAI-compatible " +
+                      "endpoint, ideally one that accepts images) to have them interpreted.");
         }
 
         if (settings.VlmProvider == LlmProvider.Anthropic)
@@ -350,7 +353,9 @@ public sealed class ServiceRegistry : IAsyncDisposable
             Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
             G2pModelPath: settings.MfaG2pModelPath ?? Path.Combine(alignmentRoot, "models", "g2p", "english_uk_mfa.zip"))) : null;
         if (aligner is not null)
-            notes.Add("Word highlighting uses local alignment when installed; see docs/word-highlighting.md for setup.");
+            notes.Add("Word highlighting uses the local aligner when it is installed, and the speech engine's own word timing " +
+                      "otherwise. The aligner is optional, Linux only and installed from the source code: " +
+                      $"{ProjectLinks.WordHighlighting}");
 
         // The configured provider, or a fake that reports unavailability. The coordinator and the
         // voice list both use this one.
