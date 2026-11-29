@@ -1,0 +1,37 @@
+name: Website
+
+# Publishes site/ (the project's website, with its audio samples) to GitHub Pages when it changes on
+# main. The repository's Pages source must be "GitHub Actions" (Settings > Pages). docs/ is the
+# developers' documentation and is not part of the site.
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      # The LaTeX source of the sample is kept beside it in the repository, not published.
+      - run: rm -rf site/samples/source site/samples/README.md
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
