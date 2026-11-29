@@ -33,7 +33,9 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
 - **Narrates a whole document ahead of time.** File ▸ Save narration with document… prepares
   every passage once and keeps the result beside the PDF. From then on it plays with no language
   model and no speech engine. File ▸ Export audiobook (M4B)… turns it into an audiobook with a
-  chapter at each heading.
+  chapter at each heading. A saved narration is played as it was recorded: File ▸ Reload without
+  the saved narration reads the pages again (for a correction, or to narrate it anew), and File ▸
+  Delete the saved narration… removes it.
 - **Keeps your work on your computer.** Speech, layout and formula models run locally. Nothing
   leaves your machine unless you set up a remote maths endpoint yourself.
 
