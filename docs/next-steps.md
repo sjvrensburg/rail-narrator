@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
-Handover note, 27 November 2026, on `main` after 0.1.7 (PR #81) and the fixes since. It builds
-with 0 warnings; the test runner reports 961 passed and 17 skipped.
-`status.md` gives 956 passing and 22 opt-in, because it
+Handover note, 29 November 2026, on `feat/setup-window` after 0.1.8 (PR #86). It builds
+with 0 warnings; the test runner reports 973 passed and 17 skipped.
+`status.md` gives 968 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -64,6 +64,8 @@ Since PR #10:
   settle it.
 
 ## Recently landed
+
+- **A set-up window at the first start** (`feat/setup-window`, `status.md` item 124): shown while nothing can speak, it takes the reader through a voice, the layout model and maths, lists the downloads with size, licence and source, and fetches them before the engines are built, so no restart follows. Help ▸ Set up Rail Narrator… opens it later. `docs/maths.md` is the page it links to. The six messages that sent a release's reader to scripts and documents it does not carry now name the route in the application (`fix/setup-pointers`). Seen in the headless GUI with real downloads; still to do: run it from an AppImage and on Windows, and have the maintainer read the words.
 
 - **Back to the pages from a saved narration** (`fix/renarrate-saved-narration`, `status.md` item 123): File ▸ Reload without the saved narration reads the pages afresh (and back again), Save narration with document… then replaces the file, and File ▸ Delete the saved narration… removes it. Before, a document with a narration beside it could never be reloaded from its pages. Seen in the headless GUI on a one-passage fixture; not yet tried by the maintainer.
 

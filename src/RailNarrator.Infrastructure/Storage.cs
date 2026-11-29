@@ -297,6 +297,13 @@ public sealed record RailNarratorSettings
     /// <summary>Size of menu, toolbar and panel text, as a multiple of 14 px (0.75 to 2), as RailReader2.</summary>
     public double UiFontScale { get; init; } = 1.0;
 
+    /// <summary>
+    /// The reader asked not to be offered the set-up window at start. It is otherwise shown while
+    /// no voice is installed (<see cref="FirstRunSetup.ShouldOffer"/>); Help ▸ Set up Rail Narrator…
+    /// opens it whatever this says.
+    /// </summary>
+    public bool SkipSetup { get; init; }
+
     /// <summary>RailReader colour filter for the page, by name: None, HighContrast, HighVisibility, Amber or Invert.</summary>
     public string ColourEffect { get; init; } = "None";
 

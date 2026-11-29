@@ -13,4 +13,10 @@ public static class ProjectLinks
 
     /// <summary>Installing the optional forced aligner, and what goes wrong with alignment.</summary>
     public const string WordHighlighting = Docs + "word-highlighting.md";
+
+    /// <summary>The three ways maths is read, and what each downloads, sends and costs.</summary>
+    public const string Maths = Docs + "maths.md";
+
+    /// <summary>The README's first steps: a voice, the layout model, opening a PDF.</summary>
+    public const string GettingStarted = Repository + "#getting-started";
 }

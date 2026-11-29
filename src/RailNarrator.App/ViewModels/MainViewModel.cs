@@ -137,6 +137,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ClearRecent = new RelayCommand(() => { _recent.Clear(); RefreshRecent(); }, () => HasRecentDocuments);
         ShowShortcuts = new RelayCommand(() => ShortcutsRequested?.Invoke());
         ShowAbout = new RelayCommand(() => AboutRequested?.Invoke());
+        ShowSetup = new RelayCommand(() => SetupRequested?.Invoke());
         GoToPage = new RelayCommand(() => GoToPageRequested?.Invoke(), () => HasDocument);
         ReloadDocument = new RelayCommand(() => _documentPath is { } open ? LoadDocumentAsync(open) : Task.CompletedTask,
             () => HasDocument && !Busy, OnCommandError);
@@ -1957,6 +1958,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand GoToPage { get; }
     public event Action? ShortcutsRequested;
     public event Action? AboutRequested;
+
+    /// <summary>Help ▸ Set up Rail Narrator…: the window offered at a first start, at any time.</summary>
+    public RelayCommand ShowSetup { get; }
+
+    public event Action? SetupRequested;
     public event Action? GoToPageRequested;
 
     private ColourEffect _colourEffect;
@@ -2201,7 +2207,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         $"Download layout model for the _GPU ({ModelManifest.LayoutHeron.HumanSize})…", "Layout model for the GPU");
 
     public string DownloadFormulaModelHeader => ModelMenuHeader(FormulaModelInstalled,
-        $"Download _formula model ({ModelManifest.FormulaModel.HumanSize})…", "Formula model");
+        $"Download _formula model ({(ModelManifest.FormulaModel.Bytes + ModelManifest.FormulaModelConfig.Bytes) / 1_000_000.0:F0} MB)…", "Formula model");
 
     public string DownloadPhononHeader => ModelMenuHeader(PhononModelInstalled,
         $"Download _Phonon speech model ({PhononModel.TotalBytes / 1_000_000.0:F0} MB)…", "Phonon speech model");

@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:RailNarrator.App.ViewModels"
+        xmlns:infra="using:RailNarrator.Infrastructure"
         x:Class="RailNarrator.App.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Settings"
@@ -43,6 +44,13 @@
       <Setter Property="Padding" Value="12,0,0,0" />
       <Setter Property="Margin" Value="0,12,0,0" />
     </Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
     <Style Selector="TextBlock.pass">
       <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
     </Style>
@@ -52,42 +60,12 @@
   </Window.Styles>
 
   <Window.Resources>
-    <!-- One endpoint: the language model's and the vision model's are edited alike, whichever service they use. -->
-    <DataTemplate x:Key="EndpointEditor" x:DataType="vm:EndpointSettingsViewModel">
-      <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
-        <TextBlock Classes="label" Text="Service" />
-        <ComboBox Grid.Column="1" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider}" MinWidth="260" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="{Binding Provider.Description}" />
-
-        <TextBlock Grid.Row="2" Classes="label" Text="Address" />
-        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Url}" PlaceholderText="{Binding UrlPlaceholder}" />
-
-        <TextBlock Grid.Row="3" Classes="label" Text="Model" />
-        <AutoCompleteBox Grid.Row="3" Grid.Column="1" Text="{Binding Model, Mode=TwoWay}" ItemsSource="{Binding OfferedModels}"
-                         FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="{Binding ModelPlaceholder}" />
-
-        <TextBlock Grid.Row="4" Classes="label" Text="API key" VerticalAlignment="Top" Margin="0,6,0,0" />
-        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="4">
-          <RadioButton IsChecked="{Binding UsesVariable}" Content="From an environment variable (not stored)" />
-          <TextBox Text="{Binding Variable}" IsEnabled="{Binding UsesVariable}" Margin="28,0,0,0"
-                   PlaceholderText="{Binding VariablePlaceholder}" />
-          <RadioButton IsChecked="{Binding UsesStoredKey}" Content="Stored in the settings file" />
-          <Grid ColumnDefinitions="*,Auto" Margin="28,0,0,0" IsEnabled="{Binding UsesStoredKey}">
-            <TextBox Text="{Binding Key}" PasswordChar="•" RevealPassword="{Binding #ShowKey.IsChecked}"
-                     PlaceholderText="paste the key" />
-            <ToggleButton Name="ShowKey" Grid.Column="1" Content="Show" Margin="6,0,0,0" />
-          </Grid>
-        </StackPanel>
-        <TextBlock Grid.Row="5" Grid.Column="1" Classes="hint" Text="{Binding KeyStatus}" />
-
-        <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-          <Button Content="Test" Command="{Binding Test}" ToolTip.Tip="Asks the service for its models with these values. Costs no tokens." />
-          <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding Testing}" VerticalAlignment="Center" />
-        </StackPanel>
-        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding TestResult}" TextWrapping="Wrap"
-                   Classes.pass="{Binding TestSucceeded}" Classes.fail="{Binding TestFailed}" />
-      </Grid>
-    </DataTemplate>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- The endpoint editor, shared with the set-up window. -->
+        <ResourceInclude Source="avares://rail-narrator/Views/EndpointEditor.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
   </Window.Resources>
 
   <DockPanel>
@@ -123,6 +101,10 @@
                       TickFrequency="5" IsSnapToTickEnabled="True" />
               <TextBlock VerticalAlignment="Center" Text="{Binding UiTextSizePercent, StringFormat={}{0}%}" />
             </StackPanel>
+
+            <TextBlock Classes="section" Text="Set-up" />
+            <CheckBox IsChecked="{Binding OfferSetup}" Content="Offer set-up at start while no voice is installed" />
+            <TextBlock Classes="hint" Text="The set-up window chooses and downloads a voice, the layout model and what reads maths. Help ▸ Set up Rail Narrator… opens it at any time." />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -250,6 +232,8 @@
         <ScrollViewer Padding="8,0,16,16">
           <StackPanel Spacing="6">
             <TextBlock Classes="section first" Text="How maths is read" />
+            <Button Classes="link" Content="How maths is read: what each choice does, sends and costs (documentation)" Click="OnLinkClicked"
+                    Tag="{x:Static infra:ProjectLinks.Maths}" ToolTip.Tip="{x:Static infra:ProjectLinks.Maths}" />
             <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
               <TextBlock Classes="label" Text="Reading" />
               <ComboBox Grid.Column="1" ItemsSource="{Binding MathModes}" SelectedItem="{Binding SelectedMathMode}" MinWidth="260" />

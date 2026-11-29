@@ -1,0 +1,189 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:RailNarrator.App.ViewModels"
+        xmlns:infra="using:RailNarrator.Infrastructure"
+        x:Class="RailNarrator.App.Views.SetupWindow"
+        x:DataType="vm:SetupViewModel"
+        Title="Set up Rail Narrator"
+        Width="780" Height="660" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        CanResize="True">
+  <!-- Shown at start while nothing can speak, and from Help. Four steps, one question each; nothing
+       is downloaded or saved before the last step's button, where every download is listed with its
+       size, licence and source. The words say what each choice does, and the maths step links to
+       the page that says it at length (docs/maths.md). -->
+  <Window.Styles>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Opacity" Value="0.7" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.pass">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.fail">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.lead">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <!-- What a choice does, under the choice and in line with its text. -->
+    <Style Selector="TextBlock.about">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Opacity" Value="0.7" />
+      <Setter Property="Margin" Value="28,0,0,10" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Margin" Value="0,14,0,2" />
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+  </Window.Styles>
+
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://rail-narrator/Views/EndpointEditor.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- ================= what this is, and where the reader is in it ================= -->
+    <Border DockPanel.Dock="Top" Padding="20,16,20,12"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <Border Background="White" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+          <Image Source="avares://rail-narrator/Assets/rail-narrator.png" Width="44" Height="44" />
+        </Border>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Set up Rail Narrator" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding StepLabel}" Classes="secondary" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- ================= the way through ================= -->
+    <Border DockPanel.Dock="Bottom" Padding="20,10"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <CheckBox IsChecked="{Binding DontShowAgain}" IsVisible="{Binding AtStart}" VerticalAlignment="Center"
+                  Content="Do not offer this at start again"
+                  ToolTip.Tip="Without this, set-up is offered at each start until a voice is installed. Help ▸ Set up Rail Narrator… opens it at any time" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button Content="Skip set-up" Command="{Binding Skip}" IsVisible="{Binding AtStart}"
+                  ToolTip.Tip="Opens Rail Narrator as it is, with nothing downloaded or changed" />
+          <Button Content="Cancel" Command="{Binding Skip}" IsVisible="{Binding !AtStart}" />
+          <Button Content="Back" Command="{Binding Back}" MinWidth="72" />
+          <Button Content="Next" Command="{Binding Next}" Classes="primary" MinWidth="72" IsVisible="{Binding IsNotDownloadStep}" />
+          <Button Content="{Binding FinishLabel}" Command="{Binding Finish}" Classes="primary" IsVisible="{Binding IsDownloadStep}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Padding="20,16,24,16">
+      <Panel>
+
+        <!-- ================= 1. a voice ================= -->
+        <StackPanel IsVisible="{Binding IsVoiceStep}" Spacing="2">
+          <TextBlock Classes="lead" Text="Rail Narrator reads aloud with a speech model that runs on this computer. None comes with it: choose one, and it is downloaded once." />
+
+          <RadioButton GroupName="Voice" IsChecked="{Binding IsPhonon}" IsEnabled="{Binding PhononAvailable}" Content="{Binding PhononTitle}" />
+          <TextBlock Classes="about" Text="Fast, with 25 British and American voices. Each word is highlighted as it is spoken." />
+          <TextBlock Classes="about" IsVisible="{Binding PhononUnavailable}"
+                     Text="Not available here: this copy of Rail Narrator does not carry Phonon's runtime. A release does." />
+
+          <RadioButton GroupName="Voice" IsChecked="{Binding IsKokoro}" Content="{Binding KokoroTitle}" />
+          <TextBlock Classes="about" Margin="28,0,0,2" Text="Another set of voices. Slower than Phonon." />
+          <CheckBox IsChecked="{Binding KokoroWordTiming}" IsEnabled="{Binding IsKokoro}" Margin="28,0,0,10"
+                    Content="{Binding KokoroWordTimingText}" />
+
+          <RadioButton GroupName="Voice" IsChecked="{Binding IsNoVoice}" Content="{Binding NoVoiceTitle}" />
+          <TextBlock Classes="about" Text="{Binding NoVoiceText}" />
+
+          <Button Classes="link" Content="Getting started (documentation)" Click="OnLinkClicked"
+                  Tag="{x:Static infra:ProjectLinks.GettingStarted}" ToolTip.Tip="{x:Static infra:ProjectLinks.GettingStarted}" Margin="0,8,0,0" />
+        </StackPanel>
+
+        <!-- ================= 2. the layout model ================= -->
+        <StackPanel IsVisible="{Binding IsLayoutStep}" Spacing="2">
+          <TextBlock Classes="lead" Text="A layout model looks at each page and tells headings, tables, figures, equations and the reference list apart from the text." />
+          <TextBlock Classes="lead" Text="With it, the reading leaves out what a reader would skip, such as page headers and the reference list, and announces a table instead of reading its cells. Without it, every block on the page is read as plain text." />
+
+          <CheckBox IsChecked="{Binding LayoutModel}" IsVisible="{Binding LayoutNotInstalled}" Content="{Binding LayoutChoiceText}" />
+          <TextBlock Classes="about" IsVisible="{Binding LayoutNotInstalled}" Text="It runs on this computer. It can be downloaded later from the Models and endpoints menu." />
+          <TextBlock IsVisible="{Binding LayoutInstalled}" Classes="pass" Text="A layout model is installed. There is nothing to choose here." />
+        </StackPanel>
+
+        <!-- ================= 3. maths ================= -->
+        <StackPanel IsVisible="{Binding IsMathsStep}" Spacing="2">
+          <TextBlock Classes="lead" Margin="0" Text="Text needs nothing more. Maths is read in one of three ways, and each can be changed later in Settings ▸ Maths." />
+          <!-- Above the choices, where it is seen at any text size: the page that says all of this at length. -->
+          <Button Classes="link" Content="How maths is read: what each choice does, sends and costs (documentation)" Click="OnLinkClicked"
+                  Tag="{x:Static infra:ProjectLinks.Maths}" ToolTip.Tip="{x:Static infra:ProjectLinks.Maths}" Margin="0,2,0,12" />
+
+          <TextBlock Classes="heading" Margin="0,0,0,2" Text="With nothing set up" />
+          <TextBlock Classes="hint" Text="A sentence with maths in it is read as printed. An equation on a line of its own is announced, not read." />
+
+          <TextBlock Classes="heading" Text="The formula model: equations read as notation" />
+          <TextBlock Classes="hint" Text="Reads an equation on a line of its own symbol by symbol (&quot;x sub t equals…&quot;). It runs on this computer and sends nothing out." />
+          <CheckBox IsChecked="{Binding FormulaModel}" IsVisible="{Binding FormulaNotInstalled}" Content="{Binding FormulaChoiceText}" Margin="0,4,0,0" />
+          <TextBlock IsVisible="{Binding FormulaInstalled}" Classes="pass" Text="The formula model is installed." />
+
+          <TextBlock Classes="heading" Text="A language model: maths said in plain words" />
+          <TextBlock Classes="hint" Text="Says what an equation means, and reads the maths inside sentences too. It is Claude, or a model behind an OpenAI-compatible server such as llama.cpp, Ollama or LM Studio." />
+          <TextBlock Classes="hint" Text="Claude: each passage with maths is sent to Anthropic, as a picture of that part of the page with the text around it, and is paid for through your Anthropic account. A model on your own computer sends nothing out and costs nothing." />
+          <RadioButton GroupName="Maths" IsChecked="{Binding NoMathsModel}" Content="{Binding NoMathsModelText}" Margin="0,4,0,0" />
+          <RadioButton GroupName="Maths" IsChecked="{Binding WantsMathsModel}" Content="{Binding WantsMathsModelText}" />
+          <Border IsVisible="{Binding WantsMathsModel}" Margin="28,6,0,0">
+            <ContentControl Content="{Binding MathEndpoint}" ContentTemplate="{StaticResource EndpointEditor}" />
+          </Border>
+
+        </StackPanel>
+
+        <!-- ================= 4. download ================= -->
+        <StackPanel IsVisible="{Binding IsDownloadStep}" Spacing="6">
+          <TextBlock Classes="lead" IsVisible="{Binding HasDownloads}" Text="{Binding DownloadLead}" />
+          <ItemsControl ItemsSource="{Binding Downloads}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="infra:SetupDownload">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,8">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="1" Text="{Binding HumanSize}" />
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="hint">
+                    <Run Text="{Binding Licence}" /><Run Text=" · from " /><Run Text="{Binding Host}" />
+                  </TextBlock>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock IsVisible="{Binding HasDownloads}" Text="{Binding TotalText}" TextWrapping="Wrap" />
+          <TextBlock Classes="lead" IsVisible="{Binding NoDownloads}" Text="Nothing needs downloading." />
+
+          <TextBlock IsVisible="{Binding HasSettingsSummary}" Text="{Binding SettingsSummary}" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+          <StackPanel IsVisible="{Binding Downloading}" Spacing="6" Margin="0,12,0,0">
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="6" MinHeight="6" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="Stop" Command="{Binding CancelDownload}" />
+            </Grid>
+          </StackPanel>
+
+          <TextBlock IsVisible="{Binding HasError}" Text="{Binding Error}" Classes="fail" TextWrapping="Wrap" Margin="0,12,0,0" />
+          <Button IsVisible="{Binding Failed}" Content="Go on with what is installed" Command="{Binding ContinueWithout}" HorizontalAlignment="Left" />
+        </StackPanel>
+
+      </Panel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

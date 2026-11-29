@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using RailNarrator.App.ViewModels;
 
 namespace RailNarrator.App.Views;
@@ -23,4 +24,6 @@ public partial class SettingsWindow : Window
         foreach (var item in Pages.Items)
             if (item is TabItem tab && tab.Header as string == page) { Pages.SelectedItem = tab; return; }
     }
+
+    private void OnLinkClicked(object? sender, RoutedEventArgs e) => DocumentationLink.Open(sender);
 }

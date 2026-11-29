@@ -6,6 +6,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using System.Runtime.InteropServices;
 using RailNarrator.App.Composition;
+using RailNarrator.App.ViewModels;
+using RailNarrator.Infrastructure;
 using RailNarrator.App.Views;
 
 namespace RailNarrator.App;
@@ -32,6 +34,7 @@ public sealed class App : Application
 
     private async Task StartAsync(IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splash)
     {
+        splash = await OfferSetupAsync(splash);
         ServiceRegistry services;
         try
         {
@@ -55,6 +58,46 @@ public sealed class App : Application
         window.Show();
         splash.Close();
         Views.StallProbe.Start();
+    }
+
+    /// <summary>
+    /// Shows the set-up window while nothing can speak, before the engines are built: what the
+    /// reader installs there is then found by <see cref="ServiceRegistry.Create"/> and used at
+    /// once, where a download from the menu needs a restart. Returns the splash to go on with.
+    /// </summary>
+    /// <remarks>
+    /// Set-up must never keep the application from starting. Whatever goes wrong here is left to
+    /// the registry, which reads the same settings and folders and says why in its own window.
+    /// </remarks>
+    private async Task<SplashWindow> OfferSetupAsync(SplashWindow splash)
+    {
+        try
+        {
+            var (store, settings, offer) = await Task.Run(() =>
+            {
+                XdgPaths.EnsureCreated();
+                var store = new SettingsStore();
+                var settings = store.Load();
+                var (library, model) = ServiceRegistry.PhononPaths(settings);
+                var state = FirstRunSetup.Read(settings, library, model);
+                return (store, settings, FirstRunSetup.ShouldOffer(settings, state, Environment.GetEnvironmentVariable(FirstRunSetup.SkipVariable)));
+            });
+            if (!offer) return splash;
+
+            RequestedThemeVariant = settings.DarkMode ? ThemeVariant.Dark : ThemeVariant.Light;
+            var setup = new SetupWindow(new SetupViewModel(settings, atStart: true, update => store.Update(update), store.LastError),
+                FontSizeFor(settings.UiFontScale));
+            setup.Show();
+            splash.Close();
+            await setup.Completion;
+            splash = new SplashWindow();
+            splash.Show();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"Set-up was not offered: {ex}");
+        }
+        return splash;
     }
 
     /// <summary>
