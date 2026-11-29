@@ -258,7 +258,27 @@ public static class MathsRegionDetector
             scores[i] = IsIsolatedLetter(text, i) ? (byte)2 : (byte)0;
         }
 
-        var runs = CollectRuns(scores, text, options);
+        // A symbol with a sub- or superscript: one letter standing as a word of its own, perhaps
+        // under a maths accent, followed directly by a glyph set below or above the line ("y1",
+        // "yn", "yˆt+1", "σ2"). The letter is part of the expression, and it is evidence as good
+        // as a strong symbol: a footnote mark or an ordinal sits on a word or a number, and an
+        // initial ("R. G.") has nothing after it.
+        var scriptedSymbol = new bool[text.Length];
+        if (glyphs is not null && options.UseScriptSizeCues)
+        {
+            for (int i = 0; i + 1 < text.Length; i++)
+            {
+                if (!char.IsLetter(text[i]) || IsMathsAccent(text[i])) continue;
+                if (i > 0 && !(char.IsWhiteSpace(text[i - 1]) || text[i - 1] is '(' or '[' or ',' or '=' or '+' or '-' or '/' or '|')) continue;
+                int next = i + 1;
+                while (next < text.Length && IsMathsAccent(text[next])) next++;
+                if (next >= text.Length || !IsScriptOf(text, glyphs, i, next)) continue;
+                scriptedSymbol[i] = true;
+                for (int k = i; k <= next; k++) scores[k] = Math.Max(scores[k], (byte)2);
+            }
+        }
+
+        var runs = CollectRuns(scores, scriptedSymbol, text, options);
         return runs;
     }
 
@@ -292,6 +312,66 @@ public static class MathsRegionDetector
         return Math.Abs(offset) > g.LineMedianHeight * 0.15;
     }
 
+    /// <summary>A spacing accent a text layer gives for a maths accent: \hat, \tilde, \bar, \dot, \check.</summary>
+    internal static bool IsMathsAccent(char c) => c is '\u02C6' or '\u02DC' or '\u00AF' or '\u02D9' or '\u02C7'
+        || c is >= '\u0300' and <= '\u036F';
+
+    private static bool HasDescender(char c) => c is 'f' or 'g' or 'j' or 'p' or 'q' or 'y' or 'Q' or 'J' or 'β' or 'γ' or 'ζ' or 'η' or 'μ' or 'ξ' or 'ρ' or 'φ' or 'χ' or 'ψ';
+
+    /// <summary>Glyphs that rise above the x-height: capitals, digits and letters with ascenders.</summary>
+    private static bool IsTall(char c) => char.IsUpper(c) || char.IsDigit(c) || c is 'b' or 'd' or 'f' or 'h' or 'k' or 'l' or 't' or 'i' or 'j';
+
+    /// <summary>
+    /// True when the glyph at <paramref name="next"/> is set as a subscript or superscript of the
+    /// letter at <paramref name="symbol"/>: right beside it, smaller than a glyph of its kind on the
+    /// row, and with its bottom clearly below the baseline or clearly above it. Size and baseline
+    /// are measured where the letter is, from the letters and digits around it on its row (italic
+    /// "f" and other descenders aside); a glyph cue's own <see cref="GlyphCue.LineBaselineY"/> is
+    /// the line's lowest ink, descenders included, and a run's glyphs can come from several pages,
+    /// so nothing is taken from elsewhere.
+    /// </summary>
+    private static bool IsScriptOf(string text, IReadOnlyList<GlyphCue> glyphs, int symbol, int next)
+    {
+        char c = text[next];
+        // A sign is not a script on its own: "C++" raises its pluses, and a hyphen sits above the baseline.
+        if (!char.IsLetterOrDigit(c)) return false;
+        PageRect s = glyphs[symbol].Rect, n = glyphs[next].Rect;
+        float size = glyphs[symbol].LineMedianHeight;
+        if (size <= 0f || s.Height <= 0f || n.Height <= 0f) return false;
+        // Beside the letter: past its middle (the halves of a ligature share one box), not a word's
+        // width away, and on its row.
+        if (n.Left < s.MidX || n.Left - s.Right > size || n.Top > s.Bottom || n.Bottom < s.Top) return false;
+
+        var tall = new List<float>();
+        var small = new List<float>();
+        var bottoms = new List<float>();
+        for (int k = Math.Max(0, symbol - 16); k < Math.Min(text.Length, symbol + 17); k++)
+        {
+            char ck = text[k];
+            if (k == next || !char.IsLetterOrDigit(ck) || IsMathsAccent(ck)) continue;
+            var r = glyphs[k].Rect;
+            if (r.Height <= 0f || Math.Abs(r.MidY - s.MidY) > size * 1.5f || Math.Abs(r.Left - s.Left) > size * 25f) continue;
+            if (HasDescender(ck)) continue;
+            (IsTall(ck) ? tall : small).Add(r.Height);
+            bottoms.Add(r.Bottom);
+        }
+        var kind = IsTall(c) ? tall : small;
+        if (kind.Count < 2 || bottoms.Count < 4) return false;
+        if (n.Height >= Median(kind) * 0.88f) return false;
+
+        // The baseline: the median bottom of the row's glyphs that are not themselves small.
+        float baseline = Median(bottoms);
+        float drop = n.Bottom - baseline;   // page y grows downwards
+        if (drop > size * 0.2f) return !HasDescender(c);
+        return drop < -size * 0.45f;
+    }
+
+    private static float Median(List<float> values)
+    {
+        values.Sort();
+        return values[values.Count / 2];
+    }
+
     private static bool IsIsolatedLetter(string text, int i)
     {
         if (!char.IsLetter(text[i])) return false;
@@ -301,7 +381,7 @@ public static class MathsRegionDetector
         return leftFree && rightFree;
     }
 
-    private static List<TextRange> CollectRuns(byte[] scores, string text, MathsDetectionOptions options)
+    private static List<TextRange> CollectRuns(byte[] scores, bool[] scriptedSymbol, string text, MathsDetectionOptions options)
     {
         var runs = new List<TextRange>();
         int i = 0;
@@ -326,14 +406,18 @@ public static class MathsRegionDetector
             int end = lastScored + 1;
 
             int length = end - start;
-            if (length < options.MinRunChars || length > options.MaxRunChars) { i = end; continue; }
+            bool scripted = false;
+            for (int k = start; k < end; k++) scripted |= scriptedSymbol[k];
+            // A symbol and its script are an expression in two characters ("s2", "gt").
+            int minimum = scripted ? Math.Min(2, options.MinRunChars) : options.MinRunChars;
+            if (length < minimum || length > options.MaxRunChars) { i = end; continue; }
 
-            bool hasStrong = false;
+            bool hasStrong = scripted;
             int strongOrScript = 0;
             for (int k = start; k < end; k++)
             {
-                if (scores[k] == 3) { hasStrong = true; strongOrScript++; }
-                else if (scores[k] == 2) strongOrScript++;
+                if (scores[k] == 3) hasStrong = true;
+                if (scores[k] >= 2) strongOrScript++;
             }
             if (options.RequireStrongSymbol && !hasStrong) { i = end; continue; }
             if (strongOrScript < 2) { i = end; continue; }
@@ -341,7 +425,7 @@ public static class MathsRegionDetector
             // Trim trailing punctuation that belongs to the surrounding sentence.
             while (end > start && TrailingPunctuation(text[end - 1])) end--;
             while (start < end && char.IsWhiteSpace(text[start])) start++;
-            if (end - start >= options.MinRunChars) runs.Add(TextRange.FromBounds(start, end));
+            if (end - start >= minimum) runs.Add(TextRange.FromBounds(start, end));
             i = Math.Max(i, end);
         }
         return runs;

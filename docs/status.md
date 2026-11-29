@@ -2159,3 +2159,26 @@ threads meeting.
    fine-tune's scripts reading the new fields (they are in another repository and unchanged); that
    ids hold across machines (crops are PNG bytes from Skia, and the formula model's output is part
    of the hash).
+
+126. **A symbol with a subscript marks its sentence as maths** (`fix/inline-maths-scripts`,
+   2026-11-29). "Suppose we have observations y1, . . . , yn and want a forecast yˆt+1 of the next
+   value." was read as printed even with a language model ("yˆt+one"): the inline detector wanted
+   an operator or a Greek letter in every run, and a subscripted letter has neither. A letter
+   standing as a word of its own (perhaps under a spacing hat, tilde, bar, dot or check), followed
+   directly by a letter or digit that is smaller than its kind on the row and set clearly below or
+   above the baseline, now marks the sentence, in two characters if need be ("s2"). Size and
+   baseline are measured beside the letter: `LineBaselineY` is the line's lowest ink, descenders
+   included, and a run's glyphs can come from several pages. A lone letter under a spacing accent
+   ("yˆ", "x¯") marks it from the text alone. `ProsePipeline` is now
+   `prose/17-scripted-symbol-marks-maths`.
+   *Checked here:* on 16 PDFs (the sample note, six econometrics papers, nine R vignettes;
+   model-free extraction), 1,197 distinct sentences were flagged before and 1,304 after, none
+   lost. Of the 107 added, those read by hand are maths (gt, ht, Ft−1, xt, Pt, {Zt, Ft}, L2(p0),
+   OP(T−1/2), µt, m(x0), H0, X1, d2i, yˆ) except two from a page of overlapping draft text, and
+   about 19 are tables that the layout model makes table units. The R vignettes gained one
+   sentence (a formula in hcl-colors); the first tries flagged hundreds there, from small
+   capitals, italic "f", ligature halves, "C++" and hyphens, each now a test
+   (`ScriptedSymbolTests`). The sample narrated with Claude: 7 maths passages interpreted instead
+   of 6, the sentence above spoken as "y one through y n … y hat sub t plus one".
+   *Not verified:* with Heron (block roles do not change the glyphs this reads); scanned pages,
+   whose OCR boxes may not keep scripts apart; a corpus outside statistics.

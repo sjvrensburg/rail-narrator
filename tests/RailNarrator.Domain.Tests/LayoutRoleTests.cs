@@ -413,6 +413,28 @@ public sealed class LayoutRoleTests
         Assert.False(units[^1].ContainsMaths);
     }
 
+    /// <summary>
+    /// A text layer gives \hat{y} as "y" and a spacing circumflex (U+02C6), and likewise a tilde, a
+    /// bar or a dot. A lone letter under one is a symbol, even where no glyph geometry is known;
+    /// an accented word is not.
+    /// </summary>
+    [Theory]
+    [InlineData("and want a forecast yˆt+1 of the next value.", true)]
+    [InlineData("The estimate ϕˆ0 is small.", true)]
+    [InlineData("Its mean x¯ is reported in the table.", true)]
+    [InlineData("They met at the café à la carte as before.", false)]
+    public void ALoneLetterUnderAMathsAccentMarksItsSentence(string sentence, bool maths)
+    {
+        var snapshot = new LayoutPage()
+            .Block(BlockKind.Text, sentence, "The next sentence is ordinary prose.")
+            .Snapshot();
+
+        var units = Units(snapshot);
+
+        Assert.Equal(maths, units[0].ContainsMaths);
+        Assert.False(units[^1].ContainsMaths);
+    }
+
     [Fact]
     public void ASpacedEllipsisDoesNotEndASentence()
     {

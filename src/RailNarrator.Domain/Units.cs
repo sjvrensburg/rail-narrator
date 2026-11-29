@@ -1360,6 +1360,11 @@ public sealed class ReadingUnitBuilder
                 or '∑' or '∏' or '∫' or '√' or '∞' or '±' or '×' or '∂' or '∇' or '→' or '↦')
                 return true;
             if (c is >= 'α' and <= 'ω' or >= 'Α' and <= 'Ω') return true;
+            // A letter standing alone under a maths accent, as a text layer gives \hat{y}: "yˆ",
+            // "ϕˆ". Only the spacing accents: a combining one over a lone letter is a word ("à").
+            if (c is 'ˆ' or '˜' or '¯' or '˙' or 'ˇ' && i > 0 && char.IsLetter(text[i - 1])
+                && (i == 1 || !char.IsLetter(text[i - 2])))
+                return true;
         }
         // An index set solid with its symbol, "Yt+h": no sign above, but not a word either.
         return CompactMaths.In(text);
