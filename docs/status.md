@@ -2119,7 +2119,10 @@ threads meeting.
      was used: 3 of 3 passages word-timed.
    - *A restart from an AppImage* (which set-up from Help ends with): in the 0.1.8 AppImage,
      Settings ▸ Restart now closed the window and a new one came up from the same mount.
-   *Not verified:* the AppImage itself with the window (the build was run, not a package); the
-   documentation links opening a browser (the test display has none); set-up from Help
+   - *In the released AppImage* (0.1.9, checksum as published, on an empty profile in the
+     headless GUI): the set-up window came first with Phonon offered from the library the
+     AppImage carries, Phonon and the layout model were downloaded, and About then showed
+     "Version 0.1.9", "Speech: phonon" and "Layout: Docling Heron" with no restart.
+   *Not verified:* the documentation links opening a browser (the test display has none); set-up from Help
    followed through to its restart; Windows; the window read by a screen reader; the words read
    by anyone but their author. The maths page's figures are those of items 117 and 122, one paper.
