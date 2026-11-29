@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
-Handover note, 29 November 2026, on `main` at 0.1.9 (PRs #87 to #89). It builds
-with 0 warnings; the test runner reports 973 passed and 17 skipped.
-`status.md` gives 968 passing and 22 opt-in, because it
+Handover note, 29 November 2026, on `main` at 0.1.10 (PRs #91 to #94). It builds
+with 0 warnings; the test runner reports 1009 passed and 17 skipped.
+`status.md` gives 1004 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.

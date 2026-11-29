@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.10" date="2026-11-29">
+      <description>
+        <p>A sentence whose only maths is a symbol with a subscript or superscript is now recognised as maths: a language model interprets it, and without one its subscripts and powers are read as maths ("y sub one", "s squared") instead of as printed.</p>
+      </description>
+    </release>
     <release version="0.1.9" date="2026-11-29">
       <description>
         <p>A set-up window at the first start chooses and downloads a voice, the layout model and what reads maths, with no restart afterwards. A document with a saved narration can be reloaded from its pages, narrated again, or have its narration deleted. Messages name a place in the application instead of scripts a download does not contain.</p>
