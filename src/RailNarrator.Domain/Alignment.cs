@@ -17,7 +17,7 @@ public sealed record SpokenWord(int Index, TextRange Range, string Text)
             .Select((m, i) => new SpokenWord(i, new TextRange(m.Index, m.Length), m.Value)).ToArray();
 
     public static string MatchKey(string text)
-        => text.Normalize(NormalizationForm.FormKC).Replace('’', '\'').ToLowerInvariant();
+        => TextOffsets.WithoutLoneSurrogates(text).Normalize(NormalizationForm.FormKC).Replace('’', '\'').ToLowerInvariant();
 }
 
 /// <summary>Acoustic evidence in source PCM frames. PDF geometry is added by the coordinator.</summary>

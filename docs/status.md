@@ -2206,3 +2206,39 @@ threads meeting.
    four short display-equation fragments fewer. Tests: `ScriptReadingTests`, `ScriptedSymbolTests`.
    *Not done:* "=" and a minus sign set between operands are still read as printed ("plus
    one = y", "one-y hat"); whether an engine voices "=" was not checked.
+128. **Whole characters, and each line's glyphs read once** (`fix/lone-surrogates`, 2026-11-29;
+   issue #97, from exporting 150 arXiv PDFs). Three faults in the unit builder:
+   - *Half a character.* A maths italic letter ("𝑀") is two UTF-16 units, which the text layer
+     gives as two glyphs with one box, so the second starts a whole glyph back from where the
+     first ends. On a line of small letters a wide one passed for a wrap and was given a space
+     between its halves; context was also cut by a count of units, inside a letter. Half a
+     character cannot be normalised: the formula model's text-layer check threw, and arXiv
+     1411.2907 exported nothing (the application would have failed on it the same way). The
+     halves are never parted now, context is cut at whole characters, and the two places that
+     normalise (`FormulaTextLayerCheck.LettersInText`, `SpokenWord.MatchKey`) replace a stray
+     half with U+FFFD first (`TextOffsets.WithoutLoneSurrogates`).
+   - *Text read twice, or a passage of 4,110 characters.* A line's range runs from its first to
+     its last character standing in its rectangle, so where the text layer's order is not the
+     page's it takes in other lines' characters. In displays with scripts the ranges nest and each
+     inner line was read again (1711.04918; 1403.3048 read 1,700 words of matrix brackets
+     twice or more); 0809.0902 keeps an equation's text after the page's prose, and the line with
+     the equation number ran over all the prose between. A line now leaves out a glyph outside its
+     rectangle that another line stands around; it keeps every glyph inside its own rectangle
+     (taking those too lost the end of a table caption beside a second table) and a glyph no line
+     stands around.
+   - *A row of cells run together.* The space threshold is a multiple of the line's median gap;
+     on a header row most gaps are between cells, and "ITEMS 1 2 3 4 5 6" read "ITEMS123456". A
+     gap of 1.5 glyph heights is now a space whatever the median (1.0 split monospaced code at
+     narrow punctuation, "arma: :mat").
+   `ProsePipeline` is now `prose/19-whole-characters`.
+   *Checked here:* 1411.2907 exports (171 passages, 33 with a formula, no U+FFFD left in the
+   output); the longest passages in 0809.0902, 2104.03696 and 1010.4744 went from 4,110, 3,579
+   and 3,770 characters to 413, 769 and 1,001 (the last a lead-in and a long display), and the
+   formula model's token-limit failures in them from 4, 3 and 1 to 1, 1 and 1. Every unit of 36
+   PDFs (the 16 of entry 126 and 20 of the arXiv corpus) compared with `main` under Heron: 20
+   documents changed, the words that disappear are repeats, a first-page footnote that body lines
+   had swallowed (1902.02805), and spacing within code and tables; no sentence was lost.
+   Tests: `WordBoundaryTests` (five new).
+   *Not done:* the text-layer faults of issue #97 items 2 and 3 (a letter given as a combining
+   mark, a font whose operators map to quotation marks) and 2104.03696 page 5, whose text layer
+   drops letters and holds one phrase twice.
