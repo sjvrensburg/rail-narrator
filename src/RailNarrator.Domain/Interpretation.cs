@@ -38,6 +38,17 @@ public sealed record MathInterpretationRequest(
     public IReadOnlyList<RecognisedFormula> Formulas { get; init; } = Formulas ?? [];
 }
 
+/// <summary>A passage's request as <see cref="MathInterpretationResolver.PrepareAsync"/> built it, not yet sent.</summary>
+/// <param name="Request">What the interpreter would be given.</param>
+/// <param name="CacheKey">The key the answer is cached under for the resolver's interpreter.</param>
+/// <param name="Warnings">What went wrong while the crops and the formula transcriptions were made, and what the comparison with the text layer found.</param>
+/// <param name="Units">The passage's reading units, in order: one, or a lead-in sentence and its equation.</param>
+public sealed record PreparedMathRequest(
+    MathInterpretationRequest Request,
+    string CacheKey,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<ReadingUnit> Units);
+
 /// <summary>An interpretation, or why there is none.</summary>
 /// <param name="Spoken">Words to speak in place of the passage. Null when rejected.</param>
 /// <param name="Warnings">Things the listener's reviewer should know (e.g. images were not accepted by the endpoint).</param>
@@ -219,21 +230,89 @@ public sealed class MathInterpretationResolver : ISegmentResolver
                 "Regenerating did not produce a usable answer; the previous wording is kept."] };
     }
 
-    private async Task<NarrationSegment> InterpretAsync(NarrationPlan plan, NarrationSegment segment, bool refresh, CancellationToken ct)
+    /// <summary>
+    /// The request this passage is sent as when the interpreter can be asked, without asking it:
+    /// the same crops, text layer, context and formula transcriptions, with the key its answer is
+    /// cached under. For a tool that records requests (training data, a bench); playback uses
+    /// <see cref="ResolveAsync"/>. Null when the passage's units are not in the plan.
+    /// </summary>
+    public async Task<PreparedMathRequest?> PrepareAsync(NarrationPlan plan, NarrationSegment segment, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(segment);
+        if (PassageOf(plan, segment) is not { } passage) return null;
+        var (request, warnings) = await RequestAsync(plan, segment, passage, withImages: _evidence != MathEvidence.Formula, refresh: false, ct).ConfigureAwait(false);
+        return new PreparedMathRequest(request, RequestKey(_interpreter?.Revision ?? "no-interpreter", request), warnings, passage.Parts);
+    }
 
-        // A passage is one unit, or a lead-in sentence and the equation it introduces.
+    /// <summary>
+    /// The key a request's answer is cached under for an interpreter of this revision. With an
+    /// empty revision it identifies the request alone, whoever answers it.
+    /// </summary>
+    /// <remarks>A request without a formula is keyed exactly as it was before formula models existed.</remarks>
+    public static string RequestKey(string interpreterRevision, MathInterpretationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var keyParts = new List<string>
+        {
+            "interpret/1", interpreterRevision, request.Kind.ToString(),
+            request.TextLayer, request.ContextBefore, request.ContextAfter, request.Language,
+            string.Join(",", request.Images.Select(i => CacheKey.Sha256Hex(i.Span))),
+        };
+        if (request.Formulas.Count > 0)
+        {
+            keyParts.Add(RecognisedFormula.EvidenceVersion);
+            keyParts.AddRange(request.Formulas.Select(f => f.Latex + "␞" + string.Join("␞", f.Notes)));
+        }
+        return CacheKey.Sha256Hex(string.Join("␟", keyParts));
+    }
+
+    /// <summary>A passage's units: one unit, or a lead-in sentence and the equation it introduces.</summary>
+    private sealed record Passage(int FirstIndex, int LastIndex, IReadOnlyList<ReadingUnit> Parts, ReadingUnit Unit)
+    {
+        public MathPassageKind Kind => Unit.Kind == ReadingUnitKind.DisplayMath ? MathPassageKind.DisplayEquation : MathPassageKind.SentenceWithMaths;
+        public bool HasEquation => Parts.Any(p => p.Kind == ReadingUnitKind.DisplayMath);
+    }
+
+    private static Passage? PassageOf(NarrationPlan plan, NarrationSegment segment)
+    {
         var indices = segment.ReadingUnitIds.Select(id => IndexOf(plan, id)).Where(i => i >= 0).OrderBy(i => i).ToList();
-        if (indices.Count == 0) return Fallback(segment, null, "The passage's source unit is not in the plan.");
-        int unitIndex = indices[0], lastIndex = indices[^1];
+        if (indices.Count == 0) return null;
         var parts = indices.Select(i => plan.Units[i]).ToList();
         var unit = parts.Count == 1 ? parts[0]
             : parts[0] with { Kind = ReadingUnitKind.Prose, Anchors = parts.SelectMany(p => p.Anchors).ToList(),
                 OriginalText = string.Join(" ", parts.Select(p => p.OriginalText)), ContainsMaths = true };
-        var kind = unit.Kind == ReadingUnitKind.DisplayMath ? MathPassageKind.DisplayEquation : MathPassageKind.SentenceWithMaths;
+        return new Passage(indices[0], indices[^1], parts, unit);
+    }
 
-        bool hasEquation = parts.Any(p => p.Kind == ReadingUnitKind.DisplayMath);
+    /// <summary>The request for a passage, and what went wrong while its crops and transcriptions were made.</summary>
+    private async Task<(MathInterpretationRequest Request, List<string> Warnings)> RequestAsync(
+        NarrationPlan plan, NarrationSegment segment, Passage passage, bool withImages, bool refresh, CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        var formulas = passage.HasEquation ? await FormulasAsync(passage.Parts, refresh, warnings, ct).ConfigureAwait(false) : [];
+        // The image goes to the interpreter unless the reader chose the transcription alone.
+        IReadOnlyList<ReadOnlyMemory<byte>> images = [];
+        if (withImages)
+        {
+            (images, string? cropProblem) = await CropsAsync(passage.Unit, ct).ConfigureAwait(false);
+            if (cropProblem is not null) warnings.Add(cropProblem);
+        }
+        var request = new MathInterpretationRequest(passage.Kind, passage.Unit.OriginalText, images,
+            ContextBefore(plan, passage.FirstIndex), ContextAfter(plan, passage.LastIndex), segment.Language,
+            HasDisplayEquation: passage.HasEquation, Formulas: formulas);
+        return (request, warnings);
+    }
+
+    private async Task<NarrationSegment> InterpretAsync(NarrationPlan plan, NarrationSegment segment, bool refresh, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        if (PassageOf(plan, segment) is not { } passage) return Fallback(segment, null, "The passage's source unit is not in the plan.");
+        var unit = passage.Unit;
+        var kind = passage.Kind;
+        bool hasEquation = passage.HasEquation;
+
         bool canInterpret = _interpreter is not null && await _interpreter.IsAvailableAsync(ct).ConfigureAwait(false);
         if (_interpreter is not null && !canInterpret)
             EndpointProblem?.Invoke(_interpreter.UnavailableReason ?? "The maths endpoint is not reachable.");
@@ -244,34 +323,12 @@ public sealed class MathInterpretationResolver : ISegmentResolver
         if (!canInterpret && !(hasEquation && _formulas is not null && _formulaReader is not null))
             return Fallback(segment, unit, unavailable);
 
-        var warnings = new List<string>();
-        var formulas = hasEquation ? await FormulasAsync(parts, refresh, warnings, ct).ConfigureAwait(false) : [];
-        // The image goes to the interpreter unless the reader chose the transcription alone.
-        IReadOnlyList<ReadOnlyMemory<byte>> images = [];
-        if (canInterpret && _evidence != MathEvidence.Formula)
-        {
-            (images, string? cropProblem) = await CropsAsync(unit, ct).ConfigureAwait(false);
-            if (cropProblem is not null) warnings.Add(cropProblem);
-        }
+        var (request, warnings) = await RequestAsync(plan, segment, passage, withImages: canInterpret && _evidence != MathEvidence.Formula, refresh, ct).ConfigureAwait(false);
+        var formulas = request.Formulas;
+        var images = request.Images;
         if (warnings.Count > 0) segment = segment with { Warnings = segment.Warnings.Concat(warnings).Distinct().ToArray() };
 
-        var request = new MathInterpretationRequest(kind, unit.OriginalText, images,
-            ContextBefore(plan, unitIndex), ContextAfter(plan, lastIndex), segment.Language,
-            HasDisplayEquation: hasEquation, Formulas: formulas);
-
-        // A request without a formula is keyed exactly as it was before formula models existed.
-        var keyParts = new List<string>
-        {
-            "interpret/1", _interpreter?.Revision ?? "no-interpreter", kind.ToString(),
-            request.TextLayer, request.ContextBefore, request.ContextAfter, request.Language,
-            string.Join(",", images.Select(i => CacheKey.Sha256Hex(i.Span))),
-        };
-        if (formulas.Count > 0)
-        {
-            keyParts.Add(RecognisedFormula.EvidenceVersion);
-            keyParts.AddRange(formulas.Select(f => f.Latex + "␞" + string.Join("␞", f.Notes)));
-        }
-        string key = CacheKey.Sha256Hex(string.Join("␟", keyParts));
+        string key = RequestKey(_interpreter?.Revision ?? "no-interpreter", request);
 
         if (!canInterpret)
             return await ReadFormulasAsync(segment, request, key, refresh, unavailable, ct).ConfigureAwait(false)

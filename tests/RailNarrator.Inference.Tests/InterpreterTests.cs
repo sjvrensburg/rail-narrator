@@ -65,6 +65,20 @@ public sealed class InterpreterTests
         Assert.Contains(SpokenMathsValidator.Problems(essay, Request()), p => p.Contains("too long", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void AVerdict_IsOnTheAnswerAsItWouldBeSpoken()
+    {
+        // Leaked thinking, quotation marks round the whole and line breaks are stripped before the answer is judged.
+        var verdict = MathAnswerVerdict.Of("<think>the variance…</think>\n“The conditional variance, sigma t squared,\nrises after a negative shock.”", Request());
+        Assert.Equal("The conditional variance, sigma t squared, rises after a negative shock.", verdict.Spoken);
+        Assert.True(verdict.Accepted);
+
+        var refused = MathAnswerVerdict.Of("The weight α is positive.", Request());
+        Assert.False(refused.Accepted);
+        Assert.Equal(SpokenMathsValidator.Problems("The weight α is positive.", Request()), refused.Problems);
+        Assert.False(MathAnswerVerdict.Of(null, Request()).Accepted);
+    }
+
     private sealed class Stub : HttpMessageHandler
     {
         private readonly Queue<Func<HttpResponseMessage>> _responses;

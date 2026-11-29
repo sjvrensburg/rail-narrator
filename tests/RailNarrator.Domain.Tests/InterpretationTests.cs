@@ -274,6 +274,63 @@ public sealed class InterpretationTests
         Assert.True(interpreter.Requests[1].HasDisplayEquation);
     }
 
+    [Fact]
+    public async Task APreparedRequest_IsTheOneTheInterpreterIsSent_UnderTheKeyItsAnswerIsCachedBy()
+    {
+        var plan = await PlanAsync(Interpret);
+        var interpreter = FakeInterpreter.Saying("The variance splits in two.");
+        var cache = new MemoryCache();
+        var resolver = new MathInterpretationResolver(interpreter, cache: cache, options: Interpret);
+
+        var prepared = await resolver.PrepareAsync(plan, plan.Segments[2]);
+
+        Assert.NotNull(prepared);
+        Assert.Empty(interpreter.Requests);                                   // built, not sent
+        Assert.Null(await cache.TryGetAsync(prepared.CacheKey));
+        await resolver.ResolveAsync(plan, plan.Segments[2]);
+        var sent = Assert.Single(interpreter.Requests);
+        Assert.Equal((sent.Kind, sent.TextLayer, sent.ContextBefore, sent.ContextAfter, sent.Language, sent.HasDisplayEquation),
+            (prepared.Request.Kind, prepared.Request.TextLayer, prepared.Request.ContextBefore, prepared.Request.ContextAfter, prepared.Request.Language, prepared.Request.HasDisplayEquation));
+        Assert.Equal("The variance splits in two.", await cache.TryGetAsync(prepared.CacheKey));
+        Assert.Equal("u2", Assert.Single(prepared.Units).Id);
+        Assert.Empty(prepared.Warnings);
+    }
+
+    [Fact]
+    public async Task APreparedRequest_ReportsACropThatFailed()
+    {
+        var plan = await PlanAsync(Interpret);
+        var resolver = new MathInterpretationResolver(FakeInterpreter.Saying("unused"), crops: new BrokenCrops(), options: Interpret);
+
+        var prepared = await resolver.PrepareAsync(plan, plan.Segments[2]);
+
+        Assert.NotNull(prepared);
+        Assert.Empty(prepared.Request.Images);
+        Assert.Contains(prepared.Warnings, w => w.Contains("page image could not be rendered", StringComparison.Ordinal));
+    }
+
+    /// <summary>Answers already on a reader's disk are found by this key: its parts and their order must not move.</summary>
+    [Fact]
+    public void ARequestsKey_IsItsPartsInTheOrderCachedAnswersWereStoredWith()
+    {
+        byte[] image = [1, 2, 3];
+        var plain = new MathInterpretationRequest(MathPassageKind.SentenceWithMaths, "σ 2t = htgt", [image], "before", "after", "en-GB");
+        var withFormula = plain with
+        {
+            Formulas = [new RecognisedFormula("\\sigma_t^2", "σ 2t", ["a note"], false)],
+        };
+
+        Assert.Equal(
+            CacheKey.Sha256Hex(string.Join("␟", "interpret/1", "fake/1", "SentenceWithMaths", "σ 2t = htgt", "before", "after", "en-GB", CacheKey.Sha256Hex(image))),
+            MathInterpretationResolver.RequestKey("fake/1", plain));
+        Assert.Equal(
+            CacheKey.Sha256Hex(string.Join("␟", "interpret/1", "fake/1", "SentenceWithMaths", "σ 2t = htgt", "before", "after", "en-GB", CacheKey.Sha256Hex(image),
+                RecognisedFormula.EvidenceVersion, "\\sigma_t^2␞a note")),
+            MathInterpretationResolver.RequestKey("fake/1", withFormula));
+        // With no revision it names the request alone: the same for every interpreter, and not any interpreter's key.
+        Assert.NotEqual(MathInterpretationResolver.RequestKey("fake/1", plain), MathInterpretationResolver.RequestKey("", plain));
+    }
+
     /// <summary>A resolver whose interpretations wait for the test to release them.</summary>
     private sealed class GatedResolver(string words) : ISegmentResolver
     {
