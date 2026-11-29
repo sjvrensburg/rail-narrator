@@ -2062,3 +2062,22 @@ threads meeting.
      back; with the flag removed Play sounded at the sink (RMS 0.1); paused, flag set, resumed:
      the same message and silence. The build before PR #80, same refusal, sat on "Preparing
      speech" with Cancel, silent and with no message, for 30 s and more.
+
+123. **Back to the pages from a saved narration** (`fix/renarrate-saved-narration`, 2026-11-29,
+   reference machine). Once `paper.narration` lay beside a document every load took its plan from
+   it, File ▸ Reload included: a maths correction's "Reload now" changed nothing, "Save narration
+   with document…" narrated the plan taken from the recording, and the only way out was to delete the file by
+   hand. Now File ▸ *Reload without the saved narration* reads the pages and plans afresh, leaving
+   the file; it holds for later reloads of that document until it is narrated again, closed, or
+   the same item (then *Reload with the saved narration*) is chosen. *Save narration with
+   document…* on a document read from its narration first reads the pages, then asks as usual,
+   saying that it replaces the one saved. File ▸ *Delete the saved narration…* asks, with the
+   file's name and size, deletes it and reads the pages. A maths region correction made while a
+   saved narration plays offers the reload without it.
+   *Seen in the headless GUI* with the `maths` fixture narrated by Phonon (one passage): each
+   item's state in the File menu, the status line after each reload, the narration replaced (same
+   name, new time) and "Reload to play from it" playing it, the two-way reload, and the file gone
+   after Delete with both items disabled. *Not verified:* with a document of more than one
+   passage or one being played at the time; the correction's notice; on Windows, where deleting a
+   file that is open rests on its being opened with `FileShare.Delete`. No test holds it: the
+   logic is in `MainViewModel`, and the App has no test project.
