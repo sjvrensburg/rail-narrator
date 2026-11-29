@@ -93,6 +93,13 @@ server. The model's `inference.yml` is looked for beside it as `<name>_inference
 - **Isolation.** Point `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME`
   at a scratch directory with its own `settings.json`, so the user's real settings and caches
   are untouched.
+- **The set-up window.** A profile in which nothing can speak opens the set-up window, not the
+  main window. Start with `RN_SKIP_SETUP=1` to go straight to the main window, or name a speech
+  model in `settings.json`. To test set-up itself as a release shows it, put `libptts_ffi.so`
+  (from a release, or `tools/setup-phonon.sh`) beside the built application: without Phonon's
+  runtime the window offers Kokoro only. `HTTPS_PROXY=http://127.0.0.1:9` makes its downloads fail.
+- **Title-bar buttons.** The nested compositor draws them, so XTEST clicks do not reach them:
+  close a window as its button would with `wlrctl toplevel close title:"…"`.
 - **Audio.** Record with `parecord -d <sink>.monitor --latency-msec=20 --raw`. Without the latency
   flag the recorder raises the PipeWire quantum and starves the app's stream. To find exact clip
   start times, cross-correlate the recording with the cached clips

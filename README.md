@@ -80,35 +80,44 @@ Neither is code-signed, so Windows SmartScreen may warn you. Choose **More info*
 
 ## Getting started
 
-1. **Get a voice.** Rail Narrator comes without a speech model; you choose and download one, and
-   it is never fetched without you asking. You have two choices:
-   - **Kokoro:** open *Models and endpoints* ▸ *Download Kokoro speech model* (164 MB) in the
-     app. For word-by-word highlighting, also download *Kokoro with word timing* (163 MB) and set
-     *Settings* ▸ *Reading* ▸ *Word timing* to *The speech engine's own timing*.
-   - **Phonon:** a faster voice, with British and American accents and word-by-word timing
-     built in. Open *Models and endpoints* ▸ *Download Phonon speech model* (71 MB).
+The first time Rail Narrator starts, a set-up window takes you through three choices and then
+downloads what you chose. Nothing is fetched before its last button, where every download is
+listed with its size, its licence and where it comes from.
 
-   Then choose the voice in *Settings* ▸ *Speech* ▸ *Engine*, and restart when asked. If both
-   are installed, Phonon is used.
-2. **Install the layout model (recommended).** Choose *Models and endpoints* ▸ *Download layout
-   model* (69 MB). It finds headings, figures, tables and equations, so the reading skips what
-   it should.
-3. **Open a PDF.** Use *File* ▸ *Open PDF…* (Ctrl+O), or drop the file on the window. Press
-   **Space** to start. A document is never read aloud until you ask.
+1. **A voice.** Rail Narrator comes without a speech model. You have two choices:
+   - **Phonon** (71 MB, recommended): a fast voice with British and American accents, which
+     highlights each word as it is spoken.
+   - **Kokoro** (164 MB): another set of voices, slower. Tick *Highlight each word as it is
+     spoken* to have its word timing too (163 MB more).
+2. **The layout model** (69 MB, recommended). It finds headings, figures, tables and equations,
+   so the reading skips what it should.
+3. **Maths.** Leave it for later, download the formula model, or set up a language model.
+   [Reading maths](docs/maths.md) says what each choice does, sends and costs.
+
+When the downloads are done Rail Narrator opens, ready to read. Use *File* ▸ *Open PDF…*
+(Ctrl+O), or drop a file on the window, and press **Space** to start. A document is never read
+aloud until you ask.
+
+You can skip set-up and open it again from *Help* ▸ *Set up Rail Narrator…*. It is offered at
+each start until a voice is installed, unless you tick *Do not offer this at start again*.
+Everything in it can also be done one piece at a time: models from the *Models and endpoints*
+menu, the voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A
+change made there applies after a restart, which the app offers.
 
 ### Reading maths
 
-To have maths read for its meaning, set up a language model in *Settings* ▸ *Maths*:
+Text needs nothing more than a voice. Maths is read in one of three ways:
 
-- **On your own computer:** any OpenAI-compatible server (for example llama.cpp's
-  `llama-server`). Give its address and model name. A model that can read images works best,
-  because it is shown the equation as printed.
-- **Claude:** choose Claude and give an Anthropic API key. Each passage with maths is then sent
-  to Anthropic, as an image of the page area with the text around it.
+- **With nothing set up**, a sentence with maths in it is read as printed, and an equation on a
+  line of its own is announced, not read.
+- **The formula model** (594 MB, on your computer) reads such an equation as notation.
+- **A language model** says what the maths means in plain words: one on your own computer
+  through any OpenAI-compatible server (for example llama.cpp's `llama-server`), or Claude with
+  an Anthropic API key. With Claude, each passage with maths is sent to Anthropic, as an image
+  of the page area with the text around it, and is paid for by use.
 
-*Models and endpoints* ▸ *Download formula model* (591 MB) adds a model that reads display
-equations on your computer. The language model is given what it reads alongside the page. With
-no language model at all, it is what the narrator reads equations from.
+[Reading maths](docs/maths.md) has the detail: how to fill in each field, what leaves your
+computer, and what one paper cost.
 
 ### Keys worth knowing
 

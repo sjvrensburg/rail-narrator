@@ -180,12 +180,9 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
         KokoroTtsProvider? kokoro = null;
         // The reader's own choice of file; else, when word timing is to come from the engine and
-        // the export with durations is installed, that one; else the default export.
-        string timedKokoro = Path.Combine(XdgPaths.Models, ModelManifest.KokoroTimed.FileName);
-        string? kokoroModel = settings.KokoroModelPath
-            ?? (settings.WordTiming == WordTimingSource.Engine && File.Exists(timedKokoro)
-                ? timedKokoro
-                : Path.Combine(XdgPaths.Models, ModelManifest.KokoroFp16.FileName));
+        // the export with durations is installed, that one; else the default export. The set-up
+        // window asks the same question to know whether anything can speak.
+        string kokoroModel = FirstRunSetup.KokoroModelPath(settings);
         if (File.Exists(kokoroModel))
         {
             kokoro = new KokoroTtsProvider(new KokoroProviderSettings(
@@ -353,9 +350,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
             Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
             G2pModelPath: settings.MfaG2pModelPath ?? Path.Combine(alignmentRoot, "models", "g2p", "english_uk_mfa.zip"))) : null;
         if (aligner is not null)
-            notes.Add("Word highlighting uses the local aligner when it is installed, and the speech engine's own word timing " +
-                      "otherwise. The aligner is optional, Linux only and installed from the source code: " +
-                      $"{ProjectLinks.WordHighlighting}");
+            notes.Add((settings.WordTiming == WordTimingSource.Engine
+                          ? "Word highlighting uses the speech engine's own word timing; a passage it cannot time goes to the local aligner when one is installed. "
+                          : "Word highlighting uses the local aligner when it is installed, and the speech engine's own word timing otherwise. ") +
+                      $"The aligner is optional, Linux only and installed from the source code: {ProjectLinks.WordHighlighting}");
 
         // The configured provider, or a fake that reports unavailability. The coordinator and the
         // voice list both use this one.

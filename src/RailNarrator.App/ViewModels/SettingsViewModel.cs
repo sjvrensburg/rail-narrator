@@ -290,6 +290,13 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>The set-up window is offered at start while no voice is installed.</summary>
+    public bool OfferSetup
+    {
+        get => !_s.SkipSetup;
+        set => Save(s => s with { SkipSetup = !value });
+    }
+
     /// <summary>Menu, toolbar and panel text size as a percentage, 75 to 200.</summary>
     public double UiTextSizePercent
     {
@@ -627,6 +634,7 @@ public sealed class SettingsViewModel : ViewModelBase
             PhononVoiceId = null,
             DarkMode = false,
             UiFontScale = 1,
+            SkipSetup = false,
             SidebarVisible = false,
             SidebarWidth = 300,
             SidebarSection = "Outline",

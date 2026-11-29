@@ -121,12 +121,29 @@ public partial class MainWindow : Window
         };
         _viewModel.ShortcutsRequested += () => ShowModal(new ShortcutsDialog());
         _viewModel.AboutRequested += () => ShowModal(new AboutDialog(_viewModel));
+        _viewModel.SetupRequested += () => _viewModel.RunObserved(ShowSetupAsync(), "Set-up could not be opened");
         _viewModel.GoToPageRequested += async () =>
         {
             if (Surface.PageCount == 0) return;
             var dialog = new GoToPageDialog(Surface.PageCount, Surface.CurrentPage) { FontSize = FontSize };
             if (await dialog.ShowDialog<int?>(this) is { } page) Surface.ShowPageFromTop(page);
         };
+    }
+
+    /// <summary>
+    /// The set-up window, asked for from Help. The engines are already built, so what it installs
+    /// or changes is used after a restart, which its last button says and this does.
+    /// </summary>
+    private async Task ShowSetupAsync()
+    {
+        var store = _viewModel.Services.Settings;
+        store.Flush();   // a preference the window is still saving
+        var setup = new SetupWindow(new SetupViewModel(store.Load(), atStart: false, _viewModel.PersistSettings), FontSize)
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        await setup.ShowDialog(this);
+        if (await setup.Completion) Restart();
     }
 
     /// <summary>A modal dialog at the window's text size, as RailReader2 opens its dialogs.</summary>

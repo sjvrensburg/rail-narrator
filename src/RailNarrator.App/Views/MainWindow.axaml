@@ -169,6 +169,8 @@
       <MenuItem Header="_Help">
         <MenuItem Header="_Keyboard shortcuts" Command="{Binding ShowShortcuts}" InputGesture="F1" />
         <Separator />
+        <MenuItem Header="_Set up Rail Narrator…" Command="{Binding ShowSetup}"
+                  ToolTip.Tip="Chooses and downloads a voice, the layout model and what reads maths, in four steps" />
         <MenuItem Header="_About Rail Narrator" Command="{Binding ShowAbout}" />
       </MenuItem>
     </Menu>
