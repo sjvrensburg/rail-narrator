@@ -335,9 +335,15 @@ public static class TextNormaliser
     /// </remarks>
     /// <param name="heading">The text is a heading: a number that opens it is its section number,
     /// so "3.10 Summary" is section three point ten, where in a sentence 3.10 is a decimal.</param>
-    public static TransformedText ExpandForSpeech(string input, IReadOnlyDictionary<string, string>? dictionary = null, bool heading = false)
+    /// <param name="scripts">Subscripts and superscripts in <paramref name="input"/>, found from the
+    /// glyphs' geometry (<see cref="ReadingUnit.Scripts"/>, mapped to this text). Read as printed,
+    /// "y1" would be a word; each is read "sub one", "squared", "to the k-th power".</param>
+    public static TransformedText ExpandForSpeech(string input, IReadOnlyDictionary<string, string>? dictionary = null, bool heading = false,
+        IReadOnlyList<ScriptSpan>? scripts = null)
     {
         ArgumentNullException.ThrowIfNull(input);
+        var scriptAt = (scripts ?? []).Where(x => x.Range.Length > 0 && x.Range.End <= input.Length)
+            .GroupBy(x => x.Range.Start).ToDictionary(g => g.Key, g => g.First());
         var table = SpeechExpansions.BuildTable(dictionary);
         var sb = new System.Text.StringBuilder(input.Length);
         var mappings = new List<TextMapping>(input.Length);
@@ -351,6 +357,31 @@ public static class TextNormaliser
         }
         while (i < input.Length)
         {
+            if (scriptAt.TryGetValue(i, out var script))
+            {
+                // "y1" as printed: the symbol was written already; its script is read as maths
+                // reads it, each word kept on the characters it came from.
+                var words = ScriptReading.Words(input, script);
+                bool spaceAfter = script.Range.End < input.Length && char.IsLetterOrDigit(input[script.Range.End]);
+                for (int w = 0; w < words.Count; w++)
+                {
+                    string word = (sb.Length > 0 && !char.IsWhiteSpace(sb[^1]) && sb[^1] != '(' ? " " : "") + words[w].Words
+                        + (spaceAfter && w == words.Count - 1 ? " " : "");
+                    mappings.Add(new TextMapping(new TextRange(sb.Length, word.Length), words[w].Source));
+                    sb.Append(word);
+                }
+                i = script.Range.End;
+                continue;
+            }
+            if (ScriptReading.AccentAt(input, i) is { } accent)
+            {
+                // A lone letter under a maths accent, "yˆ": "y hat".
+                string word = " " + accent + (i + 1 < input.Length && char.IsLetterOrDigit(input[i + 1]) && !scriptAt.ContainsKey(i + 1) ? " " : "");
+                mappings.Add(new TextMapping(new TextRange(sb.Length, word.Length), new TextRange(i, 1)));
+                sb.Append(word);
+                i++;
+                continue;
+            }
             if (Dois.At(input, i) is int doiLength)
             {
                 // The whole identifier, prefix and all, is one source range for "DOI link".
@@ -367,7 +398,8 @@ public static class TextNormaliser
                 i += m.Length;
                 continue;
             }
-            if (CompactMaths.At(input, i) is { } pieces)
+            if (CompactMaths.At(input, i) is { } pieces
+                && !scriptAt.Keys.Any(k => k > i && k < pieces[^1].Source.End))
             {
                 // "Yt+h" as printed is one word to an engine ("yeeth"); each piece keeps its own source.
                 foreach (var (range, spoken) in pieces)
@@ -503,6 +535,78 @@ internal static class MathsLetters
 }
 
 /// <summary>
+/// How a subscript or superscript found on the page is read in a sentence read as printed, in the
+/// words the rule reader uses for a transcribed formula (ClearSpeak): "y sub one", "y sub one one"
+/// (digits in a subscript are indices), "y hat sub t plus one", "s squared", "x to the k-th power".
+/// </summary>
+internal static class ScriptReading
+{
+    private static readonly string[] Ordinals = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
+    private static readonly string[] Ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+    /// <summary>The word for a spacing maths accent after a lone letter ("yˆ" is "y hat"), or null.</summary>
+    public static string? AccentAt(string text, int i)
+    {
+        if (i == 0 || !char.IsLetter(text[i - 1]) || (i > 1 && char.IsLetter(text[i - 2]))) return null;
+        return text[i] switch { 'ˆ' => "hat", '˜' => "tilde", '¯' => "bar", '˙' => "dot", 'ˇ' => "check", _ => null };
+    }
+
+    /// <summary>The script's words, each with the source characters it reads.</summary>
+    public static IReadOnlyList<(TextRange Source, string Words)> Words(string text, ScriptSpan script)
+    {
+        var pieces = Pieces(text, script.Range);
+        string content = text.Substring(script.Range.Start, script.Range.Length);
+        var first = new TextRange(script.Range.Start, 1);
+        if (!script.Raised)
+        {
+            // Digits in a subscript are indices: s11 is "s sub one one".
+            if (content.Length is 2 or 3 && content.All(char.IsAsciiDigit))
+                return [(first, "sub"), .. content.Select((c, k) => (new TextRange(script.Range.Start + k, 1), Ones[c - '0']))];
+            return [(first, "sub"), .. pieces];
+        }
+        if (content == "2") return [(script.Range, "squared")];
+        if (content == "3") return [(script.Range, "cubed")];
+        if (content.All(char.IsAsciiDigit) && int.TryParse(content, System.Globalization.CultureInfo.InvariantCulture, out int k) && k > 1 && k < Ordinals.Length)
+            return [(script.Range, "to the " + Ordinals[k] + " power")];
+        if (content.Length == 1 && char.IsAsciiLetterLower(content[0]))
+            return [(script.Range, "to the " + content + "-th power")];
+        return [(first, "to the power"), .. pieces];
+    }
+
+    private static List<(TextRange, string)> Pieces(string text, TextRange range)
+    {
+        var pieces = new List<(TextRange, string)>();
+        for (int i = range.Start; i < range.End;)
+        {
+            char c = text[i];
+            if (char.IsAsciiDigit(c))
+            {
+                int j = i;
+                while (j < range.End && char.IsAsciiDigit(text[j])) j++;
+                string digits = text[i..j];
+                pieces.Add((TextRange.FromBounds(i, j), EnglishNumbers.At(digits, 0)?.Words ?? digits));
+                i = j;
+                continue;
+            }
+            string? word = c switch
+            {
+                '+' => "plus", '-' or '−' => "minus", '*' => "star", '/' => "over", '=' => "equals", '′' => "prime",
+                _ => null,
+            };
+            if (word is null && MathsLetters.At(text, i) is { } letter)
+            {
+                pieces.Add((new TextRange(i, letter.Length), letter.Spoken));
+                i += letter.Length;
+                continue;
+            }
+            pieces.Add((new TextRange(i, 1), word ?? c.ToString()));
+            i++;
+        }
+        return pieces;
+    }
+}
+
+/// <summary>
 /// Notation set solid in a line of prose, "Yt+h" or "Yt+h|Ft": a text layer has no subscripts, so a
 /// symbol and its index arrive as one word with an operator in it, which an engine pronounces as a
 /// word. Read as printed, its letters are said one by one and its operators as words ("Y t plus h
@@ -530,7 +634,9 @@ internal static class CompactMaths
     /// </summary>
     public static IReadOnlyList<(TextRange Source, string Spoken)>? At(string text, int offset)
     {
-        if (offset > 0 && (char.IsLetterOrDigit(text[offset - 1]) || text[offset - 1] is '+' or '|')) return null;
+        // A spacing maths accent before it ends the symbol it sits on ("yˆt+1"), though .NET counts it a letter.
+        if (offset > 0 && (char.IsLetterOrDigit(text[offset - 1]) && ScriptReading.AccentAt(text, offset - 1) is null
+                           || text[offset - 1] is '+' or '|')) return null;
         int end = offset;
         while (end < text.Length && IsPart(text[end])) end++;
         while (end > offset && text[end - 1] is '+' or '|') end--;

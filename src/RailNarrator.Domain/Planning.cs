@@ -41,7 +41,7 @@ public static class NarrationVersions
     public const string LocalMathReader = "local-math/1";
 
     /// <summary>Bump when the prose normalisation pipeline changes.</summary>
-    public const string ProsePipeline = "prose/16-interval-after-a-value-or-variable";
+    public const string ProsePipeline = "prose/18-scripts-read-sub-and-power";
 }
 
 /// <summary>Planner configuration.</summary>
@@ -219,6 +219,22 @@ public sealed class NarrationPlanner
     }
 
     /// <summary>
+    /// The unit's subscripts and superscripts in <paramref name="text"/>'s offsets. One the earlier
+    /// steps cut into (a dropped citation, a joined hyphen) is not read as a script.
+    /// </summary>
+    private static List<ScriptSpan> ScriptsIn(TransformedText text, ReadingUnit unit)
+    {
+        var scripts = new List<ScriptSpan>();
+        foreach (var script in unit.Scripts)
+        {
+            if (text.ToOutputRange(script.Range) is not { } range) continue;
+            if (range.Length != script.Range.Length) continue;
+            scripts.Add(script with { Range = range });
+        }
+        return scripts;
+    }
+
+    /// <summary>
     /// Builds the spoken text for a prose unit and links each spoken fragment back to the anchors it
     /// came from. Pure and synchronous: no model is involved.
     /// </summary>
@@ -237,7 +253,8 @@ public sealed class NarrationPlanner
             .Then(t => TextNormaliser.Compose(t, TextNormaliser.ExpandLigatures(t.Text)))
             .Then(t => dropCitations ? TextNormaliser.Compose(t, TextNormaliser.DropCitations(t.Text)) : t)
             .Then(t => TextNormaliser.Compose(t, TextNormaliser.CollapseWhitespace(t.Text)))
-            .Then(t => TextNormaliser.Compose(t, TextNormaliser.ExpandForSpeech(t.Text, _options.PronunciationDictionary, heading: unit.Kind == ReadingUnitKind.Heading)));
+            .Then(t => TextNormaliser.Compose(t, TextNormaliser.ExpandForSpeech(t.Text, _options.PronunciationDictionary,
+                heading: unit.Kind == ReadingUnitKind.Heading, scripts: ScriptsIn(t, unit))));
 
         string text = spoken.Text.Trim();
         int trim = LeadingTrim(spoken.Text);

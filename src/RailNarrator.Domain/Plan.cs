@@ -29,6 +29,12 @@ public enum ReadingUnitKind
 public sealed record UnitSourceFragment(TextRange OriginalRange, string AnchorId, int PageIndex);
 
 /// <summary>
+/// A subscript or superscript in a unit's text: its characters (not its symbol's), and whether it
+/// is raised.
+/// </summary>
+public sealed record ScriptSpan(TextRange Range, bool Raised);
+
+/// <summary>
 /// One narratable piece of the document: a sentence, a heading, a caption, or a single
 /// mathematical expression. The unit of narration planning, synthesis, highlighting and
 /// previous/next navigation.
@@ -87,6 +93,13 @@ public sealed record ReadingUnit(
     /// interpreter is configured, read verbatim otherwise.
     /// </summary>
     public bool ContainsMaths { get; init; }
+
+    /// <summary>
+    /// Subscripts and superscripts in <see cref="OriginalText"/>, found from the glyphs' geometry.
+    /// A text layer sets them on the line ("y1", "yn"), so read as printed they would be words;
+    /// with these the reading says "y sub one".
+    /// </summary>
+    public IReadOnlyList<ScriptSpan> Scripts { get; init; } = [];
 
     /// <summary>Every anchor id, in order. Used to validate that a verbaliser only cites real sources.</summary>
     public IReadOnlyList<string> AnchorIds => Anchors.Select(a => a.AnchorId).ToList();
