@@ -370,7 +370,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public IReadOnlyList<SettingOption<WordTimingSource>> WordTimingOptions { get; } =
     [
         new(WordTimingSource.Aligner, "The aligner, when it is installed",
-            "Each passage is timed against its audio by the local aligner (tools/setup-word-alignment.sh), to about 20 ms. Until that arrives, and where no aligner is installed, the speech engine's own timing is shown if it has one."),
+            "Each passage is timed against its audio by the local aligner, to about 20 ms. The aligner is optional, Linux only and installed from the source code (docs/word-highlighting.md in the project's repository). Until that arrives, and where no aligner is installed, the speech engine's own timing is shown if it has one."),
         new(WordTimingSource.Engine, "The speech engine's own timing",
             "Phonon reports where it is in the text as it speaks, and Kokoro, with its word-timing model (Models and endpoints), how long each sound lasts. Words are timed the moment the audio exists and nothing else is installed or run. Against the aligner: about 30 ms on average for Phonon, which works in 80 ms steps, and 16 ms for Kokoro. A passage the engine cannot time still goes to the aligner if there is one."),
     ];
@@ -386,7 +386,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public IReadOnlyList<SettingOption<string>> SpeechProviders { get; } =
     [
         new(SpeechProviderIds.Auto, "Automatic", "Phonon when it is installed, else Kokoro."),
-        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-31m-en, run in Rail Narrator itself on the processor: about 16 times faster than real time, British and American voices. Install it with tools/setup-phonon.sh."),
+        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-31m-en, run in Rail Narrator itself on the processor: about 16 times faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
         new(SpeechProviderIds.Kokoro, "Kokoro (on this computer)", "Kokoro-82M, run in Rail Narrator itself. Needs the Kokoro model (Models and endpoints menu)."),
         new(SpeechProviderIds.Zonos, "ZONOS3 (local server)", "A ZONOS3 sidecar on this computer, reached over HTTP. Set its address and speaker below (advanced)."),
     ];

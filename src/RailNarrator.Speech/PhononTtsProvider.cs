@@ -245,9 +245,9 @@ public sealed class PhononTtsProvider : ITtsProvider
     private string? Load()
     {
         if (!File.Exists(_settings.LibraryPath))
-            return $"Phonon's runtime is not installed at '{_settings.LibraryPath}'. Run tools/setup-phonon.sh.";
+            return $"Phonon's runtime is not installed at '{_settings.LibraryPath}'. A release of Rail Narrator carries it beside the application; from the source code, tools/setup-phonon.sh builds it.";
         if (!File.Exists(Path.Combine(_settings.ModelDirectory, "config.json")))
-            return $"Phonon's model is not installed in '{_settings.ModelDirectory}'. Run tools/setup-phonon.sh.";
+            return $"Phonon's model is not installed in '{_settings.ModelDirectory}'. Download it from Models and endpoints ▸ Download Phonon speech model.";
         try
         {
             // The runtime reads its thread count from the environment once, when it first starts.
