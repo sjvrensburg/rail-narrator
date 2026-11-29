@@ -41,7 +41,7 @@ public static class NarrationVersions
     public const string LocalMathReader = "local-math/1";
 
     /// <summary>Bump when the prose normalisation pipeline changes.</summary>
-    public const string ProsePipeline = "prose/18-scripts-read-sub-and-power";
+    public const string ProsePipeline = "prose/19-whole-characters";
 }
 
 /// <summary>Planner configuration.</summary>

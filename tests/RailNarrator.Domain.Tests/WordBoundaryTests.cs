@@ -110,6 +110,24 @@ public sealed class WordBoundaryTests
             AppendNonMarking('\n');
         }
 
+        /// <summary>
+        /// Folds the last line into line <paramref name="into"/>, as the adapter makes a line: its range
+        /// runs from its first character to the last one standing in its rectangle, whatever lies between.
+        /// </summary>
+        public PageBuilder FoldLastLineInto(int into)
+        {
+            var last = _lines[^1];
+            var line = _lines[into];
+            _lines[into] = line with
+            {
+                Text = TextRange.FromBounds(line.Text.Start, last.Text.End),
+                Rect = new PageRect(Math.Min(line.Rect.Left, last.Rect.Left), Math.Min(line.Rect.Top, last.Rect.Top),
+                    Math.Max(line.Rect.Right, last.Rect.Right), Math.Max(line.Rect.Bottom, last.Rect.Bottom)),
+            };
+            _lines.RemoveAt(_lines.Count - 1);
+            return this;
+        }
+
         public PageExtraction Build()
         {
             var block = new ExtractedBlock($"p{_pageIndex}-b0", BlockKind.Text, 0, new PageRect(72f, 90f, 540f, 700f),
@@ -232,6 +250,127 @@ public sealed class WordBoundaryTests
         var page = writer.End().Build();
 
         Assert.Equal("1 Introduction and Background", Narrated(Snapshot(page)));
+    }
+
+    [Fact]
+    public void AHeaderRowOfCells_KeepsItsSpaces()
+    {
+        // arXiv 2102.12378: most gaps on the row are between cells, so the line's median gap is a
+        // cell's width and no gap reached a multiple of it: "ITEMS123456".
+        var writer = new PageBuilder().Line();
+        float x = 90.6f;
+        foreach (char c in "ITEMS")
+        {
+            writer.Glyph(c, x, 325.4f, x + 4.5f, 332f);
+            x += 4.9f;
+        }
+        writer.NonMarking('\n');
+        for (int i = 1; i <= 6; i++)
+        {
+            float left = 154.6f + 63.2f * (i - 1);
+            writer.Glyph((char)('0' + i), left, 325.2f, left + 3.5f, 332f);
+            if (i < 6) writer.NonMarking(' ');
+        }
+        var page = writer.End().Typeset("The loadings of the constructs are set out in the table above.", 350f).Build();
+
+        Assert.Contains("ITEMS 1 2 3 4 5 6", Narrated(Snapshot(page)));
+    }
+
+    // ---- a line's range and its rectangle ----------------------------------------------
+
+    [Fact]
+    public void ALineIsReadOnce_WhenAnotherLinesRangeRunsOverIt()
+    {
+        // arXiv 0809.0902 keeps an equation's text after the page's prose. A line's range runs from
+        // its first character to the last in its rectangle, so the line holding the equation took in
+        // all the prose between, which was read twice: once there and once in its own lines.
+        var page = new PageBuilder()
+            .Typeset("Then without loss of generality we have", 100f)
+            .Typeset("The above formulas can be found in many books.", 112f)
+            .Typeset("They are easily verified by direct computation.", 124f)
+            .Line().Glyph('(', 290f, 100f, 292f, 105.2f).Glyph('1', 292.5f, 100f, 295f, 105.2f).Glyph(')', 295.5f, 100f, 297.5f, 105.2f).End()
+            .FoldLastLineInto(0)
+            .Build();
+
+        string text = Narrated(Snapshot(page));
+
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "found in many books"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "direct computation"));
+        Assert.Contains("we have (1)", text);
+    }
+
+    // ---- characters beyond U+FFFF ------------------------------------------------------
+
+    /// <summary>
+    /// A line of 4.5 pt letters with maths italics in it, as arXiv 1411.2907 sets "jointly over a
+    /// model index 𝑚 ∈ 𝑀 in a set". Each maths letter is two UTF-16 units, which the text layer
+    /// gives as two glyphs with the one box.
+    /// </summary>
+    private static PageExtraction ALineWithAWideMathsLetter()
+    {
+        var writer = new PageBuilder().Line();
+        float x = 72f;
+        foreach (string word in "jointly over a model index 𝑚 ∈ 𝑀 in a set of models".Split(' '))
+        {
+            for (int i = 0; i < word.Length; i++)
+            {
+                if (char.IsHighSurrogate(word[i]))
+                {
+                    // 𝑀 measured 9.4 pt wide and 6.48 pt tall; 𝑚 7.4 pt by 4.57 pt.
+                    float width = word[i + 1] == '\uDC40' ? 9.4f : 7.4f, height = word[i + 1] == '\uDC40' ? 6.48f : 4.57f;
+                    writer.Glyph(word[i], x, 377.48f - height, x + width, 377.48f)
+                          .Glyph(word[i + 1], x, 377.48f - height, x + width, 377.48f);
+                    x += width + 0.5f;
+                    i++;
+                    continue;
+                }
+                writer.Glyph(word[i], x, 377.48f - 4.49f, x + 4f, 377.48f);
+                x += 4.5f;
+            }
+            writer.NonMarking(' ');
+            x += 3.2f;
+        }
+        return writer.End().Build();
+    }
+
+    [Fact]
+    public void AWideMathsLetter_IsNotSplitBetweenItsTwoHalves()
+    {
+        // The second half starts 9.4 pt back from where the first ends, more than twice the line's
+        // 4.5 pt glyphs: it was taken for a wrap and given a space, "𝑚 ∈ \uD835 \uDC40 in". Half a
+        // character cannot be normalised, and the formula check threw on it for the whole document.
+        string text = Narrated(Snapshot(ALineWithAWideMathsLetter()));
+
+        Assert.Contains("𝑚 ∈ 𝑀 in a set", text);
+        Assert.Equal(text, TextOffsets.WithoutLoneSurrogates(text));
+    }
+
+    [Fact]
+    public void ContextIsCutAtWholeCharacters()
+    {
+        // Context is bounded by a count of UTF-16 units, which can end inside a maths letter.
+        var page = new PageBuilder()
+            .Typeset("Let 𝑚 be the index of the model in use here.", 100f)
+            .Typeset("Then the bound holds for each such model.", 112f)
+            .Build();
+        for (int chars = 1; chars < 60; chars++)
+        {
+            var options = ReadingUnitBuilderOptions.Default with { ContextChars = chars };
+            foreach (var unit in new ReadingUnitBuilder(options).Build(Snapshot(page)))
+            {
+                Assert.Equal(unit.ContextBefore, TextOffsets.WithoutLoneSurrogates(unit.ContextBefore));
+                Assert.Equal(unit.ContextAfter, TextOffsets.WithoutLoneSurrogates(unit.ContextAfter));
+            }
+        }
+    }
+
+    [Fact]
+    public void HalfACharacter_DoesNotStopTheFormulaCheck()
+    {
+        Assert.Equal("a�b�𝑀", TextOffsets.WithoutLoneSurrogates("a\uD835b\uDC40𝑀"));
+        var formula = FormulaTextLayerCheck.Reconcile(@"\alpha + M", "α + \uD835 \uDC40");
+        Assert.False(formula.Disagrees);
+        Assert.Equal("m �", SpokenWord.MatchKey("M \uDC40"));
     }
 
     // ---- glyphs without a Unicode value ------------------------------------------------

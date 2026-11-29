@@ -199,6 +199,25 @@ public static class TextOffsets
         return TextRange.FromBounds(u16Start, u16End);
     }
 
+    /// <summary>
+    /// <paramref name="s"/> with each half of a surrogate pair that stands alone replaced by U+FFFD,
+    /// so the result can be normalised (<see cref="string.Normalize()"/> throws on one) and
+    /// serialised. The length is unchanged, so offsets into the string still hold.
+    /// </summary>
+    public static string WithoutLoneSurrogates(string s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        char[]? copy = null;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { i++; continue; }
+            if (!char.IsSurrogate(s[i])) continue;
+            copy ??= s.ToCharArray();
+            copy[i] = '�';
+        }
+        return copy is null ? s : new string(copy);
+    }
+
     /// <summary>Number of Unicode code points in <paramref name="s"/>.</summary>
     public static int CodePointCount(string s)
     {

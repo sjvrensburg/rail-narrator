@@ -129,7 +129,7 @@ public static partial class FormulaTextLayerCheck
     public static IReadOnlySet<char> LettersInText(string text)
     {
         var letters = new HashSet<char>();
-        foreach (char raw in (text ?? "").Normalize(NormalizationForm.FormKC))
+        foreach (char raw in TextOffsets.WithoutLoneSurrogates(text ?? "").Normalize(NormalizationForm.FormKC))
         {
             // "ǫ" (o with ogonek) is what Computer Modern's epsilon comes out of a text layer as.
             char c = raw switch { 'ϵ' => 'ε', 'ǫ' => 'ε', 'ϑ' => 'θ', 'ϕ' => 'φ', 'ϱ' => 'ρ', 'ς' => 'σ', 'ϖ' => 'π', 'ϰ' => 'κ', '∆' => 'Δ', _ => raw };

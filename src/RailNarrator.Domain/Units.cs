@@ -881,8 +881,9 @@ public sealed class ReadingUnitBuilder
         foreach (var page in snapshot.Pages.OrderBy(p => p.PageIndex))
         {
             var charRects = BuildCharRectLookup(page);
+            var held = GlyphsInALine(page, charRects);
             var nativeLines = page.Lines.Where(l => !l.FromOcr).ToList();
-            bool trustTextLayer = TextLayerSpacesAgreeWithGeometry(page, charRects);
+            bool trustTextLayer = TextLayerSpacesAgreeWithGeometry(page, charRects, held);
 
             foreach (var block in page.OrderedBlocks)
             {
@@ -913,9 +914,9 @@ public sealed class ReadingUnitBuilder
                         continue;
                     }
 
-                    var glyphs = MarkingGlyphs(page, charRects, line.Text);
+                    var glyphs = MarkingGlyphs(page, charRects, held, lineIndex);
                     if (glyphs.Count == 0) continue;
-                    float median = MedianGlyphHeight(page, charRects, line.Text);
+                    float median = MedianGlyphHeight(page, charRects, held, lineIndex);
                     prepared.Add(new PreparedLine(page, block, line, lineIndex, median, line.Rect.Bottom, glyphs,
                         DecideSpaces(glyphs, median, line.FromOcr, trustTextLayer)));
                 }
@@ -1024,19 +1025,64 @@ public sealed class ReadingUnitBuilder
     /// </summary>
     public const float UnmarkedGapMultiple = 2.5f;
 
+    /// <summary>
+    /// A gap of this many glyph heights is a space whatever the line's other gaps are. The threshold
+    /// is a multiple of the line's median gap, and on a table's header row ("ITEMS 1 2 3 4 5 6") most
+    /// gaps are between cells, so none reached it and the row read "ITEMS123456".
+    /// </summary>
+    public const float CertainSpaceHeights = 1.5f;
+
     /// <summary>A backwards jump of this many glyph heights is a wrapped line, not kerning.</summary>
     public const float WrapJumpHeights = 2.0f;
 
     /// <summary>The line's glyphs that leave ink, in text order, noting text-layer whitespace between them.</summary>
-    private static List<LineGlyph> MarkingGlyphs(PageExtraction page, Dictionary<int, PageRect> charRects, TextRange lineRange)
+    /// <summary>
+    /// The glyphs some line stands around: the glyph is in the line's range and its middle is in the
+    /// line's rectangle.
+    /// </summary>
+    /// <remarks>
+    /// A line's range runs from the first to the last character standing in its rectangle, so where
+    /// the text layer's order is not the page's it takes in characters of other lines. In a display
+    /// with scripts the lines' ranges nest ("X∞ k=1 …" holding the "k=1" line below it), and every
+    /// line inside was read again; one PDF keeps an equation's text after the page's prose, and the
+    /// line holding its equation number ran over all the prose between, 4,110 characters in one
+    /// passage. A line therefore leaves out a glyph outside its rectangle that another line stands
+    /// around. It keeps every glyph inside its own rectangle (taking those too lost the end of a
+    /// caption beside a second table), and a glyph no line stands around (a script set above its
+    /// line's box) stays with the line whose range has it, as before.
+    /// </remarks>
+    private static HashSet<int> GlyphsInALine(PageExtraction page, Dictionary<int, PageRect> charRects)
+    {
+        var held = new HashSet<int>();
+        foreach (var line in page.Lines)
+            for (int ci = Math.Max(0, line.Text.Start); ci < line.Text.End && ci < page.Text.Length; ci++)
+                if (charRects.TryGetValue(ci, out var r) && !r.IsEmpty && StandsIn(line.Rect, r)) held.Add(ci);
+        return held;
+    }
+
+    private static bool StandsIn(PageRect line, PageRect glyph)
+    {
+        float mx = (glyph.Left + glyph.Right) / 2f, my = (glyph.Top + glyph.Bottom) / 2f;
+        return mx >= line.Left - LineSlack && mx <= line.Right + LineSlack && my >= line.Top - LineSlack && my <= line.Bottom + LineSlack;
+    }
+
+    /// <summary>Points a glyph's middle may stand outside its line's rectangle: rounding, not layout.</summary>
+    private const float LineSlack = 0.5f;
+
+    private static bool BelongsElsewhere(HashSet<int> held, ExtractedLine line, int ci, PageRect glyph)
+        => held.Contains(ci) && !StandsIn(line.Rect, glyph);
+
+    private static List<LineGlyph> MarkingGlyphs(PageExtraction page, Dictionary<int, PageRect> charRects, HashSet<int> held, int lineIndex)
     {
         var glyphs = new List<LineGlyph>();
         bool whitespaceSeen = false;
-        for (int ci = lineRange.Start; ci < lineRange.End && ci < page.Text.Length; ci++)
+        var lineRange = page.Lines[lineIndex].Text;
+        for (int ci = Math.Max(0, lineRange.Start); ci < lineRange.End && ci < page.Text.Length; ci++)
         {
             char ch = page.Text[ci];
             if (char.IsWhiteSpace(ch)) { whitespaceSeen = true; continue; }
             if (!charRects.TryGetValue(ci, out var rect) || rect.IsEmpty) continue;   // non-marking
+            if (BelongsElsewhere(held, page.Lines[lineIndex], ci, rect)) continue;
             glyphs.Add(new LineGlyph(ci, ch, rect, glyphs.Count > 0 && whitespaceSeen));
             whitespaceSeen = false;
         }
@@ -1139,29 +1185,36 @@ public sealed class ReadingUnitBuilder
 
         for (int i = 1; i < glyphs.Count; i++)
         {
+            // The two halves of a character beyond U+FFFF (maths italics, "𝑀") are two glyphs with
+            // the one box, so the second starts a whole glyph back from where the first ends: a
+            // wide letter on a line of small ones looked like a wrap and was split in two.
+            if (IsSecondHalf(glyphs, i)) continue;
             float gap = gaps[i];
             // A merged line that wraps: the next glyph starts a whole line back from the last.
             bool wrapped = gap < -WrapJumpHeights * size;
             space[i] = wrapped || (believeLayer
                 ? (glyphs[i].WhitespaceBefore && gap > 0) || gap > UnmarkedGapMultiple * threshold
-                : gap > threshold);
+                : gap > Math.Min(threshold, CertainSpaceHeights * size));
         }
         return space;
     }
 
+    private static bool IsSecondHalf(List<LineGlyph> glyphs, int i)
+        => char.IsLowSurrogate(glyphs[i].Char) && char.IsHighSurrogate(glyphs[i - 1].Char) && glyphs[i].Index == glyphs[i - 1].Index + 1;
+
     /// <summary>
     /// Whether this page's text-layer whitespace falls where the glyphs actually part.
     /// </summary>
-    private static bool TextLayerSpacesAgreeWithGeometry(PageExtraction page, Dictionary<int, PageRect> charRects)
+    private static bool TextLayerSpacesAgreeWithGeometry(PageExtraction page, Dictionary<int, PageRect> charRects, HashSet<int> held)
     {
         int marked = 0, markedWithGap = 0, unmarked = 0;
-        foreach (var line in page.Lines)
+        for (int li = 0; li < page.Lines.Count; li++)
         {
-            if (line.FromOcr) continue;
-            var glyphs = MarkingGlyphs(page, charRects, line.Text);
+            if (page.Lines[li].FromOcr) continue;
+            var glyphs = MarkingGlyphs(page, charRects, held, li);
             if (glyphs.Count < 2) continue;
             var axis = DominantAxis(glyphs);
-            float size = CrossSize(glyphs, axis, MedianGlyphHeight(page, charRects, line.Text));
+            float size = CrossSize(glyphs, axis, MedianGlyphHeight(page, charRects, held, li));
             var gaps = GapsAlong(glyphs, axis);
             float threshold = SpaceGapThreshold(gaps, size);
             for (int i = 1; i < glyphs.Count; i++)
@@ -1259,18 +1312,15 @@ public sealed class ReadingUnitBuilder
         return Math.Max(median * SpaceGapMultiple, glyphSize * SpaceGapMinFractionOfHeight);
     }
 
-    private static float MedianGlyphHeight(PageExtraction page, Dictionary<int, PageRect> charRects, TextRange lineRange)
+    private static float MedianGlyphHeight(PageExtraction page, Dictionary<int, PageRect> charRects, HashSet<int> held, int lineIndex)
     {
         var heights = new List<float>();
-        for (int i = lineRange.Start; i < lineRange.End; i++)
-            if (charRects.TryGetValue(i, out var r) && r.Height > 0) heights.Add(r.Height);
+        var line = page.Lines[lineIndex];
+        for (int i = line.Text.Start; i < line.Text.End; i++)
+            if (charRects.TryGetValue(i, out var r) && r.Height > 0 && !BelongsElsewhere(held, line, i, r)) heights.Add(r.Height);
         // A line with no glyph geometry at all still needs a scale for script-size cues; fall back to
         // the line's own height so the ratio test is meaningful rather than dividing by zero.
-        if (heights.Count == 0)
-        {
-            var line = page.Lines.FirstOrDefault(l => l.Text == lineRange);
-            return line is { } l && l.Rect.Height > 0 ? l.Rect.Height : 10f;
-        }
+        if (heights.Count == 0) return line.Rect.Height > 0 ? line.Rect.Height : 10f;
         heights.Sort();
         return heights[heights.Count / 2];
     }
@@ -1704,8 +1754,9 @@ public sealed class ReadingUnitBuilder
                 if (!warnings.Contains(w)) warnings.Add(w);
         }
 
-        int ctxStart = Math.Max(0, range.Start - _options.ContextChars);
-        int ctxEnd = Math.Min(text.Length, range.End + _options.ContextChars);
+        // Whole characters only: half of a maths italic letter cannot be normalised or sent.
+        int ctxStart = TextOffsets.AlignForward(text, range.Start - _options.ContextChars);
+        int ctxEnd = TextOffsets.AlignForward(text, range.End + _options.ContextChars);
 
         seq++;
         return new ReadingUnit(
