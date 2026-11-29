@@ -12,7 +12,7 @@ by hand except `source/smoothing-note.tex`.
 | `<recording>.mp3`, `<recording>.json` | One saved narration each: the audio of every passage end to end (as the app plays them, gaplessly), and per passage its script, provenance, start, highlight rectangles and validated word cues with their rectangles (PDF points, top-left origin). |
 | `eq1-*.mp3` | Passage 12 of the Maeve recordings (the lead-in and equation (1)); for `nothing`, passages 12 and 13, the lead-in and the announcement. |
 
-Recordings (Rail Narrator 0.1.9, Docling Heron INT8 layout on the CPU, no forced aligner):
+Recordings (Rail Narrator from `main` after 0.1.9, with `fix/inline-maths-scripts`; Docling Heron INT8 layout on the CPU, no forced aligner):
 
 | Recording | Voice | Maths |
 |---|---|---|
