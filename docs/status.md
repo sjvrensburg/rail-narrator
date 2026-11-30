@@ -2262,5 +2262,5 @@ threads meeting.
    letters at the same positions, so "=" reads "“", "−" "´", "+" "`", "≥" "ě", "∈" "P" and
    "( ) [ ] { }" "p q r s t u" (positions checked against the fonts' own encoding vectors and
    CTAN's `mathabx.dcl`). The letters cannot be told from real ones without the glyph's font,
-   which RailReaderCore does not give, and the three fonts share positions ("`" is "+" in matha
+   which RailReaderCore does not give (asked in sjvrensburg/RailReaderCore#230), and the three fonts share positions ("`" is "+" in matha
    and a large "(" in mathx; "ř" is "≰" and "∑"), so no repair from the text alone was made.

@@ -237,7 +237,7 @@ In rough priority order:
 - **The rest of issue #97** (`status.md` items 128, 129). Item 3, maths set in mathabx: the
   fonts' glyphs come out under the T1 encoding's names ("“" for "=", "p…q" for brackets), and
   the letters among them cannot be told from real letters without each glyph's font. Ask
-  RailReaderCore for the font of each character (PDFium's `FPDFText_GetFontInfo`), or for Core
+  RailReaderCore (asked in sjvrensburg/RailReaderCore#230) for the font of each character (PDFium's `FPDFText_GetFontInfo`), or for Core
   to apply the mathabx layout itself, which would serve RailReader2 too; the table is in CTAN's
   `mathabx.dcl`. Items 6 and 7 (formula model past its token limit, unbalanced braces) already
   fail safely with a passage warning and the image; 6 is the tall-block work above. 2104.03696
