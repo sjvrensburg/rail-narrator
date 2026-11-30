@@ -229,6 +229,10 @@ public sealed class RailReaderExtractionSource : IExtractionSource, IDisposable
             if (pages.Any(p => LegacyMathsEncoding.IsUsedIn(p.Text)))
                 for (int i = 0; i < pages.Count; i++)
                     pages[i] = pages[i] with { Text = LegacyMathsEncoding.RestoreAll(pages[i].Text) };
+            // A maths letter given as another character needs no evidence: the stand-in has no
+            // other use in such a text layer.
+            for (int i = 0; i < pages.Count; i++)
+                pages[i] = pages[i] with { Text = MisreadMathsLetters.Restore(pages[i].Text) };
 
             return new ExtractionSnapshot(identity, frame, request.Options, pages);
         }

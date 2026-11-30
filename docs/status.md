@@ -2242,3 +2242,25 @@ threads meeting.
    *Not done:* the text-layer faults of issue #97 items 2 and 3 (a letter given as a combining
    mark, a font whose operators map to quotation marks) and 2104.03696 page 5, whose text layer
    drops letters and holds one phrase twice.
+129. **"ϱ" given as a combining mark** (`fix/issue-97-text-layer`, 2026-11-30; issue #97 item 2).
+   Three of the 149 exported arXiv papers (2204.07115, 0907.4866, 0906.3827; Computer Modern
+   and txfonts) give the variant rho as U+033A COMBINING INVERTED BRIDGE BELOW, 463 times and
+   always for "ϱ". It was unreadable to a listener and combined with the letter before it; it
+   kept a sentence holding only that letter from being taken as maths; it hid a sentence end
+   ("ϱM. Note"); and the formula model's correct `\varrho` was noted as a rho "the page's text
+   does not" have, telling the interpreter to trust the page the wrong way round.
+   `MisreadMathsLetters` replaces the mark with "ϱ" on every page, one character for one, after
+   the older fonts' repair in the adapter (no evidence needed: the mark has no other use in such
+   a text layer). `ExtractorVersions.Current` is `extraction/6`.
+   *Checked here:* `rail-narrator-interpret-export` on 2204.07115: passages disagreeing with the
+   text layer 51 → 0, no U+033A left; against `main` built in a worktree, 543 → 548 passages:
+   four sentences using ϱ now marked as maths and one passage split at its sentence end, nothing
+   else changed. 0907.4866: 26 → 15 disagreeing, the 11 rho notes gone; the 15 left are the
+   model's v/ν slips the check is right about (item 8). Tests: `MisreadMathsLettersTests`.
+   *Not done:* item 3. 1905.06528 and 1907.08360 set maths in mathabx (`TeX-matha`, `-mathb`,
+   `-mathx`), Type 1 fonts with no ToUnicode whose glyphs are named after the T1 encoding's
+   letters at the same positions, so "=" reads "“", "−" "´", "+" "`", "≥" "ě", "∈" "P" and
+   "( ) [ ] { }" "p q r s t u" (positions checked against the fonts' own encoding vectors and
+   CTAN's `mathabx.dcl`). The letters cannot be told from real ones without the glyph's font,
+   which RailReaderCore does not give, and the three fonts share positions ("`" is "+" in matha
+   and a large "(" in mathx; "ř" is "≰" and "∑"), so no repair from the text alone was made.
