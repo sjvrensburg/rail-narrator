@@ -2264,3 +2264,19 @@ threads meeting.
    CTAN's `mathabx.dcl`). The letters cannot be told from real ones without the glyph's font,
    which RailReaderCore does not give (asked in sjvrensburg/RailReaderCore#230), and the three fonts share positions ("`" is "+" in matha
    and a large "(" in mathx; "ř" is "≰" and "∑"), so no repair from the text alone was made.
+130. **A hosted language model for maths by default; OpenAI as a service** (`feat/hosted-maths-default`,
+   2026-11-30; ADR-0015). Claude is the maths model of a new installation and OpenAI a service of
+   its own (its address, `gpt-6.2-sol` and `OPENAI_API_KEY` when none are given), with None a
+   choice; the endpoint editor links the chosen service's key page, and the set-up window opens on
+   using a language model and says when no key is set. A settings file from before the provider
+   was a setting still reads as an OpenAI-compatible server. The OpenAI-compatible interpreter
+   could not use OpenAI at all (its models refuse `max_tokens` and a temperature, and the 400 was
+   taken for "no images"): OpenAI's own address is now sent `max_completion_tokens`, no
+   temperature and a `reasoning_effort`, and any endpoint refusing one of those fields is asked
+   again without it, keeping its images.
+   *Checked here:* the refusals probed against `gpt-5.5` and `gpt-6.2-sol` (free; ADR-0015);
+   `rail-narrator-mathbench` on page 5 of the GARCH paper through `gpt-6.2-sol`: 19 of 19 maths
+   passages interpreted, median 1.9 s, no image refused. Tests: `OpenAiPlatformTests` (new),
+   `FirstRunSetupTests`, `StorageTests`. The App builds with no AVLN warnings.
+   *Not checked:* the set-up window and Settings with the new choices in the running app, the key
+   link opening a browser, and the status-bar notice for a missing key; OpenAI on a whole paper.

@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
-Handover note, 30 November 2026, on `fix/issue-97-text-layer` after 0.1.10 (PRs #91 to #96, then the fixes for issue #97). It builds
-with 0 warnings; the test runner reports 1019 passed and 17 skipped.
-`status.md` gives 1014 passing and 22 opt-in, because it
+Handover note, 30 November 2026, on `feat/hosted-maths-default` after 0.1.10 (PRs #91 to #96, then the fixes for issue #97). It builds
+with 0 warnings; the test runner reports 1034 passed and 17 skipped.
+`status.md` gives 1029 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -295,6 +295,7 @@ ready. The preparing card covers the case that mattered (a start that has to wai
   local OpenAI-compatible server. A reader running a local model is expected to find the
   OpenAI-compatible settings themselves; a guide for local models can come later. Either hosted
   choice sends page images and the surrounding text off the machine and costs money per passage,
-  so the dialogue text that says so stays. Not yet implemented: the defaults in
-  `RailNarratorSettings` (`MathLlmProvider`, base URL, model), `FirstRunSetup`'s maths step and
-  `docs/maths.md` still need changing to match.
+  so the dialogue text that says so stays. Implemented (ADR-0015, `status.md` item 130): Claude
+  by default, OpenAI a service of its own (`gpt-6.2-sol`), None a choice, key links in the
+  endpoint editor. Still to see in the running window: the set-up window, Settings and the
+  missing-key notice; and OpenAI on a whole paper.

@@ -286,22 +286,32 @@ public sealed class ServiceRegistry : IAsyncDisposable
                 formulas: formulas, formulaReader: formulaReader, evidence: evidence);
             notes.Add($"Maths is interpreted by Claude ({claude.EffectiveModel}): each passage with maths is sent to {claude.Address} {sent}.");
         }
-        else if (!string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.MathLlmModel))
+        else if (settings.MathLlmProvider == LlmProvider.OpenAi
+                 || (settings.MathLlmProvider == LlmProvider.OpenAiCompatible
+                     && !string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.MathLlmModel)))
         {
-            verbaliser = new OpenAiCompatibleMathVerbaliser(new MathEndpointSettings(
-                settings.MathLlmBaseUrl, settings.MathLlmModel, settings.ResolveMathApiKey()));
+            // OpenAI's own API: like Claude, choosing it is the configuration (its address, a default
+            // model, and OPENAI_API_KEY when no key is given here).
+            bool openAi = settings.MathLlmProvider == LlmProvider.OpenAi;
+            string address = openAi ? OpenAiPlatform.AddressOr(settings.MathLlmBaseUrl) : settings.MathLlmBaseUrl!;
+            string model = openAi ? OpenAiPlatform.ModelOr(settings.MathLlmModel) : settings.MathLlmModel!;
+            verbaliser = new OpenAiCompatibleMathVerbaliser(new MathEndpointSettings(address, model, settings.ResolveMathApiKey()));
             // Interpretation: the same endpoint, sent the page image of each passage when it accepts
-            // images. A reasoning model spends tokens thinking before it answers, hence the budget.
+            // images. A reasoning model spends tokens thinking before it answers, hence the budget;
+            // OpenAI's counts its reasoning in it, so it gets Claude's.
             interpreter = new OpenAiCompatibleMathInterpreter(new MathEndpointSettings(
-                settings.MathLlmBaseUrl, settings.MathLlmModel, settings.ResolveMathApiKey(),
-                Temperature: 0.2, MaxTokens: 4000, MaxRetries: 1, RequestTimeout: TimeSpan.FromMinutes(3)),
+                address, model, settings.ResolveMathApiKey(),
+                Temperature: 0.2, MaxTokens: OpenAiPlatform.Is(address) ? 16000 : 4000, MaxRetries: 1, RequestTimeout: TimeSpan.FromMinutes(3)),
                 thinking: mathThinking);
             // A refused interpretation is read mechanically from the same model's transcription of
             // the passage image, rather than from the garbled text layer.
             segmentResolver = new MathInterpretationResolver(interpreter, extraction, new DiskTextCache(),
                 PlannerOptionsFor(settings, interpret: true), reader: (IMathReader)interpreter,
                 formulas: formulas, formulaReader: formulaReader, evidence: evidence);
-            if (formulas is not null)
+            if (openAi)
+                notes.Add($"Maths is interpreted by OpenAI ({model}): each passage with maths is sent to " +
+                          $"{(Uri.TryCreate(address, UriKind.Absolute, out var host) ? host.Host : address)} {sent}.");
+            else if (formulas is not null)
                 notes.Add($"Each passage with maths is sent to the language model {sent}.");
         }
         else if (formulas is not null)
@@ -317,8 +327,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
         else
         {
             notes.Add("No LLM is configured for maths. Sentences with maths are read as printed and equations are " +
-                      "announced as unreadable; choose a language model in Settings ▸ Maths (Claude, or any OpenAI-compatible " +
-                      "endpoint, ideally one that accepts images) to have them interpreted.");
+                      "announced as unreadable; choose a language model in Settings ▸ Maths (Claude, OpenAI, or a server of " +
+                      "your own that speaks OpenAI's API, ideally one that accepts images) to have them interpreted.");
         }
 
         if (settings.VlmProvider == LlmProvider.Anthropic)
@@ -328,11 +338,16 @@ public sealed class ServiceRegistry : IAsyncDisposable
                     settings.ResolveVlmApiKey()) { Provider = RailReader.Core.Models.VlmProvider.Anthropic },
                 extraction);
         }
-        else if (!string.IsNullOrWhiteSpace(settings.VlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.VlmModel))
+        else if (settings.VlmProvider == LlmProvider.OpenAi
+                 || (settings.VlmProvider == LlmProvider.OpenAiCompatible
+                     && !string.IsNullOrWhiteSpace(settings.VlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.VlmModel)))
         {
+            // Core's client goes through OpenAI's SDK, which already sends OpenAI's current fields.
+            bool openAi = settings.VlmProvider == LlmProvider.OpenAi;
             var vlm = new RailReader.Core.Vlm.OpenAI.OpenAIVlmClient();
             transcriber = new VlmMathTranscriber(vlm,
-                new VlmEndpointConfig(settings.VlmBaseUrl, settings.VlmModel, settings.ResolveVlmApiKey()),
+                new VlmEndpointConfig(openAi ? OpenAiPlatform.AddressOr(settings.VlmBaseUrl) : settings.VlmBaseUrl!,
+                    openAi ? OpenAiPlatform.ModelOr(settings.VlmModel) : settings.VlmModel!, settings.ResolveVlmApiKey()),
                 extraction);
         }
         else if (formulas is not null)

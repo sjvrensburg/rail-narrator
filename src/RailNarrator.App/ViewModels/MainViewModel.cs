@@ -2075,11 +2075,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public string VisionEndpointSummary => EndpointSummary(_services.CurrentSettings.VlmProvider,
         _services.CurrentSettings.VlmBaseUrl, _services.CurrentSettings.VlmModel);
 
-    /// <summary>Claude needs no address (ADR-0010), so choosing it is itself the configuration.</summary>
+    /// <summary>Claude and OpenAI need no address (ADR-0010), so choosing one is itself the configuration.</summary>
     private static string EndpointSummary(LlmProvider provider, string? url, string? model) => provider switch
     {
         LlmProvider.Anthropic => $"Claude (Anthropic) / {(string.IsNullOrWhiteSpace(model) ? RailNarrator.Inference.ClaudeEndpointSettings.DefaultModel : model)}"
                                  + (url is { Length: > 0 } ? $" at {url}" : ""),
+        LlmProvider.OpenAi => $"OpenAI / {RailNarrator.Inference.OpenAiPlatform.ModelOr(model)}" + (url is { Length: > 0 } ? $" at {url}" : ""),
+        LlmProvider.None => "none",
         _ => url is { Length: > 0 } ? $"{url} / {model}" : "not configured",
     };
 

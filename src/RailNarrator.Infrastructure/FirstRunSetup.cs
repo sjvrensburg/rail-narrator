@@ -89,10 +89,17 @@ public static class FirstRunSetup
             MathsModel: HasMathsModel(settings));
     }
 
-    /// <summary>A language model is chosen: Claude (choosing it is the configuration), or an endpoint with an address and a model.</summary>
+    /// <summary>
+    /// A language model is chosen: Claude or OpenAI (choosing one is the configuration), or another
+    /// server with an address and a model.
+    /// </summary>
     public static bool HasMathsModel(RailNarratorSettings settings)
-        => settings.MathLlmProvider == LlmProvider.Anthropic
-           || (!string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.MathLlmModel));
+        => settings.MathLlmProvider switch
+        {
+            LlmProvider.Anthropic or LlmProvider.OpenAi => true,
+            LlmProvider.None => false,
+            _ => !string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && !string.IsNullOrWhiteSpace(settings.MathLlmModel),
+        };
 
     /// <summary>
     /// Offered at start while nothing can speak, until the reader installs a voice or says not to

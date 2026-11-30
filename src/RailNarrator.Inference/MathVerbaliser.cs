@@ -169,12 +169,17 @@ public sealed class OpenAiCompatibleMathVerbaliser : IMathVerbaliser, IDisposabl
 
     private async Task<string?> ChatAsync(List<ChatMessage> messages, CancellationToken ct)
     {
+        // OpenAI's own API refuses max_tokens and a temperature for its current models, and counts
+        // the model's reasoning in the budget: a low effort, and room for it (OpenAiPlatform).
+        bool platform = OpenAiPlatform.Is(_settings.BaseUrl);
         var body = new ChatRequest
         {
             Model = _settings.Model,
             Messages = messages,
-            Temperature = _settings.Temperature,
-            MaxTokens = _settings.MaxTokens,
+            Temperature = platform ? null : _settings.Temperature,
+            MaxTokens = platform ? null : _settings.MaxTokens,
+            MaxCompletionTokens = platform ? Math.Max(_settings.MaxTokens, 4000) : null,
+            ReasoningEffort = platform ? OpenAiPlatform.QuickEffort : null,
             ResponseFormat = _settings.UseStructuredOutput
                 ? new ResponseFormat { Type = "json_schema", JsonSchema = new JsonSchemaSpec
                     { Name = MathPrompt.ResponseSchemaName, Strict = true, Schema = JsonDocument.Parse(MathPrompt.ResponseSchemaJson) } }
@@ -232,8 +237,10 @@ public sealed class OpenAiCompatibleMathVerbaliser : IMathVerbaliser, IDisposabl
     {
         [JsonPropertyName("model")] public string Model { get; init; } = "";
         [JsonPropertyName("messages")] public List<ChatMessage> Messages { get; init; } = [];
-        [JsonPropertyName("temperature")] public double Temperature { get; init; }
-        [JsonPropertyName("max_tokens")] public int MaxTokens { get; init; }
+        [JsonPropertyName("temperature")] public double? Temperature { get; init; }
+        [JsonPropertyName("max_tokens")] public int? MaxTokens { get; init; }
+        [JsonPropertyName("max_completion_tokens")] public int? MaxCompletionTokens { get; init; }
+        [JsonPropertyName("reasoning_effort")] public string? ReasoningEffort { get; init; }
         [JsonPropertyName("response_format")] public ResponseFormat? ResponseFormat { get; init; }
         [JsonPropertyName("stream")] public bool Stream { get; init; }
     }

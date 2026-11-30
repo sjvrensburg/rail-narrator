@@ -19,8 +19,8 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
 - **Reads aloud with the page in front of you.** The sentence being read is highlighted where it
   is printed. With a voice that times its words, the highlight moves word by word. The view
   follows the reading, at any zoom.
-- **Reads maths for meaning.** Point it at a language model, either one running on your own
-  computer (any OpenAI-compatible server) or Claude. The model looks at each equation and each
+- **Reads maths for meaning.** Give it a key for Claude (the default) or OpenAI, or point it at a
+  model on your own computer (any OpenAI-compatible server). The model looks at each equation and each
   sentence with maths in it, and the narrator then says what the maths means. Without a model,
   an optional formula model reads display equations aloud as notation ("x sub t equals …"), and
   without that the narrator says that an equation is there.
@@ -113,10 +113,12 @@ Text needs nothing more than a voice. Maths is read in one of three ways:
 - **With nothing set up**, a sentence with maths in it is read as printed, and an equation on a
   line of its own is announced, not read.
 - **The formula model** (594 MB, on your computer) reads such an equation as notation.
-- **A language model** says what the maths means in plain words: one on your own computer
-  through any OpenAI-compatible server (for example llama.cpp's `llama-server`), or Claude with
-  an Anthropic API key. With Claude, each passage with maths is sent to Anthropic, as an image
-  of the page area with the text around it, and is paid for by use.
+- **A language model** says what the maths means in plain words. Claude is chosen from the
+  start and needs only an API key from your Anthropic account; OpenAI, with a key from your OpenAI
+  account, is the other hosted choice. With either, each passage with maths is sent to that
+  company, as an image of the page area with the text around it, and is paid for by use. A model
+  on your own computer, through any OpenAI-compatible server (for example llama.cpp's
+  `llama-server`), sends nothing out.
 
 [Reading maths](docs/maths.md) has the detail: how to fill in each field, what leaves your
 computer, and what one paper cost.

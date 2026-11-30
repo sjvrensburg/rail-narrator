@@ -336,6 +336,9 @@ internal sealed class ClaudeMessages
     internal static string Describe(Exception ex, ClaudeEndpointSettings settings) => ex switch
     {
         // Also what a missing key looks like: with none configured the SDK still sends the request.
+        // Short, for the status bar, whose notice opens Settings ▸ Maths and its link to a key.
+        AnthropicUnauthorizedException when string.IsNullOrWhiteSpace(settings.ApiKey)
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")) => "Claude needs an API key, and none is set.",
         AnthropicUnauthorizedException => "Claude refused the API key, or none is set.",
         AnthropicForbiddenException => "The API key may not use this model.",
         AnthropicNotFoundException => $"Claude does not know the model '{settings.EffectiveModel}'.",

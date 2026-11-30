@@ -179,11 +179,13 @@ public sealed class SettingsStoreFollowModeTests : IDisposable
     }
 
     [Fact]
-    public void TheMathsProviders_AreOpenAiCompatibleUnlessChosen_AndSavedByName()
+    public void TheMathsProviders_OfAFileFromBeforeTheChoice_AreOpenAiCompatible_AndSavedByName()
     {
         string path = Path.Combine(_dir, "settings.json");
         var store = new RailNarrator.Infrastructure.SettingsStore(path);
-        // A settings file from before the choice existed keeps its meaning.
+        // A settings file from before the choice existed keeps its meaning, though a new
+        // installation reads maths with Claude: a local model's pages are never sent to Anthropic.
+        Assert.Equal(RailNarrator.Infrastructure.LlmProvider.Anthropic, store.Load().MathLlmProvider);
         File.WriteAllText(path, """{ "MathLlmBaseUrl": "http://127.0.0.1:8088/v1", "MathLlmModel": "m" }""");
         Assert.Equal(RailNarrator.Infrastructure.LlmProvider.OpenAiCompatible, store.Load().MathLlmProvider);
         Assert.Equal(RailNarrator.Infrastructure.LlmProvider.OpenAiCompatible, store.Load().VlmProvider);

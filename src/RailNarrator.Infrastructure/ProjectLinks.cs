@@ -19,4 +19,10 @@ public static class ProjectLinks
 
     /// <summary>The README's first steps: a voice, the layout model, opening a PDF.</summary>
     public const string GettingStarted = Repository + "#getting-started";
+
+    /// <summary>Where a reader makes an API key for Claude (Anthropic's console).</summary>
+    public const string AnthropicKeys = "https://platform.claude.com/settings/keys";
+
+    /// <summary>Where a reader makes an API key for OpenAI.</summary>
+    public const string OpenAiKeys = "https://platform.openai.com/api-keys";
 }
