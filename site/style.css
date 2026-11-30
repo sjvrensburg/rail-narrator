@@ -16,14 +16,17 @@
   --folio-bone: #f4eee2;
   --folio-snow: #fbf7ee;
   --folio-ink: #211c15;
-  --folio-stone: #6b6253;
+  --folio-stone: #655c4d;
   --folio-mist: #e3dac8;
   --folio-whisper: #efe7d7;
 
   --color-accent: #c8772e;
-  --color-accent-strong: #a85d1c;
+  /* Accent as text: at least 4.5:1 on bone, snow and whisper (WCAG AA). */
+  --color-accent-strong: #9a5317;
   --color-highlight: rgba(200, 119, 46, 0.22);
   --color-on-accent: #fff8ee;
+  /* Text on an amber fill, in either theme: ink, 4.9:1 on the light amber and 7.3:1 on the dark. */
+  --color-on-amber: #211c15;
   --color-lightbox-bg: rgba(33, 28, 21, 0.86);
   --font-mono: 'IBM Plex Mono', 'Fira Mono', 'Consolas', monospace;
 }
@@ -32,7 +35,7 @@
   --folio-bone: #1a1611;
   --folio-snow: #221d16;
   --folio-ink: #efe7d6;
-  --folio-stone: #a99e89;
+  --folio-stone: #b3a893;
   --folio-mist: #352d20;
   --folio-whisper: #211c15;
 
@@ -65,16 +68,22 @@ a:hover {
   background-color: var(--color-accent);
 }
 
-/* Primary pill button — amber fill instead of ink */
+/* Primary pill button — amber fill instead of ink, with ink text: light text on the amber was
+   3.2:1 (light) and 2.3:1 (dark). */
 .btn--primary {
   --btn-bg: var(--color-accent);
-  --btn-fg: var(--color-on-accent);
+  --btn-fg: var(--color-on-amber);
   --btn-border: var(--color-accent);
 }
 
 .btn--primary:hover {
   --btn-bg: var(--color-accent-strong);
+  --btn-fg: var(--color-on-accent);
   --btn-border: var(--color-accent-strong);
+}
+
+[data-theme="dark"] .btn--primary:hover {
+  --btn-fg: var(--color-on-amber);
 }
 
 /* ------------------------------------------------------------------
@@ -136,16 +145,18 @@ a:hover {
   max-width: var(--container-max);
   margin: 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-sm);
-  flex-wrap: wrap;
 }
 
+/* The menu wraps inside its own column, so the theme toggle stays at the top right on a phone. */
 .header__left {
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
+  flex: 1;
+  min-width: 0;
 }
 
 /* .header__logo inherits from .brand (system.css) — only img overrides here */
@@ -649,6 +660,15 @@ pre code {
 
 .shortcuts-table td:last-child {
   color: var(--color-text-muted);
+}
+
+/* On a phone each shortcut is its key above its action, instead of two squeezed columns. */
+@media (max-width: 600px) {
+  .shortcuts-table tr { display: block; border-bottom: var(--border-hairline); padding: var(--space-3xs) 0; }
+  .shortcuts-table tr:has(th[scope="rowgroup"]) { border-bottom: none; padding: 0; }
+  .shortcuts-table th[scope="rowgroup"] { display: block; }
+  .shortcuts-table td { display: block; border-bottom: none; padding: 0 var(--space-2xs); }
+  .shortcuts-table td:first-child { width: auto; white-space: normal; }
 }
 
 /* ------------------------------------------------------------------
@@ -1191,6 +1211,12 @@ pre code {
   gap: var(--space-2xs);
 }
 
+/* Wide screens: title, description, button and words on rows shared by the three cards, so the
+   Play buttons line up whatever the length of the description above them. */
+@media (min-width: 900px) {
+  .reading { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-items: start; row-gap: var(--space-2xs); }
+}
+
 .reading--para { border-top: 3px solid var(--color-violet); }
 .reading--plain { border-top: 3px solid var(--color-accent); }
 
@@ -1246,5 +1272,21 @@ pre code {
 }
 
 /* The hero screenshot fills its half of the card, anchored at the window's top left. */
-.hero__media .frame { display: flex; }
-.hero__media .frame img { height: 100%; min-height: 320px; object-fit: cover; object-position: left top; }
+/* The hero screenshot is a crop of the app reading (zoomed in, so the word being read can be
+   seen), set in the card as a framed window rather than bled to its edge. */
+.hero__media {
+  align-self: center;
+  padding: 0 clamp(var(--space-lg), 4vw, var(--space-xl)) clamp(var(--space-lg), 4vw, var(--space-xl));
+}
+@media (min-width: 880px) {
+  .hero__media { padding: clamp(var(--space-lg), 4vw, var(--space-xl)) clamp(var(--space-lg), 4vw, var(--space-xl)) clamp(var(--space-lg), 4vw, var(--space-xl)) 0; }
+}
+.hero__media .frame {
+  display: flex;
+  height: auto;
+  border: var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 48px rgba(33, 28, 21, 0.16);
+  overflow: hidden;
+}
+.hero__media .frame img { width: 100%; height: auto; cursor: zoom-in; }

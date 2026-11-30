@@ -2306,3 +2306,29 @@ threads meeting.
    application's own route (a key given explicitly, the variable removed) transcribes the website
    sample's equation (1) correctly; a wrong key and no key leave the endpoint unavailable, "Invalid
    or missing API key", without the key in any message.
+132. **The website reviewed and fixed** (`docs/site-review`, 2026-11-30). Tested as published in
+   Chrome (Playwright) at five widths in both themes, the player driven end to end, axe-core run,
+   every link fetched, and the recordings measured with ffmpeg. Fixed:
+   - *Text out of date after ADR-0015*: the maths paragraph, the language-model card, the set-up
+     feature and Getting Started now say Claude by default, OpenAI the other hosted choice, and a
+     key needed; the set-up screenshot shows the new window.
+   - *Contrast* (WCAG AA): the main button was 3.24:1 (light) and 2.32:1 (dark), the amber accent
+     4.27:1, small chip text 4.47 and 4.03; now ink on amber (4.9 and 7.3), accent `#9a5317`, muted
+     text `#655c4d` / `#b3a893`. axe reports no violation in either theme, desktop or phone.
+   - *Recordings made again* with RailReaderCore 0.95.0 (Claude's wording of the maths differs; the
+     exporter is kept in `site/samples/source/export-narration`) and *levelled*: they ranged from
+     −24.8 to −18.7 LUFS (Isabella at −0.4 dBTP); all are now −16.4 to −16.8 LUFS, peaks at or
+     under −0.7 dBTP, lengths unchanged to the millisecond. The page says so.
+   - *Screenshots taken again* at 160% page zoom and 110% interface text, so the word being read,
+     the violet maths and the notes can be seen; the hero is a crop of the reading window, framed,
+     whose lightbox shows the whole window; a 1200×630 social card in place of a bare screenshot.
+   - *Layout*: the theme toggle no longer falls under the menu on a phone; the three Play buttons
+     of the maths cards line up (subgrid); the shortcuts table stacks key over action on a phone.
+   - *Player*: a recording that cannot be loaded or played says so (it failed silently); the
+     sentence under the pointer is outlined (styled but never drawn); the "Press play" prompt is no
+     longer replaced before anyone sees it.
+   - *Fonts* served with the site (OFL, licences linked in the footer): no request to Google.
+   *Measured and withdrawn:* the reported lag of Michael's word highlight (0.24 s) was an artefact
+   of the measure, which counted the pause he leaves inside a space, attributed by design to the
+   word before, as lateness; word onsets after a pause are 50–90 ms after the sound for every
+   voice, Michael's no different. *Not done:* the header does not stay at the top of the long page.

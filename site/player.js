@@ -78,12 +78,18 @@
     return out;
   }
 
+  // The passage under the pointer is outlined faintly beneath the highlight: clicking reads from it.
+  var drawn = { rects: [], para: false }, hover = -1;
+  function rectSvg(cls, r) {
+    return '<rect class="' + cls + '" x="' + (r[1] - PAD) + '" y="' + (r[2] - PAD) +
+      '" width="' + (r[3] + 2 * PAD) + '" height="' + (r[4] + 2 * PAD) + '" rx="' + RADIUS + '"/>';
+  }
   function draw(rects, para) {
+    drawn = { rects: rects, para: para };
     var svg = '';
-    rects.forEach(function (r) {
-      svg += '<rect class="hl' + (para ? ' hl--para' : '') + '" x="' + (r[1] - PAD) + '" y="' + (r[2] - PAD) +
-        '" width="' + (r[3] + 2 * PAD) + '" height="' + (r[4] + 2 * PAD) + '" rx="' + RADIUS + '"/>';
-    });
+    if (hover >= 0 && state.data && hover !== state.passage)
+      joinLines(state.data.passages[hover].rects).forEach(function (r) { svg += rectSvg('hover', r); });
+    rects.forEach(function (r) { svg += rectSvg('hl' + (para ? ' hl--para' : ''), r); });
     overlay.innerHTML = svg;
   }
 
@@ -198,7 +204,23 @@
 
   function stopMini() { document.querySelectorAll('.mini-play').forEach(function (b) { if (b._audio) { b._audio.pause(); } }); }
 
-  function play() { stopMini(); audio.play().catch(function () {}); }
+  // Said in the player rather than failing silently: a play that is refused for any reason but the
+  // browser's own autoplay rule, or a recording that cannot be fetched or decoded.
+  function failed(what) {
+    setPlaying(false);
+    nowTags.innerHTML = '';
+    nowWhy.textContent = '';
+    nowText.textContent = what;
+  }
+  function play() {
+    stopMini();
+    audio.play().catch(function (e) {
+      if (e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') failed('The recording could not be played here (' + e.name + ').');
+    });
+  }
+  audio.addEventListener('error', function () {
+    failed('The recording could not be loaded. Check the connection and reload the page.');
+  });
 
   audio.addEventListener('play', function () { setPlaying(true); cancelAnimationFrame(state.raf); state.raf = requestAnimationFrame(tick); });
   audio.addEventListener('pause', function () { setPlaying(false); tick(); });
@@ -211,17 +233,29 @@
   playBtn.addEventListener('click', function () { if (audio.paused) play(); else audio.pause(); });
   seek.addEventListener('input', function () { audio.currentTime = parseFloat(seek.value); });
 
-  // Clicking a sentence on the page reads from there, as in the app.
-  overlay.addEventListener('click', function (e) {
-    if (!state.data) return;
+  function passageUnder(e) {
+    if (!state.data) return -1;
     var box = overlay.getBoundingClientRect();
     var x = (e.clientX - box.left) / box.width * PAGE_W;
     var y = (e.clientY - box.top) / box.height * 841.89;
     var ps = state.data.passages;
     for (var i = 0; i < ps.length; i++) {
-      var hit = ps[i].rects.some(function (r) { return x >= r[1] - 3 && x <= r[1] + r[3] + 3 && y >= r[2] - 3 && y <= r[2] + r[4] + 3; });
-      if (hit) { audio.currentTime = ps[i].start + 0.001; play(); return; }
+      if (ps[i].rects.some(function (r) { return x >= r[1] - 3 && x <= r[1] + r[3] + 3 && y >= r[2] - 3 && y <= r[2] + r[4] + 3; })) return i;
     }
+    return -1;
+  }
+
+  // Clicking a sentence on the page reads from there, as in the app.
+  overlay.addEventListener('click', function (e) {
+    var i = passageUnder(e);
+    if (i >= 0) { audio.currentTime = state.data.passages[i].start + 0.001; play(); }
+  });
+  overlay.addEventListener('mousemove', function (e) {
+    var i = passageUnder(e);
+    if (i !== hover) { hover = i; overlay.style.cursor = i >= 0 ? 'pointer' : 'default'; draw(drawn.rects, drawn.para); }
+  });
+  overlay.addEventListener('mouseleave', function () {
+    if (hover !== -1) { hover = -1; draw(drawn.rects, drawn.para); }
   });
 
   function buildScript() {
@@ -278,13 +312,16 @@
       buildScript();
       var go = function () {
         audio.removeEventListener('loadedmetadata', go);
-        audio.currentTime = oldData ? start : 0;
+        // The first recording keeps the invitation until it is played; a change of recording shows
+        // where the reading carries on.
+        if (!oldData) return;
+        audio.currentTime = start;
         render(true); tick();
         if (wasPlaying) play();
       };
       audio.addEventListener('loadedmetadata', go);
       audio.load();
-      if (!oldData) { showPassage(0); nowText.textContent = 'Press play, or click a sentence on the page.'; }
+      if (!oldData) { nowTags.innerHTML = ''; nowWhy.textContent = ''; nowText.textContent = 'Press play, or click a sentence on the page.'; }
     }).catch(function () {
       nowText.textContent = 'The recording could not be loaded.';
     });
@@ -327,6 +364,7 @@
         var reset = function () { b.innerHTML = label; };
         b._audio.addEventListener('pause', reset);
         b._audio.addEventListener('ended', reset);
+        b._audio.addEventListener('error', function () { b.innerHTML = label.replace('>Play <', '>Could not load <'); b.disabled = true; });
       }
       if (b._audio.paused) {
         audio.pause();

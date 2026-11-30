@@ -14,11 +14,14 @@
   <meta property="og:title" content="Rail Narrator — PDFs read aloud, maths included">
   <meta property="og:description" content="Reads a PDF aloud with the page in front of you: the word being spoken is highlighted where it is printed. Equations are read for meaning.">
   <meta property="og:image" content="https://sjvrensburg.github.io/rail-narrator/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Rail Narrator: papers, read aloud with the page in front of you. A page with the word being spoken, quickly, highlighted where it is printed.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#f4eee2">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="system.css">
   <link rel="stylesheet" href="style.css">
   <noscript><style>[data-reveal]{opacity:1 !important;transform:none !important;} .needs-js{display:none !important;}</style></noscript>
@@ -94,7 +97,7 @@
       </div>
       <div class="hero__media" data-rise="4">
         <div class="media-frame frame">
-          <img src="img/reading.webp" alt="Rail Narrator reading a one-page note aloud: the script of passages in the sidebar, and on the page the word being spoken, &lsquo;respond&rsquo;, outlined in amber" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}">
+          <img src="img/hero.webp" data-full="img/reading.webp" alt="Rail Narrator reading a one-page note aloud: on the page the word being spoken, &lsquo;quickly&rsquo;, outlined in amber, and the passage being read selected in the script sidebar" width="900" height="562" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}">
         </div>
       </div>
     </div>
@@ -210,19 +213,20 @@
       </article>
       <article class="reading reading--para">
         <h3>A language model</h3>
-        <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. A model on your own computer, or Claude (here).</p>
+        <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. Claude (here) or OpenAI with a key from your account, or a model on your own computer.</p>
         <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:17</span></button>
-        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the new forecast, y hat sub t plus one, equals lambda times the latest observation, y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast for period t plus one, y hat sub t plus one, equals lambda times the newest observation y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
       </article>
     </div>
 
     <p class="honest" data-reveal>
-      A language model is set up by you: any OpenAI-compatible server on your own computer
-      (llama.cpp&rsquo;s <code>llama-server</code>, Ollama, LM Studio), which sends nothing out and
-      costs nothing, or Claude, which sends each passage with maths to Anthropic as a picture of
-      that part of the page with the text around it, paid for through your Anthropic account. A
-      passage spoken in other words than the page&rsquo;s is highlighted in violet, so it is plain
-      that what you hear is not what is printed.
+      A language model needs one thing from you. Claude is chosen from the start and needs an API key
+      from your Anthropic account; OpenAI, with a key from your OpenAI account, is the other choice.
+      Either sends each passage with maths to that company, as a picture of that part of the page
+      with the text around it, and is paid for by use. A model on your own computer, through any
+      OpenAI-compatible server (llama.cpp&rsquo;s <code>llama-server</code>, Ollama, LM Studio),
+      sends nothing out and costs nothing. A passage spoken in other words than the page&rsquo;s is
+      highlighted in violet, so it is plain that what you hear is not what is printed.
       <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/maths.md">Reading maths</a>
       says what each choice downloads, sends and costs.
     </p>
@@ -252,7 +256,7 @@
           <p>Scroll away to look at a figure, and following pauses, then picks up again. Click any sentence to read from there. The script of every passage is in the sidebar.</p>
         </div>
         <div class="feature-row__media">
-          <figure class="frame"><img src="img/reading.webp" alt="Rail Narrator reading: the word &lsquo;respond&rsquo; outlined in amber on the page, with the passage being read selected in the script sidebar" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+          <figure class="frame"><img src="img/reading.webp" alt="Rail Narrator reading: the word &lsquo;quickly&rsquo; outlined in amber on the page, with the passage being read selected in the script sidebar" loading="lazy" width="1280" height="800" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
         </div>
       </div>
 
@@ -264,7 +268,7 @@
           <p>Maths review shows what was recognised and what will be spoken, side by side. Correct it in your own words, or ask again.</p>
         </div>
         <div class="feature-row__media">
-          <figure class="frame"><img src="img/maths-review.webp" alt="A passage with an equation highlighted in violet, and the Maths review sidebar showing the recognised expression above the spoken version" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+          <figure class="frame"><img src="img/maths-review.webp" alt="A sentence and equation (1) highlighted in violet while their meaning is spoken, and the Maths review sidebar showing the spoken version and that a language model wrote it" loading="lazy" width="1280" height="800" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
         </div>
       </div>
 
@@ -276,7 +280,7 @@
           <p>Your notes are kept beside the PDF, never written into it. Export them as Markdown, as an annotated copy of the PDF, or for RailReader2. Open a revised version of the paper and they follow you, placed by the words they quote.</p>
         </div>
         <div class="feature-row__media">
-          <figure class="frame"><img src="img/notes.webp" alt="Two highlights on the page, one with a note, listed in the Review notes sidebar with the words they quote" loading="lazy" width="1600" height="1000" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+          <figure class="frame"><img src="img/notes.webp" alt="Two highlights on the page, one with a note, listed in the Review notes sidebar with the words they quote" loading="lazy" width="1280" height="800" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
         </div>
       </div>
 
@@ -285,10 +289,10 @@
           <p class="feature-row__eyebrow label-sm">Set-up</p>
           <h3>Nothing fetched until you say so</h3>
           <p>Rail Narrator comes without speech models. The first time it starts, a set-up window takes you through a voice, the layout model and maths, and lists every download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
-          <p>Speech, layout and formula models run on your computer. Nothing leaves it unless you set up a remote maths endpoint yourself.</p>
+          <p>Speech, layout and formula models run on your computer. Passages with maths go to Claude or OpenAI only once you give it a key, with a link to where one is made; choose no language model, or one of your own, and nothing leaves your computer.</p>
         </div>
         <div class="feature-row__media">
-          <figure class="frame"><img src="img/setup-maths.webp" alt="The set-up window&rsquo;s maths step, explaining the three ways maths is read and what each sends and costs" loading="lazy" width="781" height="687" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
+          <figure class="frame"><img src="img/setup-maths.webp" alt="The set-up window&rsquo;s maths step: no language model, or one (Claude unless you choose another), with a link to where a key is made" loading="lazy" width="960" height="800" onclick="openLightbox(this)" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this);}"></figure>
         </div>
       </div>
     </div>
@@ -372,8 +376,9 @@
       <li>
         <strong>Set up:</strong> the first start takes you through a voice (Phonon, 71&nbsp;MB,
         recommended), the layout model (69&nbsp;MB, recommended) and maths, then downloads what
-        you chose. You can skip it and come back from <strong>Help &rarr; Set up Rail
-        Narrator&hellip;</strong>
+        you chose. For maths said in plain words, paste a key for Claude or OpenAI there or later
+        in <strong>Settings &rarr; Maths</strong>. You can skip it and come back from
+        <strong>Help &rarr; Set up Rail Narrator&hellip;</strong>
       </li>
       <li>
         Open a PDF with <strong>File &rarr; Open PDF&hellip;</strong> (<code>Ctrl+O</code>), or drop
@@ -454,8 +459,10 @@
         The sample note was written for this page and typeset with LaTeX. Each recording is the
         file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
         with the Docling Heron layout model; the formula model read the equations where it is
-        named, and Claude (<code>claude-opus-5-5</code>) where it is named. Its audio was
-        converted to MP3 for the web, and nothing was edited or re-recorded.
+        named, and Claude (<code>claude-opus-5-5</code>) where it is named. For the web its audio
+        was brought to one loudness (&minus;16&nbsp;LUFS, so that changing voice does not change
+        the volume) and converted to MP3. Nothing was cut, re-ordered or re-recorded, and the
+        timings are the app&rsquo;s own.
       </p>
       <p>
         The word highlights are the timings saved with each passage: from the voice model&rsquo;s
@@ -483,7 +490,8 @@
       <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/status.md">status</a> &middot;
       <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/packaging/THIRD-PARTY-NOTICES.txt">third-party notices</a> &middot;
       <a href="https://sjvrensburg.github.io/railreader2/">RailReader2</a> &middot;
-      MIT License
+      MIT License &middot;
+      fonts under the OFL: <a href="fonts/OFL-inter.txt">Inter</a>, <a href="fonts/OFL-instrumentserif.txt">Instrument Serif</a>, <a href="fonts/OFL-ibmplexmono.txt">IBM Plex Mono</a>
     </p>
   </footer>
 
@@ -494,7 +502,7 @@
       _lightboxTrigger = img;
       var lb = document.getElementById('lightbox');
       var lbImg = document.getElementById('lightbox-img');
-      lbImg.src = img.src;
+      lbImg.src = img.dataset.full || img.src;
       lbImg.alt = img.alt;
       lb.classList.add('active');
       lb.focus();
