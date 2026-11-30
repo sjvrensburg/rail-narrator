@@ -227,7 +227,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
             _http.BaseAddress = new Uri(settings.BaseUrl.EndsWith('/') ? settings.BaseUrl : settings.BaseUrl + "/");
         if (!string.IsNullOrEmpty(settings.ApiKey))
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
-        _platform = OpenAiPlatform.Is(settings.BaseUrl);
+        _platform = settings.SpeaksOpenAi;
         _completionTokens = _temperatureRejected = _platform;
     }
 
@@ -278,7 +278,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
             UnavailableReason = "The maths endpoint has no address or no model name.";
             return (bool)(_available = false);
         }
-        if (_platform && string.IsNullOrEmpty(_settings.ApiKey))
+        if (OpenAiPlatform.Is(_settings.BaseUrl) && string.IsNullOrEmpty(_settings.ApiKey))
         {
             UnavailableReason = "OpenAI needs an API key, and none is set (nor OPENAI_API_KEY).";
             return (bool)(_available = false);

@@ -86,6 +86,26 @@ public sealed class OpenAiPlatformTests
     }
 
     [Fact]
+    public async Task OpenAiThroughAGateway_IsSentOpenAisFieldsFromTheFirstRequest()
+    {
+        // The reader chose OpenAI and gave a gateway's address: the choice decides, not the host.
+        var stub = new Stub(() => Answer(Good));
+        const string gateway = "https://gateway.example/v1";
+        using var interpreter = new OpenAiCompatibleMathInterpreter(
+            new MathEndpointSettings(gateway, "m", null, Temperature: 0.2, MaxTokens: 16000, MaxRetries: 1, OpenAiFields: true),
+            new HttpClient(stub) { BaseAddress = new Uri(gateway + "/") }, MathThinking.EquationsOnly);
+
+        Assert.True(await interpreter.IsAvailableAsync());   // a gateway may hold the key itself
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.True(result.Succeeded);
+        Assert.Single(stub.Bodies);
+        Assert.True(Has(stub.Bodies[0], "max_completion_tokens"));
+        Assert.False(Has(stub.Bodies[0], "temperature"));
+        Assert.Equal(OpenAiPlatform.ThinkingEffort, stub.Bodies[0].RootElement.GetProperty("reasoning_effort").GetString());
+    }
+
+    [Fact]
     public async Task AnotherEndpointRefusingMaxTokens_IsAskedWithMaxCompletionTokens_AndKeepsItsImages()
     {
         // A gateway to OpenAI's models at another address: the old client sent max_tokens, took

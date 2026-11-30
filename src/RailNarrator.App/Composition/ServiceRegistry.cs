@@ -295,13 +295,14 @@ public sealed class ServiceRegistry : IAsyncDisposable
             bool openAi = settings.MathLlmProvider == LlmProvider.OpenAi;
             string address = openAi ? OpenAiPlatform.AddressOr(settings.MathLlmBaseUrl) : settings.MathLlmBaseUrl!;
             string model = openAi ? OpenAiPlatform.ModelOr(settings.MathLlmModel) : settings.MathLlmModel!;
-            verbaliser = new OpenAiCompatibleMathVerbaliser(new MathEndpointSettings(address, model, settings.ResolveMathApiKey()));
+            verbaliser = new OpenAiCompatibleMathVerbaliser(new MathEndpointSettings(address, model, settings.ResolveMathApiKey(), OpenAiFields: openAi));
             // Interpretation: the same endpoint, sent the page image of each passage when it accepts
             // images. A reasoning model spends tokens thinking before it answers, hence the budget;
             // OpenAI's counts its reasoning in it, so it gets Claude's.
             interpreter = new OpenAiCompatibleMathInterpreter(new MathEndpointSettings(
                 address, model, settings.ResolveMathApiKey(),
-                Temperature: 0.2, MaxTokens: OpenAiPlatform.Is(address) ? 16000 : 4000, MaxRetries: 1, RequestTimeout: TimeSpan.FromMinutes(3)),
+                Temperature: 0.2, MaxTokens: openAi || OpenAiPlatform.Is(address) ? 16000 : 4000, MaxRetries: 1, RequestTimeout: TimeSpan.FromMinutes(3),
+                OpenAiFields: openAi),
                 thinking: mathThinking);
             // A refused interpretation is read mechanically from the same model's transcription of
             // the passage image, rather than from the garbled text layer.

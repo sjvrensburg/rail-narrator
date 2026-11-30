@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
 Handover note, 30 November 2026, on `feat/hosted-maths-default` after 0.1.10 (PRs #91 to #96, then the fixes for issue #97). It builds
-with 0 warnings; the test runner reports 1034 passed and 17 skipped.
-`status.md` gives 1029 passing and 22 opt-in, because it
+with 0 warnings; the test runner reports 1037 passed and 17 skipped.
+`status.md` gives 1032 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.

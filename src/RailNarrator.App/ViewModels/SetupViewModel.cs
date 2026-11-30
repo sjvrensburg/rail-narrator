@@ -57,7 +57,12 @@ public sealed class SetupViewModel : ViewModelBase
         // A hosted model is the default (Claude; decided 30 November 2026), so the choice opens on
         // using one unless the reader chose none; choosing to use one after none starts at Claude.
         _wantsMathsModel = FirstRunSetup.HasMathsModel(settings) || settings.MathLlmProvider != LlmProvider.None;
-        _mathsDraft = settings.MathLlmProvider == LlmProvider.None ? settings with { MathLlmProvider = LlmProvider.Anthropic } : settings;
+        // An OpenAI-compatible server with neither address nor model (a file from before the choice,
+        // with nothing set up) is no choice made either.
+        bool unchosen = settings.MathLlmProvider == LlmProvider.None
+                        || (settings.MathLlmProvider == LlmProvider.OpenAiCompatible
+                            && string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && string.IsNullOrWhiteSpace(settings.MathLlmModel));
+        _mathsDraft = unchosen ? settings with { MathLlmProvider = LlmProvider.Anthropic } : settings;
         MathEndpoint = new EndpointSettingsViewModel(_mathsDraft.MathLlmProvider, settings.MathLlmBaseUrl, settings.MathLlmModel,
             settings.MathLlmApiKeyEnvVar, settings.MathLlmApiKey, update => _mathsDraft = update(_mathsDraft),
             (s, v) => s with { MathLlmProvider = v }, (s, v) => s with { MathLlmBaseUrl = v }, (s, v) => s with { MathLlmModel = v },
@@ -233,7 +238,12 @@ public sealed class SetupViewModel : ViewModelBase
     private string MissingKey(string variable, string keysPage, string? otherwise)
     {
         if (_mathsDraft.ResolveMathApiKey() is not null) return "";
-        if (_mathsDraft.MathLlmProvider == LlmProvider.Anthropic && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable))) return "";
+        if (_mathsDraft.MathLlmProvider == LlmProvider.Anthropic
+            && (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN")))) return "";
+        // A variable the reader named is the one read (OpenAI's own is looked for only when none is).
+        string named = string.IsNullOrWhiteSpace(_mathsDraft.MathLlmApiKey) ? _mathsDraft.MathLlmApiKeyEnvVar?.Trim() ?? "" : "";
+        if (named.Length > 0) variable = named;
         return $" No API key is set yet{(otherwise is null ? "" : $" ({otherwise})")}: make one at {keysPage} and paste it in the step before, " +
                $"or set {variable}. Until then each maths passage falls back, and the status bar says why once.";
     }

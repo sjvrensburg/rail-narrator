@@ -78,7 +78,7 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         new(LlmProvider.OpenAiCompatible, "Another OpenAI-compatible server",
             "A server of your own (llama.cpp, Ollama, LM Studio, vLLM) or another hosted one that speaks OpenAI's chat API. Give its address and the model's name."),
         new(LlmProvider.None, "None",
-            "No language model. Sentences with maths are read as printed, and equations by the formula model when it is installed."),
+            "No model: nothing is asked and nothing is sent. Without a language model, sentences with maths are read as printed, and equations by the formula model when it is installed."),
     ];
 
     public SettingOption<LlmProvider>? Provider
@@ -196,6 +196,10 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
             string openAiFindsItsOwn = string.IsNullOrEmpty(Environment.GetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable))
                 ? $"and {RailNarratorSettings.OpenAiKeyVariable} is not set in Rail Narrator's environment: paste a key to use OpenAI."
                 : $"so {RailNarratorSettings.OpenAiKeyVariable} from Rail Narrator's environment is used.";
+            if (_source == ApiKeySource.Stored && _key.Trim().Length == 0 && _variable.Trim().Length > 0)
+                return string.IsNullOrEmpty(Environment.GetEnvironmentVariable(_variable.Trim()))
+                    ? $"No key is stored, and {_variable.Trim()}, still named, is not set in Rail Narrator's environment" + (UsesClaude ? ", " + claudeFindsItsOwn : ".")
+                    : $"No key is stored, so {_variable.Trim()}, still named, is used from Rail Narrator's environment.";
             if (_source == ApiKeySource.Stored)
                 return _key.Trim().Length == 0
                     ? UsesClaude ? "No key is stored, " + claudeFindsItsOwn
@@ -244,9 +248,10 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         TestPassed = null;
         try
         {
+            // As the engine will resolve it: a stored key wins, else a variable still named in the
+            // file (choosing to store a key leaves it there), else OpenAI's own variable.
             string? key = RailNarratorSettings.ResolveApiKey(
-                _source == ApiKeySource.Stored ? _key : null,
-                _source == ApiKeySource.EnvironmentVariable ? _variable : null, _provider);
+                _source == ApiKeySource.Stored ? _key : null, _variable, _provider);
             var result = UsesClaude
                 ? await ClaudeEndpointProbe.ProbeAsync(_url, _model, key)
                 : UsesOpenAi

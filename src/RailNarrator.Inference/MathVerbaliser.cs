@@ -24,6 +24,11 @@ namespace RailNarrator.Inference;
 /// by llama.cpp and vLLM). Measured on Ornith-35B: 1.3 s instead of 5.4 s per equation for a comparable
 /// reading. An endpoint that rejects the field is asked again without it.
 /// </param>
+/// <param name="OpenAiFields">
+/// Send OpenAI's current fields (<c>max_completion_tokens</c>, no temperature, a reasoning effort)
+/// whatever the address: the reader chose OpenAI, perhaps through a gateway. OpenAI's own address
+/// gets them anyway (<see cref="OpenAiPlatform.Is"/>).
+/// </param>
 public sealed record MathEndpointSettings(
     string BaseUrl,
     string Model,
@@ -34,9 +39,13 @@ public sealed record MathEndpointSettings(
     TimeSpan? RequestTimeout = null,
     int ContextCharLimit = 400,
     bool UseStructuredOutput = true,
-    bool DisableThinking = false)
+    bool DisableThinking = false,
+    bool OpenAiFields = false)
 {
     public TimeSpan Timeout => RequestTimeout ?? TimeSpan.FromSeconds(120);
+
+    /// <summary>Whether OpenAI's current fields are sent: chosen as OpenAI, or OpenAI's own address.</summary>
+    public bool SpeaksOpenAi => OpenAiFields || OpenAiPlatform.Is(BaseUrl);
 }
 
 /// <summary>
@@ -171,7 +180,7 @@ public sealed class OpenAiCompatibleMathVerbaliser : IMathVerbaliser, IDisposabl
     {
         // OpenAI's own API refuses max_tokens and a temperature for its current models, and counts
         // the model's reasoning in the budget: a low effort, and room for it (OpenAiPlatform).
-        bool platform = OpenAiPlatform.Is(_settings.BaseUrl);
+        bool platform = _settings.SpeaksOpenAi;
         var body = new ChatRequest
         {
             Model = _settings.Model,

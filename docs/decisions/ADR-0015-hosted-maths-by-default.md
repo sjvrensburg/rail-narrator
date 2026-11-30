@@ -19,8 +19,9 @@ OpenAI-compatible settings; a guide for local models can come later.
 - **None is a choice** (`LlmProvider.None`): nothing is asked and nothing is missed. The set-up
   window's "No language model" saves it.
 - **A settings file keeps its meaning.** The provider is stored, so the default reaches only a new
-  installation; a file from before the provider was a setting (no `MathLlmProvider` in it) is
-  still read as an OpenAI-compatible server, the default it was written under. Reading Claude
+  installation; a file from before the provider was a setting (no `MathLlmProvider` in it), or one
+  that exists but cannot be read, is still read as an OpenAI-compatible server, the default it was
+  written under. Reading Claude
   into it would send a local model's reader's pages to Anthropic.
 - **Pointers.** The endpoint editor lists Claude, OpenAI, another OpenAI-compatible server and
   None, in that order, and links the chosen hosted service's key page (Anthropic's console at
@@ -44,7 +45,8 @@ The OpenAI-compatible interpreter sent `max_tokens` and a temperature to every e
 a 400 while images were attached to mean a model that cannot see, so every request to OpenAI
 failed, and images were dropped on the way. Now:
 
-- **To OpenAI's own address** (`OpenAiPlatform.Is`, by host) the interpreter sends
+- **To OpenAI** (the service chosen, `MathEndpointSettings.OpenAiFields`, so through a gateway too;
+  or OpenAI's own address, `OpenAiPlatform.Is`) the interpreter sends
   `max_completion_tokens`, no temperature, and `reasoning_effort` in place of the thinking switch:
   low where another endpoint would be told not to think, medium where it may, as for Claude. The
   budget is Claude's 16,000 tokens, because reasoning counts in it. The verbaliser (older reading

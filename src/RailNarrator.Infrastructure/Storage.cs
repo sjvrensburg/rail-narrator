@@ -397,6 +397,13 @@ public sealed class SettingsStore
                && document.RootElement.EnumerateObject().Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// The defaults in place of a file that exists but could not be read: it may have named a local
+    /// model, so maths is not moved to a hosted service (Claude is the default for a new
+    /// installation only, ADR-0015).
+    /// </summary>
+    private static RailNarratorSettings Unread => RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.OpenAiCompatible };
+
     public RailNarratorSettings Load()
     {
         lock (_gate)
@@ -415,7 +422,7 @@ public sealed class SettingsStore
                     loaded = loaded with { MathLlmProvider = LlmProvider.OpenAiCompatible };
                 // A hand-edited or truncated file must not stop the application starting; the defaults
                 // are usable and the corruption is reported rather than hidden.
-                return loaded ?? RailNarratorSettings.Default;
+                return loaded ?? Unread;
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
             {
@@ -433,14 +440,14 @@ public sealed class SettingsStore
                     _saveBlocked = true;
                     LastError = $"Could not read settings ({ex.GetType().Name}: {ex.Message}), nor set the file aside; using defaults, and changes are not saved over it.";
                 }
-                return RailNarratorSettings.Default;
+                return Unread;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // There but not readable now: it may be readable next time, so it is not saved over.
                 _saveBlocked = true;
                 LastError = $"Could not read settings ({ex.GetType().Name}: {ex.Message}); using defaults, and changes are not saved over the file.";
-                return RailNarratorSettings.Default;
+                return Unread;
             }
         }
     }

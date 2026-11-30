@@ -196,6 +196,20 @@ public sealed class SettingsStoreFollowModeTests : IDisposable
         Assert.Equal(RailNarrator.Infrastructure.LlmProvider.OpenAiCompatible, store.Load().VlmProvider);
     }
 
+    [Theory]
+    [InlineData("""{ "MathLlmBaseUrl": "http://127.0.0.1:8088/v1", "MathLlmModel": "m", }""")]   // a stray comma
+    [InlineData("null")]
+    public void ASettingsFileThatCannotBeRead_IsNeverMovedToAHostedService(string content)
+    {
+        // It may have named a local model: Claude is the default for a new installation only (ADR-0015).
+        string path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, content);
+
+        var loaded = new RailNarrator.Infrastructure.SettingsStore(path).Load();
+
+        Assert.Equal(RailNarrator.Infrastructure.LlmProvider.OpenAiCompatible, loaded.MathLlmProvider);
+    }
+
     [Fact]
     public void TheFormulaModelIsUsedWhenInstalled_AndTheEvidenceIsBothUnlessChosen()
     {
