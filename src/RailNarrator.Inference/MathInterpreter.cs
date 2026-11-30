@@ -20,7 +20,7 @@ namespace RailNarrator.Inference;
 /// </remarks>
 public static class MathInterpretationPrompt
 {
-    public const string Version = "math-interpret/5";
+    public const string Version = "math-interpret/6";
 
     public const string System = """
         You are the narrator of an academic document that is being read aloud, passage by passage,
@@ -123,6 +123,19 @@ public static class MathInterpretationPrompt
 /// mostly spoken notation is refused, so the plain-language preference is enforced rather than
 /// only asked for. Glued letters ("ht", the residue of a subscript) are still refused: an engine
 /// may read them as a word.
+/// <para>
+/// "Mostly" is judged twice, and an answer is refused only when both counts agree (prompt version
+/// 6, issue #104). Word by word, "d sub alpha" is three notation words, so a sentence that defines
+/// or lists symbols ("d sub alpha, d sub beta and d sub gamma are the lengths of the bisectors")
+/// could not be narrated faithfully: the repairs that passed dropped the names (a quarter of the
+/// teacher's accepted repairs on the interpret-export corpus), and the listener lost the symbols
+/// the text goes on to use. The second count (<see cref="NamesCountedOnce"/>) counts a name that
+/// stands apart as one word, and an expression read out (names and numbers joined by "equals",
+/// "times", "of" …) as notation in every word, operators included; so naming stays cheap and
+/// reading symbol by symbol does not. It only forgives, never refuses what the word-by-word count
+/// accepts: of 2,584 first answers that the word-by-word count refused on the corpus, it let 147
+/// through, nearly all names beside their meaning, and it refused none of the 2,913 accepted ones.
+/// </para>
 /// </remarks>
 public static partial class SpokenMathsValidator
 {
@@ -134,8 +147,29 @@ public static partial class SpokenMathsValidator
 
     // Spoken notation: a Greek letter's name, a notation word, or a lone letter other than the
     // words "a", "A" and "I". Allowed, but counted.
-    [GeneratedRegex(@"(?<![\w'’-])(?:alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|rho|sigma|tau|upsilon|phi|chi|psi|omega|sub|subscript|superscript|hat|tilde|bar|prime|squared|cubed|[b-hj-zB-HJ-Z])(?![\w'’-])", RegexOptions.IgnoreCase)]
+    private const string SpokenNotationWords =
+        "alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|rho|sigma|tau|upsilon|phi|chi|psi|omega|sub|subscript|superscript|hat|tilde|bar|prime|squared|cubed|[b-hj-zB-HJ-Z]";
+
+    [GeneratedRegex(@"(?<![\w'’-])(?:" + SpokenNotationWords + @")(?![\w'’-])", RegexOptions.IgnoreCase)]
     private static partial Regex SpokenNotation();
+
+    [GeneratedRegex("^(?:" + SpokenNotationWords + ")$", RegexOptions.IgnoreCase)]
+    private static partial Regex SpokenNotationWord();
+
+    // Words that join a symbol's parts into one name ("d sub alpha", "x hat sub k given k").
+    [GeneratedRegex("^(?:sub|subscript|super|superscript|given)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NameJoiner();
+
+    // Words that follow a symbol and belong to its name ("x hat", "sigma t squared", "tau star").
+    [GeneratedRegex("^(?:hat|tilde|bar|prime|squared|cubed|star)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NameModifier();
+
+    [GeneratedRegex("^(?:[0-9]+|zero|one|two|three|four|five|six|seven|eight|nine|ten)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Number();
+
+    // A word, or a mark that separates the operands of an expression.
+    [GeneratedRegex(@"[\p{L}\p{N}'’-]+|[,;:.!?()—–]")]
+    private static partial Regex Token();
 
     // A short lowercase token with no vowel ("ht", "gt", "xt"): letters glued together where a
     // subscript was.
@@ -144,6 +178,9 @@ public static partial class SpokenMathsValidator
 
     [GeneratedRegex(@"[\p{L}\p{N}'’-]+")]
     private static partial Regex Word();
+
+    /// <summary>How the problem of an answer that reads instead of explaining begins (counted by that name by the export tool's check).</summary>
+    internal const string MostlyNotationProblem = "It mostly reads notation";
 
     /// <summary>Above this share of spoken notation among the words, the answer reads instead of explaining.</summary>
     public const double MaxNotationShare = 0.35;
@@ -156,14 +193,95 @@ public static partial class SpokenMathsValidator
         if (GluedLetters().Match(spoken) is { Success: true } g) problems.Add($"It glues letters into a non-word: \"{g.Value}\"; write each letter apart, as spoken.");
         int words = Word().Count(spoken);
         int notation = SpokenNotation().Count(spoken);
-        if (notation >= 4 && notation > words * MaxNotationShare)
-            problems.Add($"It mostly reads notation ({notation} of {words} words) instead of saying what it means.");
+        if (MostlyNotation(notation, words) && MostlyNotation(NamesCountedOnce(spoken)))
+            problems.Add($"{MostlyNotationProblem} ({notation} of {words} words) instead of saying what it means.");
         if (spoken.Contains("```", StringComparison.Ordinal) || spoken.TrimStart().StartsWith('#'))
             problems.Add("It contains markdown.");
         // A passage read in place must not turn into an essay.
         int limit = Math.Max(500, request.TextLayer.Length * 3);
         if (spoken.Length > limit) problems.Add($"It is too long to speak in place of the passage ({spoken.Length} characters; at most {limit}).");
         return problems;
+    }
+
+    private static bool MostlyNotation(int notation, int words) => notation >= 4 && notation > words * MaxNotationShare;
+
+    private static bool MostlyNotation((int Notation, int Words) count) => MostlyNotation(count.Notation, count.Words);
+
+    /// <summary>At most this many words between two operands make them one expression ("x sub t equals beta", "f of x").</summary>
+    private const int MaxOperatorWords = 2;
+
+    /// <summary>
+    /// The notation and the words of an answer, counting a symbol's name that stands apart as one
+    /// word and every word of an expression read out as notation.
+    /// </summary>
+    /// <remarks>
+    /// An operand is a name (a run of spoken notation: "d sub alpha", "x hat sub k given k", "mu
+    /// one"; a lone "a" or "A" counts when a joiner or modifier follows it) or a number. Operands
+    /// separated by one or two words ("equals", "times", "of", "divided by"), or by none ("two beta
+    /// gamma"), form an expression; a comma, a full stop, "and" or "or" ends one, so a list of names
+    /// is a list and not an expression.
+    /// </remarks>
+    internal static (int Notation, int Words) NamesCountedOnce(string spoken)
+    {
+        var tokens = Token().Matches(spoken).Select(m => m.Value).ToArray();
+        bool IsWord(string t) => char.IsLetterOrDigit(t[0]) || t[0] is '\'' or '’' or '-';
+        bool IsNotation(string t) => SpokenNotationWord().IsMatch(t);
+        bool StartsName(int i) =>
+            (IsNotation(tokens[i]) && !NameJoiner().IsMatch(tokens[i]) && !NameModifier().IsMatch(tokens[i]))
+            || (tokens[i] is "a" or "A" or "I" && i + 1 < tokens.Length
+                && (NameJoiner().IsMatch(tokens[i + 1]) || NameModifier().IsMatch(tokens[i + 1])));
+
+        // Operands, as [start, end) token spans.
+        var operands = new List<(int Start, int End, bool Name)>();
+        for (int i = 0; i < tokens.Length;)
+        {
+            if (StartsName(i))
+            {
+                int j = i + 1;
+                while (j < tokens.Length)
+                {
+                    if (NameJoiner().IsMatch(tokens[j]) && j + 1 < tokens.Length && IsWord(tokens[j + 1])) j += 2;
+                    else if (IsNotation(tokens[j]) || NameModifier().IsMatch(tokens[j]) || Number().IsMatch(tokens[j])) j++;
+                    else break;
+                }
+                operands.Add((i, j, true));
+                i = j;
+            }
+            else if (Number().IsMatch(tokens[i])) { operands.Add((i, i + 1, false)); i++; }
+            else i++;
+        }
+
+        // Expressions: operands joined by a few words, with no separator between them.
+        var groups = new List<List<(int Start, int End, bool Name)>>();
+        foreach (var operand in operands)
+        {
+            if (groups.Count > 0)
+            {
+                int gapStart = groups[^1][^1].End;
+                var gap = tokens[gapStart..operand.Start];
+                if (gap.Length <= MaxOperatorWords && !gap.Any(t => !IsWord(t) || t.Equals("and", StringComparison.OrdinalIgnoreCase) || t.Equals("or", StringComparison.OrdinalIgnoreCase)))
+                {
+                    groups[^1].Add(operand);
+                    continue;
+                }
+            }
+            groups.Add([operand]);
+        }
+
+        int words = tokens.Count(IsWord);
+        int notation = tokens.Count(t => IsWord(t) && IsNotation(t));
+        foreach (var group in groups)
+        {
+            var span = tokens[group[0].Start..group[^1].End].Where(IsWord).ToArray();
+            if (group.Count > 1) notation += span.Count(t => !IsNotation(t));
+            else if (group[0].Name && span.Length > 1)
+            {
+                // A name standing apart: one word, and one notation word.
+                words -= span.Length - 1;
+                notation -= Math.Max(span.Count(IsNotation) - 1, 0);
+            }
+        }
+        return (notation, words);
     }
 }
 
@@ -506,10 +624,21 @@ internal static class MathAnswerText
     }
 
     /// <summary>The complaint sent back for the one repair turn.</summary>
+    /// <remarks>
+    /// An answer that mostly reads notation is told what to keep as well as what to change: asked
+    /// only for plain language, a quarter of the teacher's accepted repairs on the interpret-export
+    /// corpus dropped the names of the symbols the passage defines, which the listener then hears
+    /// used without knowing them (issue #104).
+    /// </remarks>
     public static string RepairRequest(IReadOnlyList<string> problems) =>
         "That cannot be spoken as it is: " + string.Join(" ", problems) +
         " Say it again, briefly, preferring plain language; any notation you keep must be written " +
         "as it is spoken (\"sigma squared\", \"x sub t\"), never as symbols. " +
+        (problems.Any(p => p.StartsWith(SpokenMathsValidator.MostlyNotationProblem, StringComparison.Ordinal))
+            ? "Keep the name of each symbol the passage defines or the text goes on to use, said once beside " +
+              "its meaning (\"the lengths of the bisectors, d sub alpha, d sub beta and d sub gamma\"); " +
+              "it is the expressions read out symbol by symbol that should become plain language. "
+            : "") +
         "Output only the words to speak.";
 }
 
