@@ -142,3 +142,53 @@ below them, over 92 pages of the five econometrics papers of `local_lev_test/ext
 opt-in integrations on (Heron and PP-DocLayoutV3 through the adapter, on the CPU and on the
 Radeon 8060S through WebGPU). *Not run against 0.94.0:* real Kokoro, MFA alignment and the
 real-audio-device test, none of which touches Core.
+
+## Amendment 2026-11-30: pin moved to 0.95.0
+
+All eight RailReaderCore packages were moved to **0.95.0**, published from upstream commit
+`c89197a64dd5c2f544012206887c5d0351bec37e` (tag `v0.95.0`, as recorded in the package's nuspec).
+0.95.0 holds one change, asked for by this project (RailReaderCore#230, #231, from issue #97 item
+3): **mathabx maths extracts as its symbols** in both text backends. arXiv embeds the mathabx fonts
+without a usable ToUnicode, so their glyphs came out under the T1 encoding's names ("“" for "=",
+"p…q" for brackets); Core now maps each glyph of those fonts to the symbol mathabx draws, one
+character for one, so offsets and character boxes are unchanged and nothing here needed changing.
+A font with a real ToUnicode is left alone.
+
+The third-party dependencies of the eight packages are unchanged from 0.94.0 (compared from their
+nuspecs). The Core assembly versions are part of the extraction cache key, so 0.94.0 snapshots are
+not reused and `ExtractorVersions.Current` needs no bump.
+
+**Verified:** the build has 0 warnings and the default suite passes (1037 passed, 17 skipped). The
+order survey (`tools/RailNarrator.OrderSurvey`, Heron INT8 on the CPU) gives the same output on
+0.94.0 and 0.95.0, finding for finding, apart from the version string: 1 of 192 headings and 0 of
+1,767 other blocks read after the block below them, over 197 pages of 11 documents (the five
+econometrics papers of `local_lev_test/external papers`, the GARCH paper and five arXiv papers of
+issue #97, two of them set in mathabx). On arXiv 1905.06528 page 5, through
+`rail-narrator-interpret-export`, "J “ rlog2 minpN1, N2q ´ 3s" now reads "J = ⌈log2 min(N1, N2) − 3⌉".
+*Seen, not fixed:* on that page the line holding a fraction reads "pi= σi fori=1,...,L", without
+the spaces the old placeholders had around them; Core's map is one for one, so the spacing is
+decided here (word boundaries, ADR-0005).
+
+## Amendment 2026-11-30 (later): pin moved to 0.96.0
+
+All eight packages were moved to **0.96.0**, published from upstream commit
+`0866740b4429baef70873bb231c0a892b6011b61` (tag `v0.96.0`). Its one change (RailReaderCore#232):
+`RailReader.Core.Vlm.Anthropic` drops Anthropic's .NET SDK for an HTTP transport of its own, so that
+it works under NativeAOT. The requests it sends are unchanged. Two things reach this application:
+
+- Its package no longer depends on `Anthropic`. This application still uses that SDK directly for
+  maths interpretation (ADR-0010), at the version it pinned (13.10.0), which no longer has to match
+  Core's.
+- For the vision endpoint, Claude's key is read from `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`
+  when none is given, and no longer from an `ant auth login` profile. The vision editor's key status
+  says so (the maths endpoint, on the SDK, still finds a profile). Settings ▸ Maths ▸ Test for the
+  vision endpoint still asks through the SDK, which would accept a profile Core then does not use.
+
+Text extraction is unchanged. **Verified:** the build has 0 warnings and the default suite passes
+(1037 passed, 17 skipped); the order survey on 0.96.0 is identical to 0.95.0 apart from the
+version string (197 pages, 11 documents). Against Anthropic's real API (2026-11-30): the five
+opt-in `ClaudeIntegrationTests` pass, among them Core's client transcribing a crop with no key given
+(found in `ANTHROPIC_API_KEY`); and through `VlmMathTranscriber` as the application builds it, a key
+given explicitly with the variable removed transcribes equation (1) of the website's sample as
+`\hat{y}_{t+1} = \lambda y_t + (1 - \lambda)\, \hat{y}_t. \tag{1}`, while a wrong key and no key at all
+leave the endpoint unavailable with "Invalid or missing API key", the key in no message.

@@ -36,6 +36,7 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
     private readonly Func<RailNarratorSettings, LlmProvider, RailNarratorSettings> _withProvider;
     private readonly Func<RailNarratorSettings, string?, RailNarratorSettings> _withUrl, _withModel, _withVariable, _withKey;
     private LlmProvider _provider;
+    private readonly bool _claudeLoginProfiles;
     private string _url, _model, _variable, _key;
     private ApiKeySource _source;
     private string _testResult = "";
@@ -50,8 +51,11 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         Func<RailNarratorSettings, string?, RailNarratorSettings> withModel,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withVariable,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withKey,
-        bool offerNone = true)
+        bool offerNone = true, bool claudeLoginProfiles = true)
     {
+        // The vision endpoint's Claude client is Core's, which since 0.96.0 reads ANTHROPIC_API_KEY or
+        // ANTHROPIC_AUTH_TOKEN but no 'ant auth login' profile; the maths client is Anthropic's SDK, which does.
+        _claudeLoginProfiles = claudeLoginProfiles;
         // The set-up window asks "a language model or none" with its own choice, so it leaves None out here.
         if (!offerNone) Providers = [.. Providers.Where(o => o.Value != LlmProvider.None)];
         _provider = provider;
@@ -195,7 +199,9 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         get
         {
             // Without a key from here, Anthropic's SDK finds its own, and OPENAI_API_KEY is read for OpenAI.
-            const string claudeFindsItsOwn = "so Claude's own key is looked for: ANTHROPIC_API_KEY in Rail Narrator's environment, or a profile from 'ant auth login'.";
+            string claudeFindsItsOwn = _claudeLoginProfiles
+                ? "so Claude's own key is looked for: ANTHROPIC_API_KEY in Rail Narrator's environment, or a profile from 'ant auth login'."
+                : "so Claude's own key is looked for: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in Rail Narrator's environment (not an 'ant auth login' profile).";
             string openAiFindsItsOwn = string.IsNullOrEmpty(Environment.GetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable))
                 ? $"and {RailNarratorSettings.OpenAiKeyVariable} is not set in Rail Narrator's environment: paste a key to use OpenAI."
                 : $"so {RailNarratorSettings.OpenAiKeyVariable} from Rail Narrator's environment is used.";
@@ -305,7 +311,7 @@ public sealed class SettingsViewModel : ViewModelBase
             (s, v) => s with { MathLlmApiKeyEnvVar = v }, (s, v) => s with { MathLlmApiKey = v });
         VisionEndpoint = new EndpointSettingsViewModel(_s.VlmProvider, _s.VlmBaseUrl, _s.VlmModel, _s.VlmApiKeyEnvVar, _s.VlmApiKey, Save,
             (s, v) => s with { VlmProvider = v }, (s, v) => s with { VlmBaseUrl = v }, (s, v) => s with { VlmModel = v },
-            (s, v) => s with { VlmApiKeyEnvVar = v }, (s, v) => s with { VlmApiKey = v });
+            (s, v) => s with { VlmApiKeyEnvVar = v }, (s, v) => s with { VlmApiKey = v }, claudeLoginProfiles: false);
         RestartNow = new RelayCommand(() => RestartRequested?.Invoke());
     }
 

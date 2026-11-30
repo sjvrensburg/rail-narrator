@@ -207,9 +207,6 @@ In rough priority order:
   interpreted 206 of 208 maths passages (the local model 186) in 556 s, for about US$2.84. Still to
   do: listen to it; the Settings dialogue's Test button with a key; whether caching the shared
   instructions lowers the cost; and whether low effort for equations does as well as medium.
-- **The order survey on the whole corpus for Core 0.94.0.** It was the same before and after on
-  the 92 pages that were on the machine; the 44 RailDLA papers of item 80's 767 pages were not.
-  Nothing in 0.94.0 touches the resolver, so this is a formality.
 - **Heron with maths interpretation, end to end.** ADR-0008 compared the layout models without an
   LLM endpoint. Run a maths-heavy paper with the interpreter and compare what is sent and read.
 - **Kokoro on an Intel or AMD integrated GPU.** ADR-0007 measured only the NVIDIA card. Run the
@@ -237,9 +234,8 @@ In rough priority order:
 - **The rest of issue #97** (`status.md` items 128, 129). Item 3, maths set in mathabx: the
   fonts' glyphs come out under the T1 encoding's names ("“" for "=", "p…q" for brackets), and
   the letters among them cannot be told from real letters without each glyph's font. Ask
-  RailReaderCore (asked in sjvrensburg/RailReaderCore#230) for the font of each character (PDFium's `FPDFText_GetFontInfo`), or for Core
-  to apply the mathabx layout itself, which would serve RailReader2 too; the table is in CTAN's
-  `mathabx.dcl`. Items 6 and 7 (formula model past its token limit, unbalanced braces) already
+  RailReaderCore 0.95.0 now maps the mathabx glyphs itself (RailReaderCore#230; `status.md` item
+  131); the spaces lost around "=" on a line holding a fraction remain. Items 6 and 7 (formula model past its token limit, unbalanced braces) already
   fail safely with a passage warning and the image; 6 is the tall-block work above. 2104.03696
   page 5 drops letters and holds one phrase twice in its own text layer.
 - **Make rule-read passages cheaper** (`status.md` item 117). Measured again with today's

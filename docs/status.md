@@ -2291,3 +2291,18 @@ threads meeting.
    set-up window offered None both as a choice of service and as "No language model" (the
    service list there leaves it out); "1 passages".
    *Not checked:* OpenAI on a whole paper; a browser actually opening the key page.
+131. **RailReaderCore 0.95.0: mathabx maths read as its symbols** (`chore/core-0.95.0`,
+   2026-11-30; issue #97 item 3, RailReaderCore#230 and #231). Core maps the mathabx fonts' glyphs,
+   which arXiv embeds without a usable ToUnicode, to the symbols they draw. *Checked here:* build
+   0 warnings, 1037 passed and 17 skipped; the order survey identical on 0.94.0 and 0.95.0 over
+   197 pages of 11 documents; arXiv 1905.06528 page 5 reads "J = ⌈log2 min(N1, N2) − 3⌉" and
+   "K(j) = 16 × 2 ⌈(j−1)/2⌉" where it read "J “ rlog2 minpN1, N2q ´ 3s" (ADR-0001 amendment).
+   *Not done:* the spaces lost around "=" on a line holding a fraction ("pi= σi fori=1,...,L").
+   Then **0.96.0** (RailReaderCore#232): Core's Claude vision client drops Anthropic's SDK for its own
+   HTTP transport; it reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` but no `ant auth login`
+   profile, which the vision editor's key status now says. Extraction unchanged; the order survey
+   identical to 0.95.0; 1037 passed, 17 skipped. Against the real API: the five opt-in
+   `ClaudeIntegrationTests` pass (Core's client finding `ANTHROPIC_API_KEY` itself), and the
+   application's own route (a key given explicitly, the variable removed) transcribes the website
+   sample's equation (1) correctly; a wrong key and no key leave the endpoint unavailable, "Invalid
+   or missing API key", without the key in any message.
