@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
-Handover note, 29 November 2026, on `main` after 0.1.10 (PRs #91 to #96, then the fixes for issue #97). It builds
-with 0 warnings; the test runner reports 1014 passed and 17 skipped.
-`status.md` gives 1009 passing and 22 opt-in, because it
+Handover note, 30 November 2026, on `fix/issue-97-text-layer` after 0.1.10 (PRs #91 to #96, then the fixes for issue #97). It builds
+with 0 warnings; the test runner reports 1019 passed and 17 skipped.
+`status.md` gives 1014 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -234,6 +234,14 @@ In rough priority order:
 - **Kokoro's CPU thread default.** 4–6 threads were about 10 % faster than the provider's 8 on the
   i7-12700H; re-measure on the reference machine before changing it.
 
+- **The rest of issue #97** (`status.md` items 128, 129). Item 3, maths set in mathabx: the
+  fonts' glyphs come out under the T1 encoding's names ("“" for "=", "p…q" for brackets), and
+  the letters among them cannot be told from real letters without each glyph's font. Ask
+  RailReaderCore (asked in sjvrensburg/RailReaderCore#230) for the font of each character (PDFium's `FPDFText_GetFontInfo`), or for Core
+  to apply the mathabx layout itself, which would serve RailReader2 too; the table is in CTAN's
+  `mathabx.dcl`. Items 6 and 7 (formula model past its token limit, unbalanced braces) already
+  fail safely with a passage warning and the image; 6 is the tall-block work above. 2104.03696
+  page 5 drops letters and holds one phrase twice in its own text layer.
 - **Make rule-read passages cheaper** (`status.md` item 117). Measured again with today's
   defaults: model time is about 40 % of narration time on the GARCH paper (2,069 s), so it no
   longer holds narration back; a lead-in read by rule costs about 35 s, most of it the first
@@ -277,9 +285,16 @@ ready. The preparing card covers the case that mattered (a start that has to wai
    language first, with notation spoken as words where the model is unsure or where a symbol
    recurs, and shorter answers. Run it against the model (`rail-narrator-mathbench --only …`)
    and listen; adjust `MaxNotationShare` and the length cap from what is heard.
-2. **Which LLM endpoint on the new system?** Set in Settings ▸ Maths: the service
-   (an OpenAI-compatible endpoint or Claude), address, model, and a key from an environment
-   variable or stored in the owner-only settings file. Claude, or any remote API, means sending
-   page images and the text around each passage off the machine; a local model does not, and
-   costs nothing a passage. Which is the default for your own reading is still yours to choose,
-   once Claude has been heard on a paper (see the first item above).
+
+## Decided
+
+- **The default maths endpoint is a hosted one: Claude or OpenAI** (decided by the maintainer,
+  30 November 2026; was open decision 2). The application's defaults and its set-up window
+  should lead a reader to Claude (Anthropic's API) or to OpenAI, with pointers for getting a key
+  and where to enter it (Settings ▸ Maths, Help ▸ Set up Rail Narrator…), rather than assuming a
+  local OpenAI-compatible server. A reader running a local model is expected to find the
+  OpenAI-compatible settings themselves; a guide for local models can come later. Either hosted
+  choice sends page images and the surrounding text off the machine and costs money per passage,
+  so the dialogue text that says so stays. Not yet implemented: the defaults in
+  `RailNarratorSettings` (`MathLlmProvider`, base URL, model), `FirstRunSetup`'s maths step and
+  `docs/maths.md` still need changing to match.
