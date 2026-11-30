@@ -58,6 +58,53 @@ public sealed class InterpreterTests
         Assert.Contains(problems, p => p.Contains("mostly reads notation", StringComparison.Ordinal));
     }
 
+    // Issue #104: a sentence that defines or lists symbols names them; counted word by word
+    // ("d sub alpha" is three notation words) these were refused, and the repairs that passed
+    // dropped the names. A name standing apart now counts once.
+    [Theory]
+    [InlineData("d sub alpha, d sub beta, and d sub gamma are the lengths of the three bisectors of the triangle's external angles.")]
+    [InlineData("The points O sub alpha, O sub beta, and O sub gamma are the centers of the three exterior tangential circles.")]
+    [InlineData("Mu sub alpha, mu sub beta, and mu sub gamma are the lengths of the triangle’s three medians.")]
+    [InlineData("The projection p, from the total space T M down to the manifold M, sends each point to its base point and defines the tangent bundle.")]
+    [InlineData("If P is singular with respect to P, then rho superscript P, rho hat superscript P, and rho tilde superscript P are all identically minus infinity.")]
+    public void NamesOfSymbolsBesideTheirMeaning_AreAccepted(string spoken)
+        => Assert.Empty(SpokenMathsValidator.Problems(spoken, Request()));
+
+    // Reading an expression symbol by symbol is still refused, however its names are counted: in an
+    // expression the operators are notation too.
+    [Theory]
+    [InlineData("h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.")]
+    [InlineData("A linear map f from V to V prime is a morphism if mu one prime composed with f tensor f equals f composed with mu one, and epsilon prime equals epsilon composed with f.")]
+    [InlineData("In addition, this ratio increases with M sub B minus M sub S and converges to 1 as M sub B minus M sub S approaches 1.")]
+    [InlineData("The projection p from T M to M, which maps a point x, y of T M to the point x of M, defines a tangent bundle, T M, p, M.")]
+    [InlineData("For each patient p in P sub m and each time index k in K, y sub p of t sub k equals nu sub p comma k plus i sub p of t sub k.")]
+    public void ExpressionsReadSymbolBySymbol_AreStillRejected(string spoken)
+        => Assert.Contains(SpokenMathsValidator.Problems(spoken, Request()), p => p.Contains("mostly reads notation", StringComparison.Ordinal));
+
+    [Fact]
+    public void ANameStandingApart_CountsAsOneWord_AnExpressionInEveryWord()
+    {
+        // "x hat sub k given k" is one name; "d sub alpha" another.
+        Assert.Equal((1, 5), SpokenMathsValidator.NamesCountedOnce("The estimate x hat sub k given k is filtered."));
+        Assert.Equal((3, 6), SpokenMathsValidator.NamesCountedOnce("d sub alpha, d sub beta and d sub gamma are lengths."));
+        // Joined by "equals" and "plus", every word is notation.
+        Assert.Equal((5, 5), SpokenMathsValidator.NamesCountedOnce("x equals y plus z"));
+        // A lone "a" is the article; before "sub" it is a symbol.
+        Assert.Equal((1, 3), SpokenMathsValidator.NamesCountedOnce("a sub i is positive"));
+        Assert.Equal((0, 3), SpokenMathsValidator.NamesCountedOnce("a weight is"));
+    }
+
+    [Fact]
+    public void TheRepairOfAnAnswerThatMostlyReadsNotation_AsksToKeepTheNames()
+    {
+        var notation = SpokenMathsValidator.Problems(
+            "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Request());
+        Assert.Contains("Keep the name of each symbol", MathAnswerText.RepairRequest(notation), StringComparison.Ordinal);
+
+        var symbols = SpokenMathsValidator.Problems("The weight α is positive.", Request());
+        Assert.DoesNotContain("Keep the name", MathAnswerText.RepairRequest(symbols), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnAnswerFarLongerThanThePassage_IsRejected()
     {
