@@ -2350,3 +2350,17 @@ threads meeting.
    *Not verified:* the new repair request against a model (no endpoint calls were made), and how
    many refusals it saves; the issue's held-out counts (335 and 276 passages still refused) were
    not measured again.
+134. **Every voice on the website with maths by Claude** (`docs/site-claude-all-voices`,
+   2026-11-30). The player offered Claude for Maeve only; Hugh, Harper, Easton, Isabella and Michael
+   were recorded with the formula model alone. All six were narrated with Claude through 0.1.12
+   (prompt `math-interpret/6`), Claude asked afresh for each voice (7 passages each, from an empty
+   cache), so each recording is one run as a reader would hear it and the wording of the maths
+   differs between voices (5 to 7 of the 7 passages differ from Maeve's); Maeve's Claude recording
+   and the equation clip were made again, and the quoted interpretation of equation (1) follows
+   them. Only
+   "Nothing set up" is still Maeve's alone. *Checked here:* in Chrome (Playwright) against a local
+   copy, each voice loads its own Claude recording and script and plays, "Nothing set up" is
+   disabled for the other voices with a note, leaving Maeve's "nothing" for another voice falls back
+   to the formula model, no console errors; each MP3's length equals its JSON's to 0.01 s; loudness
+   −16.5 to −16.9 LUFS, true peaks at or under −1.3 dBTP (`site/samples/README.md`).
+   *Not checked:* the published site after the Pages deploy.
