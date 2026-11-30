@@ -10,11 +10,16 @@
     'maeve/claude':  { file: 'maeve-claude',       label: 'Maeve · maths by Claude' },
     'maeve/formula': { file: 'maeve-formula',      label: 'Maeve · maths by the formula model' },
     'maeve/nothing': { file: 'maeve-nothing',      label: 'Maeve · nothing set up for maths' },
-    'hugh/formula':  { file: 'phonon-hugh',        label: 'Hugh' },
-    'harper/formula':{ file: 'phonon-harper',      label: 'Harper' },
-    'easton/formula':{ file: 'phonon-easton',      label: 'Easton' },
-    'isabella/formula': { file: 'kokoro-bf-isabella', label: 'Isabella' },
-    'michael/formula':  { file: 'kokoro-am-michael',  label: 'Michael' }
+    'hugh/claude':   { file: 'phonon-hugh-claude', label: 'Hugh · maths by Claude' },
+    'hugh/formula':  { file: 'phonon-hugh',        label: 'Hugh · maths by the formula model' },
+    'harper/claude': { file: 'phonon-harper-claude', label: 'Harper · maths by Claude' },
+    'harper/formula':{ file: 'phonon-harper',      label: 'Harper · maths by the formula model' },
+    'easton/claude': { file: 'phonon-easton-claude', label: 'Easton · maths by Claude' },
+    'easton/formula':{ file: 'phonon-easton',      label: 'Easton · maths by the formula model' },
+    'isabella/claude':  { file: 'kokoro-bf-isabella-claude', label: 'Isabella · maths by Claude' },
+    'isabella/formula': { file: 'kokoro-bf-isabella', label: 'Isabella · maths by the formula model' },
+    'michael/claude':   { file: 'kokoro-am-michael-claude',  label: 'Michael · maths by Claude' },
+    'michael/formula':  { file: 'kokoro-am-michael',  label: 'Michael · maths by the formula model' }
   };
   var PAGE_W = 595.28;
   var CONTENT_LEFT = 60, CONTENT_RIGHT = 536;   // points: the text block with a little margin
@@ -290,7 +295,8 @@
   function passageAtIn(d, t) { for (var i = d.passages.length - 1; i >= 0; i--) if (t >= d.passages[i].start) return i; return 0; }
 
   function select(voice, maths) {
-    if (voice !== 'maeve') maths = 'formula';
+    // Every voice was recorded with Claude and with the formula model; "nothing set up" with Maeve only.
+    if (!RECORDINGS[voice + '/' + maths]) maths = 'formula';
     var key = voice + '/' + maths;
     if (key === state.key) return;
     var wasPlaying = !audio.paused, oldData = state.data, oldTime = audio.currentTime;
@@ -298,10 +304,10 @@
     document.querySelectorAll('#voices .chip').forEach(function (c) { c.setAttribute('aria-pressed', String(c.dataset.voice === voice)); });
     document.querySelectorAll('#maths-modes .chip').forEach(function (c) {
       c.setAttribute('aria-pressed', String(c.dataset.maths === maths));
-      c.disabled = voice !== 'maeve' && c.dataset.maths !== 'formula';
+      c.disabled = !RECORDINGS[voice + '/' + c.dataset.maths];
       c.title = c.disabled ? 'Recorded with Maeve only' : '';
     });
-    mathsHint.textContent = voice === 'maeve' ? '' : 'The other voices were recorded with the formula model; choose Maeve to compare.';
+    mathsHint.textContent = RECORDINGS[voice + '/nothing'] ? '' : '\u201cNothing set up\u201d was recorded with Maeve only.';
     load(key).then(function (data) {
       if (state.key !== key) return;
       var start = carryOver(oldData, oldTime, data);

@@ -10,17 +10,23 @@ by hand except `source/smoothing-note.tex`.
 | `page-1.webp` | The page at 144 dpi (`pdftoppm -r 144`): exactly 2 px per PDF point, so the player's overlay uses the PDF's points as its `viewBox`. |
 | `eq1.webp` | A crop of that image around equation (1), for the maths comparison. |
 | `<recording>.mp3`, `<recording>.json` | One saved narration each: the audio of every passage end to end (as the app plays them, gaplessly), and per passage its script, provenance, start, highlight rectangles and validated word cues with their rectangles (PDF points, top-left origin). |
-| `eq1-*.mp3` | Passage 12 of the Maeve recordings (the lead-in and equation (1)); for `nothing`, passages 12 and 13, the lead-in and the announcement. |
+| `eq1-*.mp3` | The lead-in and equation (1) from the Maeve recordings (passage 13 of `maeve-claude`, counted from one); for `nothing`, the lead-in and the announcement. |
 
 Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 with RailReaderCore 0.95.0, whose text extraction 0.96.0 leaves unchanged; Docling Heron INT8 layout on the CPU, no forced aligner; Phonon through the release's library, which carries the word-timing patch):
 
 | Recording | Voice | Maths |
 |---|---|---|
-| `maeve-claude` | Phonon, Maeve | Claude (`claude-opus-5-5`), with the formula model's LaTeX |
+| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude`, `kokoro-bf-isabella-claude`, `kokoro-am-michael-claude` | each voice below | Claude (`claude-opus-5-5`, prompt `math-interpret/6`), with the formula model's LaTeX; one set of answers, so every voice speaks the same words |
 | `maeve-formula` | Phonon, Maeve | formula model (PP-FormulaNet_plus-M), read by rule |
 | `maeve-nothing` | Phonon, Maeve | none (`UseFormulaModel` off, no language model) |
 | `phonon-hugh`, `phonon-harper`, `phonon-easton` | Phonon | formula model |
 | `kokoro-bf-isabella`, `kokoro-am-michael` | Kokoro, timestamped export (`kokoro-timed-fp16.onnx`), `WordTiming: Engine` | formula model |
+
+The six Claude recordings were made again on 2026-11-30 with Rail Narrator 0.1.12 (prompt
+`math-interpret/6`), the same engines and models: Maeve first, then each other voice in a profile
+whose cache was copied from Maeve's, so Claude was asked once (7 passages) and every voice speaks
+its answers. Levelled as below; Kokoro's peaks went over 0 dBTP at `TP=-1.5`, so Isabella was
+levelled with `TP=-3` and Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks −1.5 and −1.2 dBTP).
 
 ## Making them again
 
@@ -29,7 +35,10 @@ Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 wit
    (`XDG_CONFIG_HOME` and the other `XDG_*` pointed at a scratch directory, with a
    `settings.json` naming the voice, `UseFormulaModel`, and for Claude
    `"MathLlmProvider": "Anthropic", "VlmProvider": "Anthropic"` with `ANTHROPIC_API_KEY` in the
-   environment). Each writes `smoothing-note.narration` beside its copy of the PDF.
+   environment). Each writes `smoothing-note.narration` beside its copy of the PDF. For the
+   Claude recordings, copy the first profile's `$XDG_CACHE_HOME/rail-narrator` into each of the
+   others before narrating: Claude's answers are cached there, so every voice speaks the same ones
+   and Claude is asked once.
 3. Export each `.narration` with `source/export-narration` (`dotnet run -c Release -- <recording>.narration <recording> <Voice>`), a small console program over `RailNarrator.Infrastructure`:
    `SavedNarration.TryOpen` for the plan and clips, `TimedCueValidator.Validate` on each clip's
    timings (as `CueScheduler.AttachClip` does), and `SourceMap.HighlightRectsByPage` for the
