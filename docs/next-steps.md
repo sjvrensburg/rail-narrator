@@ -277,9 +277,16 @@ ready. The preparing card covers the case that mattered (a start that has to wai
    language first, with notation spoken as words where the model is unsure or where a symbol
    recurs, and shorter answers. Run it against the model (`rail-narrator-mathbench --only …`)
    and listen; adjust `MaxNotationShare` and the length cap from what is heard.
-2. **Which LLM endpoint on the new system?** Set in Settings ▸ Maths: the service
-   (an OpenAI-compatible endpoint or Claude), address, model, and a key from an environment
-   variable or stored in the owner-only settings file. Claude, or any remote API, means sending
-   page images and the text around each passage off the machine; a local model does not, and
-   costs nothing a passage. Which is the default for your own reading is still yours to choose,
-   once Claude has been heard on a paper (see the first item above).
+
+## Decided
+
+- **The default maths endpoint is a hosted one: Claude or OpenAI** (decided by the maintainer,
+  30 November 2026; was open decision 2). The application's defaults and its set-up window
+  should lead a reader to Claude (Anthropic's API) or to OpenAI, with pointers for getting a key
+  and where to enter it (Settings ▸ Maths, Help ▸ Set up Rail Narrator…), rather than assuming a
+  local OpenAI-compatible server. A reader running a local model is expected to find the
+  OpenAI-compatible settings themselves; a guide for local models can come later. Either hosted
+  choice sends page images and the surrounding text off the machine and costs money per passage,
+  so the dialogue text that says so stays. Not yet implemented: the defaults in
+  `RailNarratorSettings` (`MathLlmProvider`, base URL, model), `FirstRunSetup`'s maths step and
+  `docs/maths.md` still need changing to match.
