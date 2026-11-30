@@ -2298,6 +2298,10 @@ threads meeting.
    197 pages of 11 documents; arXiv 1905.06528 page 5 reads "J = ⌈log2 min(N1, N2) − 3⌉" and
    "K(j) = 16 × 2 ⌈(j−1)/2⌉" where it read "J “ rlog2 minpN1, N2q ´ 3s" (ADR-0001 amendment).
    *Not done:* the spaces lost around "=" on a line holding a fraction ("pi= σi fori=1,...,L").
+   Then **0.96.0** (RailReaderCore#232): Core's Claude vision client drops Anthropic's SDK for its own
+   HTTP transport; it reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` but no `ant auth login`
+   profile, which the vision editor's key status now says. Extraction unchanged; the order survey
+   identical to 0.95.0; 1037 passed, 17 skipped. *Not run:* the paid opt-in Claude tests.
 132. **The website reviewed and fixed** (`docs/site-review`, 2026-11-30). Tested as published in
    Chrome (Playwright) at five widths in both themes, the player driven end to end, axe-core run,
    every link fetched, and the recordings measured with ffmpeg. Fixed:
@@ -2324,3 +2328,4 @@ threads meeting.
    of the measure, which counted the pause he leaves inside a space, attributed by design to the
    word before, as lateness; word onsets after a pause are 50–90 ms after the sound for every
    voice, Michael's no different. *Not done:* the header does not stay at the top of the long page.
+||||||| c6f79ac

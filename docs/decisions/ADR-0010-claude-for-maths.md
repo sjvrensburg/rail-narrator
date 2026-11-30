@@ -89,3 +89,10 @@ refusal fallback and the response schema were accepted as sent.
 it. Not measured: how its interpretations read against the local model's on the GARCH paper's 224
 passages, the time and the cost per passage, and whether medium effort is more than an equation
 needs. Nobody has listened to it.
+
+## Amendment 2026-11-30: Core 0.96.0
+
+Core's `AnthropicVlmClient` (the vision transcriber) no longer uses Anthropic's SDK
+(RailReaderCore#232). Its requests are unchanged; with no key given it reads `ANTHROPIC_API_KEY` or
+`ANTHROPIC_AUTH_TOKEN`, not an `ant auth login` profile. Interpretation, the mechanical reading and
+verbalisation still go through the SDK (`ClaudeMessages`), which does find a profile.

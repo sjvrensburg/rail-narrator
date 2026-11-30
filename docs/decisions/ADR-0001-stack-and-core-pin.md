@@ -168,3 +168,23 @@ issue #97, two of them set in mathabx). On arXiv 1905.06528 page 5, through
 *Seen, not fixed:* on that page the line holding a fraction reads "pi= σi fori=1,...,L", without
 the spaces the old placeholders had around them; Core's map is one for one, so the spacing is
 decided here (word boundaries, ADR-0005).
+
+## Amendment 2026-11-30 (later): pin moved to 0.96.0
+
+All eight packages were moved to **0.96.0**, published from upstream commit
+`0866740b4429baef70873bb231c0a892b6011b61` (tag `v0.96.0`). Its one change (RailReaderCore#232):
+`RailReader.Core.Vlm.Anthropic` drops Anthropic's .NET SDK for an HTTP transport of its own, so that
+it works under NativeAOT. The requests it sends are unchanged. Two things reach this application:
+
+- Its package no longer depends on `Anthropic`. This application still uses that SDK directly for
+  maths interpretation (ADR-0010), at the version it pinned (13.10.0), which no longer has to match
+  Core's.
+- For the vision endpoint, Claude's key is read from `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`
+  when none is given, and no longer from an `ant auth login` profile. The vision editor's key status
+  says so (the maths endpoint, on the SDK, still finds a profile). Settings ▸ Maths ▸ Test for the
+  vision endpoint still asks through the SDK, which would accept a profile Core then does not use.
+
+Text extraction is unchanged. **Verified:** the build has 0 warnings and the default suite passes
+(1037 passed, 17 skipped); the order survey on 0.96.0 is identical to 0.95.0 apart from the
+version string (197 pages, 11 documents). *Not run:* the opt-in `ClaudeIntegrationTests`, which
+reach Anthropic's paid API; the vision transcriber is used only by the older reading modes.

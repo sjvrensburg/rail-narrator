@@ -12,7 +12,7 @@ by hand except `source/smoothing-note.tex`.
 | `<recording>.mp3`, `<recording>.json` | One saved narration each: the audio of every passage end to end (as the app plays them, gaplessly), and per passage its script, provenance, start, highlight rectangles and validated word cues with their rectangles (PDF points, top-left origin). |
 | `eq1-*.mp3` | Passage 12 of the Maeve recordings (the lead-in and equation (1)); for `nothing`, passages 12 and 13, the lead-in and the announcement. |
 
-Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 with RailReaderCore 0.95.0; Docling Heron INT8 layout on the CPU, no forced aligner; Phonon through the release's library, which carries the word-timing patch):
+Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 with RailReaderCore 0.95.0, whose text extraction 0.96.0 leaves unchanged; Docling Heron INT8 layout on the CPU, no forced aligner; Phonon through the release's library, which carries the word-timing patch):
 
 | Recording | Voice | Maths |
 |---|---|---|
