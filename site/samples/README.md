@@ -16,17 +16,17 @@ Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 wit
 
 | Recording | Voice | Maths |
 |---|---|---|
-| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude`, `kokoro-bf-isabella-claude`, `kokoro-am-michael-claude` | each voice below | Claude (`claude-opus-5-5`, prompt `math-interpret/6`), with the formula model's LaTeX; one set of answers, so every voice speaks the same words |
+| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude`, `kokoro-bf-isabella-claude`, `kokoro-am-michael-claude` | each voice below | Claude (`claude-opus-5-5`, prompt `math-interpret/6`), with the formula model's LaTeX; asked afresh for each voice, so their wording differs |
 | `maeve-formula` | Phonon, Maeve | formula model (PP-FormulaNet_plus-M), read by rule |
 | `maeve-nothing` | Phonon, Maeve | none (`UseFormulaModel` off, no language model) |
 | `phonon-hugh`, `phonon-harper`, `phonon-easton` | Phonon | formula model |
 | `kokoro-bf-isabella`, `kokoro-am-michael` | Kokoro, timestamped export (`kokoro-timed-fp16.onnx`), `WordTiming: Engine` | formula model |
 
 The six Claude recordings were made again on 2026-11-30 with Rail Narrator 0.1.12 (prompt
-`math-interpret/6`), the same engines and models: Maeve first, then each other voice in a profile
-whose cache was copied from Maeve's, so Claude was asked once (7 passages) and every voice speaks
-its answers. Levelled as below; Kokoro's peaks went over 0 dBTP at `TP=-1.5`, so Isabella was
-levelled with `TP=-3` and Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks −1.5 and −1.2 dBTP).
+`math-interpret/6`), the same engines and models, each voice in a fresh profile, so Claude was
+asked for each (7 passages a voice) and each recording is one run as a reader would hear it.
+Levelled as below; Kokoro's peaks went over 0 dBTP at `TP=-1.5`, so Isabella was
+levelled with `TP=-3` and Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks −1.5 and −1.3 dBTP).
 
 ## Making them again
 
@@ -35,10 +35,9 @@ levelled with `TP=-3` and Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks 
    (`XDG_CONFIG_HOME` and the other `XDG_*` pointed at a scratch directory, with a
    `settings.json` naming the voice, `UseFormulaModel`, and for Claude
    `"MathLlmProvider": "Anthropic", "VlmProvider": "Anthropic"` with `ANTHROPIC_API_KEY` in the
-   environment). Each writes `smoothing-note.narration` beside its copy of the PDF. For the
-   Claude recordings, copy the first profile's `$XDG_CACHE_HOME/rail-narrator` into each of the
-   others before narrating: Claude's answers are cached there, so every voice speaks the same ones
-   and Claude is asked once.
+   environment). Each writes `smoothing-note.narration` beside its copy of the PDF. Start each
+   from an empty cache: Claude's answers are cached in `$XDG_CACHE_HOME/rail-narrator`, and a
+   copied cache would give every voice the same wording.
 3. Export each `.narration` with `source/export-narration` (`dotnet run -c Release -- <recording>.narration <recording> <Voice>`), a small console program over `RailNarrator.Infrastructure`:
    `SavedNarration.TryOpen` for the plan and clips, `TimedCueValidator.Validate` on each clip's
    timings (as `CueScheduler.AttachClip` does), and `SourceMap.HighlightRectsByPage` for the
