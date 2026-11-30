@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.11" date="2026-11-30">
+      <description>
+        <p>Maths can be read by Claude, chosen from the start, or by OpenAI with nothing but a key; a model of your own is kept. OpenAI's API works for maths, and maths from papers set in mathabx, and the variant rho, are read correctly.</p>
+      </description>
+    </release>
     <release version="0.1.10" date="2026-11-29">
       <description>
         <p>A sentence whose only maths is a symbol with a subscript or superscript is now recognised as maths: a language model interprets it, and without one its subscripts and powers are read as maths ("y sub one", "s squared") instead of as printed.</p>
