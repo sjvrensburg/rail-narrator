@@ -140,7 +140,7 @@
           <TextBlock IsVisible="{Binding FormulaInstalled}" Classes="pass" Text="The formula model is installed." />
 
           <TextBlock Classes="heading" Text="A language model: maths said in plain words" />
-          <TextBlock Classes="hint" Text="Says what an equation means, and reads the maths inside sentences too. Claude is chosen; OpenAI is the other hosted service, and a model on a server of your own (llama.cpp, Ollama, LM Studio) can be given as another OpenAI-compatible server." />
+          <TextBlock Classes="hint" Text="Says what an equation means, and reads the maths inside sentences too. Claude is the default; OpenAI is the other hosted service, and a model on a server of your own (llama.cpp, Ollama, LM Studio) can be given as another OpenAI-compatible server." />
           <TextBlock Classes="hint" Text="Claude and OpenAI need an API key from your account with them (the link below the key makes one). Each passage with maths is then sent to that company, as a picture of that part of the page with the text around it, and is paid for by use. A model on your own computer sends nothing out and costs nothing." />
           <RadioButton GroupName="Maths" IsChecked="{Binding NoMathsModel}" Content="{Binding NoMathsModelText}" Margin="0,4,0,0" />
           <RadioButton GroupName="Maths" IsChecked="{Binding WantsMathsModel}" Content="{Binding WantsMathsModelText}" />

@@ -2489,7 +2489,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
             StatusMessage = position is { SegmentId: not null }
                 ? $"Ready. Restored your position ({plan.SegmentCount} passages)."
-                : $"Ready. {plan.SegmentCount} passages to read.";
+                : $"Ready. {plan.SegmentCount} passage{(plan.SegmentCount == 1 ? "" : "s")} to read.";
             if (saved is not null)
             {
                 StatusMessage += $" Playing the narration saved with the document ({saved.VoiceDescription}).";
@@ -3239,6 +3239,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             // The client in use was built at start-up; Settings ▸ Test checks what is entered there now.
+            // The interpreter says why it cannot be asked (a refused or missing key is not "unreachable").
+            if (_services.MathInterpreter is { } interpreter)
+            {
+                bool asked = await interpreter.IsAvailableAsync();
+                if (asked) StatusMessage = "The text LLM endpoint in use responded.";
+                else ShowNotice($"The text LLM endpoint in use (as set at start-up) cannot be asked: {interpreter.UnavailableReason ?? "no answer."}",
+                    "Maths settings…", () => SettingsRequested?.Invoke("Maths"));
+                return;
+            }
             if (_services.MathVerbaliser is null) { StatusMessage = "No text LLM was configured at start-up (Settings ▸ Test checks a new one)."; return; }
             bool ok = await _services.MathVerbaliser.IsAvailableAsync();
             StatusMessage = ok ? "The text LLM endpoint in use responded." : "The text LLM endpoint in use (as set at start-up) is not reachable.";

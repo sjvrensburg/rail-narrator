@@ -66,7 +66,7 @@ public sealed class SetupViewModel : ViewModelBase
         MathEndpoint = new EndpointSettingsViewModel(_mathsDraft.MathLlmProvider, settings.MathLlmBaseUrl, settings.MathLlmModel,
             settings.MathLlmApiKeyEnvVar, settings.MathLlmApiKey, update => _mathsDraft = update(_mathsDraft),
             (s, v) => s with { MathLlmProvider = v }, (s, v) => s with { MathLlmBaseUrl = v }, (s, v) => s with { MathLlmModel = v },
-            (s, v) => s with { MathLlmApiKeyEnvVar = v }, (s, v) => s with { MathLlmApiKey = v });
+            (s, v) => s with { MathLlmApiKeyEnvVar = v }, (s, v) => s with { MathLlmApiKey = v }, offerNone: false);
 
         Next = new RelayCommand(() => Step++, () => Step < LastStep && !Downloading);
         Back = new RelayCommand(() => Step--, () => Step > 0 && !Downloading);

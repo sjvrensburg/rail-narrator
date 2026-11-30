@@ -297,5 +297,5 @@ ready. The preparing card covers the case that mattered (a start that has to wai
   choice sends page images and the surrounding text off the machine and costs money per passage,
   so the dialogue text that says so stays. Implemented (ADR-0015, `status.md` item 130): Claude
   by default, OpenAI a service of its own (`gpt-6.2-sol`), None a choice, key links in the
-  endpoint editor. Still to see in the running window: the set-up window, Settings and the
-  missing-key notice; and OpenAI on a whole paper.
+  endpoint editor; seen in the window (set-up, Settings, the missing-key notice). Still to do:
+  OpenAI on a whole paper.

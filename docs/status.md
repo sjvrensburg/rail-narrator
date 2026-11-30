@@ -2278,5 +2278,16 @@ threads meeting.
    `rail-narrator-mathbench` on page 5 of the GARCH paper through `gpt-6.2-sol`: 19 of 19 maths
    passages interpreted, median 1.9 s, no image refused. Tests: `OpenAiPlatformTests` (new),
    `FirstRunSetupTests`, `StorageTests`. The App builds with no AVLN warnings.
-   *Not checked:* the set-up window and Settings with the new choices in the running app, the key
-   link opening a browser, and the status-bar notice for a missing key; OpenAI on a whole paper.
+   *Seen in the window* (headless compositor, isolated profile, a stand-in `xdg-open`): the set-up
+   window on an empty profile opens its maths step on a language model with Claude, its summary
+   says no key is set and where one is made; OpenAI shows `gpt-6.2-sol` and its own key status;
+   each key link hands its page to the browser; Test with no key says "api.openai.com wants an
+   API key"; finishing with OpenAI and a stored key saves `OpenAi`, the key and mode 0600; Settings
+   ▸ Maths shows the same, and the vision editor keeps its old default. With Phonon and Claude
+   without a key, opening a PDF with maths showed "Maths not interpreted: Claude needs an API
+   key, and none is set." with a button to Settings ▸ Maths. Fixed on the way: Models and
+   endpoints ▸ Test text LLM endpoint said "not reachable" for a refused key (it now gives the
+   interpreter's reason, without the key); two Settings texts still put Claude last or alone; the
+   set-up window offered None both as a choice of service and as "No language model" (the
+   service list there leaves it out); "1 passages".
+   *Not checked:* OpenAI on a whole paper; a browser actually opening the key page.

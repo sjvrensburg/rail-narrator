@@ -49,8 +49,11 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         Func<RailNarratorSettings, string?, RailNarratorSettings> withUrl,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withModel,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withVariable,
-        Func<RailNarratorSettings, string?, RailNarratorSettings> withKey)
+        Func<RailNarratorSettings, string?, RailNarratorSettings> withKey,
+        bool offerNone = true)
     {
+        // The set-up window asks "a language model or none" with its own choice, so it leaves None out here.
+        if (!offerNone) Providers = [.. Providers.Where(o => o.Value != LlmProvider.None)];
         _provider = provider;
         _withProvider = withProvider;
         _url = url ?? "";
@@ -67,7 +70,7 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
     /// The services, hosted ones first: Claude is the default (decided 30 November 2026), OpenAI the
     /// other hosted choice, a server of the reader's own third, and none last.
     /// </summary>
-    public IReadOnlyList<SettingOption<LlmProvider>> Providers { get; } =
+    public IReadOnlyList<SettingOption<LlmProvider>> Providers { get; private set; } =
     [
         new(LlmProvider.Anthropic, "Claude (Anthropic)",
             "Claude, through Anthropic's API. Each passage is sent to Anthropic: its page image and the text around it, paid for through your Anthropic account. " +
@@ -494,9 +497,9 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<SettingOption<MathThinkingPolicy>> ThinkingPolicies { get; } =
     [
-        new(MathThinkingPolicy.EquationsOnly, "For equations", "A reasoning model thinks before interpreting display equations and the sentences that lead into them; other sentences are answered directly. Claude is asked for medium effort on those and low on the rest."),
-        new(MathThinkingPolicy.Always, "Always", "Think before every passage: most faithful, about ten times slower. Claude: medium effort throughout."),
-        new(MathThinkingPolicy.Off, "Never", "Answer directly: fastest. Endpoints without a thinking switch ignore this. Claude: low effort throughout."),
+        new(MathThinkingPolicy.EquationsOnly, "For equations", "A reasoning model thinks before interpreting display equations and the sentences that lead into them; other sentences are answered directly. Claude and OpenAI are asked for medium effort on those and low on the rest."),
+        new(MathThinkingPolicy.Always, "Always", "Think before every passage: most faithful, about ten times slower. Claude and OpenAI: medium effort throughout."),
+        new(MathThinkingPolicy.Off, "Never", "Answer directly: fastest. Endpoints without a thinking switch ignore this. Claude and OpenAI: low effort throughout."),
     ];
 
     // The formula model (ADR-0011): what the language model is given for a display equation.
