@@ -142,3 +142,29 @@ below them, over 92 pages of the five econometrics papers of `local_lev_test/ext
 opt-in integrations on (Heron and PP-DocLayoutV3 through the adapter, on the CPU and on the
 Radeon 8060S through WebGPU). *Not run against 0.94.0:* real Kokoro, MFA alignment and the
 real-audio-device test, none of which touches Core.
+
+## Amendment 2026-11-30: pin moved to 0.95.0
+
+All eight RailReaderCore packages were moved to **0.95.0**, published from upstream commit
+`c89197a64dd5c2f544012206887c5d0351bec37e` (tag `v0.95.0`, as recorded in the package's nuspec).
+0.95.0 holds one change, asked for by this project (RailReaderCore#230, #231, from issue #97 item
+3): **mathabx maths extracts as its symbols** in both text backends. arXiv embeds the mathabx fonts
+without a usable ToUnicode, so their glyphs came out under the T1 encoding's names ("“" for "=",
+"p…q" for brackets); Core now maps each glyph of those fonts to the symbol mathabx draws, one
+character for one, so offsets and character boxes are unchanged and nothing here needed changing.
+A font with a real ToUnicode is left alone.
+
+The third-party dependencies of the eight packages are unchanged from 0.94.0 (compared from their
+nuspecs). The Core assembly versions are part of the extraction cache key, so 0.94.0 snapshots are
+not reused and `ExtractorVersions.Current` needs no bump.
+
+**Verified:** the build has 0 warnings and the default suite passes (1037 passed, 17 skipped). The
+order survey (`tools/RailNarrator.OrderSurvey`, Heron INT8 on the CPU) gives the same output on
+0.94.0 and 0.95.0, finding for finding, apart from the version string: 1 of 192 headings and 0 of
+1,767 other blocks read after the block below them, over 197 pages of 11 documents (the five
+econometrics papers of `local_lev_test/external papers`, the GARCH paper and five arXiv papers of
+issue #97, two of them set in mathabx). On arXiv 1905.06528 page 5, through
+`rail-narrator-interpret-export`, "J “ rlog2 minpN1, N2q ´ 3s" now reads "J = ⌈log2 min(N1, N2) − 3⌉".
+*Seen, not fixed:* on that page the line holding a fraction reads "pi= σi fori=1,...,L", without
+the spaces the old placeholders had around them; Core's map is one for one, so the spacing is
+decided here (word boundaries, ADR-0005).
