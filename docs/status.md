@@ -2301,7 +2301,11 @@ threads meeting.
    Then **0.96.0** (RailReaderCore#232): Core's Claude vision client drops Anthropic's SDK for its own
    HTTP transport; it reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` but no `ant auth login`
    profile, which the vision editor's key status now says. Extraction unchanged; the order survey
-   identical to 0.95.0; 1037 passed, 17 skipped. *Not run:* the paid opt-in Claude tests.
+   identical to 0.95.0; 1037 passed, 17 skipped. Against the real API: the five opt-in
+   `ClaudeIntegrationTests` pass (Core's client finding `ANTHROPIC_API_KEY` itself), and the
+   application's own route (a key given explicitly, the variable removed) transcribes the website
+   sample's equation (1) correctly; a wrong key and no key leave the endpoint unavailable, "Invalid
+   or missing API key", without the key in any message.
 132. **The website reviewed and fixed** (`docs/site-review`, 2026-11-30). Tested as published in
    Chrome (Playwright) at five widths in both themes, the player driven end to end, axe-core run,
    every link fetched, and the recordings measured with ffmpeg. Fixed:
@@ -2328,4 +2332,3 @@ threads meeting.
    of the measure, which counted the pause he leaves inside a space, attributed by design to the
    word before, as lateness; word onsets after a pause are 50–90 ms after the sound for every
    voice, Michael's no different. *Not done:* the header does not stay at the top of the long page.
-||||||| c6f79ac

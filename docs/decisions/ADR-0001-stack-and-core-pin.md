@@ -186,5 +186,9 @@ it works under NativeAOT. The requests it sends are unchanged. Two things reach 
 
 Text extraction is unchanged. **Verified:** the build has 0 warnings and the default suite passes
 (1037 passed, 17 skipped); the order survey on 0.96.0 is identical to 0.95.0 apart from the
-version string (197 pages, 11 documents). *Not run:* the opt-in `ClaudeIntegrationTests`, which
-reach Anthropic's paid API; the vision transcriber is used only by the older reading modes.
+version string (197 pages, 11 documents). Against Anthropic's real API (2026-11-30): the five
+opt-in `ClaudeIntegrationTests` pass, among them Core's client transcribing a crop with no key given
+(found in `ANTHROPIC_API_KEY`); and through `VlmMathTranscriber` as the application builds it, a key
+given explicitly with the variable removed transcribes equation (1) of the website's sample as
+`\hat{y}_{t+1} = \lambda y_t + (1 - \lambda)\, \hat{y}_t. \tag{1}`, while a wrong key and no key at all
+leave the endpoint unavailable with "Invalid or missing API key", the key in no message.
