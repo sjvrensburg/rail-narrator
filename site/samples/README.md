@@ -12,7 +12,7 @@ by hand except `source/smoothing-note.tex`.
 | `<recording>.mp3`, `<recording>.json` | One saved narration each: the audio of every passage end to end (as the app plays them, gaplessly), and per passage its script, provenance, start, highlight rectangles and validated word cues with their rectangles (PDF points, top-left origin). |
 | `eq1-*.mp3` | Passage 12 of the Maeve recordings (the lead-in and equation (1)); for `nothing`, passages 12 and 13, the lead-in and the announcement. |
 
-Recordings (Rail Narrator from `main` after 0.1.9, with `fix/inline-maths-scripts` (scripts found on the page mark a sentence as maths, and are read "sub" and as powers when it is read as printed); Docling Heron INT8 layout on the CPU, no forced aligner):
+Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 with RailReaderCore 0.95.0; Docling Heron INT8 layout on the CPU, no forced aligner; Phonon through the release's library, which carries the word-timing patch):
 
 | Recording | Voice | Maths |
 |---|---|---|
@@ -30,14 +30,18 @@ Recordings (Rail Narrator from `main` after 0.1.9, with `fix/inline-maths-script
    `settings.json` naming the voice, `UseFormulaModel`, and for Claude
    `"MathLlmProvider": "Anthropic", "VlmProvider": "Anthropic"` with `ANTHROPIC_API_KEY` in the
    environment). Each writes `smoothing-note.narration` beside its copy of the PDF.
-3. Export each `.narration` with a small console program over `RailNarrator.Infrastructure`:
+3. Export each `.narration` with `source/export-narration` (`dotnet run -c Release -- <recording>.narration <recording> <Voice>`), a small console program over `RailNarrator.Infrastructure`:
    `SavedNarration.TryOpen` for the plan and clips, `TimedCueValidator.Validate` on each clip's
    timings (as `CueScheduler.AttachClip` does), and `SourceMap.HighlightRectsByPage` for the
    rectangles of each passage (`AnchorsForSegment`) and of each word cue (its `AnchorIds`).
    Write the passages' PCM end to end as one WAV and the JSON described above.
-4. `ffmpeg -i <recording>.wav -c:a libmp3lame -b:a 56k -ac 1 <recording>.mp3`; join WAVs for
-   `eq1-nothing.mp3` with the `concat` filter, not the `concat:` protocol (which keeps the first
-   file's length).
+4. Cut the equation clips from the WAVs at their passages' `start` and `start + duration`
+   (`ffmpeg -ss … -to … -c copy`), then level every WAV to one loudness and encode it, measuring
+   first and passing the measurement back (two-pass `loudnorm`):
+   `ffmpeg -i <recording>.wav -af loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=…:measured_TP=…:measured_LRA=…:measured_thresh=…:offset=…:linear=true -ar 24000 -ac 1 -c:a libmp3lame -b:a 56k <recording>.mp3`.
+   The recordings' peaks are too high for a linear gain to reach −16 LUFS, so `loudnorm` falls
+   back to its dynamic mode; it changes level, never timing (check that each MP3's length still
+   equals the JSON's `seconds`). The page says the audio was levelled; keep it saying so.
 
 If the narration's look changes in the app (`NarrationHighlightStyle`, `CueScheduler.Resolve`),
 change `player.js` to match: the player draws the highlight by the app's rules.
