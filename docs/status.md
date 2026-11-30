@@ -2301,4 +2301,8 @@ threads meeting.
    Then **0.96.0** (RailReaderCore#232): Core's Claude vision client drops Anthropic's SDK for its own
    HTTP transport; it reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` but no `ant auth login`
    profile, which the vision editor's key status now says. Extraction unchanged; the order survey
-   identical to 0.95.0; 1037 passed, 17 skipped. *Not run:* the paid opt-in Claude tests.
+   identical to 0.95.0; 1037 passed, 17 skipped. Against the real API: the five opt-in
+   `ClaudeIntegrationTests` pass (Core's client finding `ANTHROPIC_API_KEY` itself), and the
+   application's own route (a key given explicitly, the variable removed) transcribes the website
+   sample's equation (1) correctly; a wrong key and no key leave the endpoint unavailable, "Invalid
+   or missing API key", without the key in any message.
