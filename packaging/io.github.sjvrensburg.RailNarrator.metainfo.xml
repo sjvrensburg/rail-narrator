@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.12" date="2026-11-30">
+      <description>
+        <p>When a language model reads maths aloud, the names of the symbols a sentence defines are kept ("d sub alpha, d sub beta and d sub gamma are the lengths of the bisectors"), so later sentences that use them can be followed.</p>
+      </description>
+    </release>
     <release version="0.1.11" date="2026-11-30">
       <description>
         <p>Maths can be read by Claude, chosen from the start, or by OpenAI with nothing but a key; a model of your own is kept. OpenAI's API works for maths, and maths from papers set in mathabx, and the variant rho, are read correctly.</p>
