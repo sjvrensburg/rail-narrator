@@ -173,13 +173,17 @@ public sealed record RailNarratorSettings
     public MathFallbackPolicy MathFallback { get; init; } = MathFallbackPolicy.AnnounceUnreadable;
 
     /// <summary>
-    /// Which API the maths language model speaks: any OpenAI-compatible endpoint (the default), or
-    /// Claude through Anthropic's own API. With Claude the address is optional (a gateway) and the
-    /// model defaults to Claude Opus.
+    /// Which language model reads maths: Claude through Anthropic's API (the default), OpenAI's
+    /// own API, any other OpenAI-compatible server (a local one: address and model needed), or none.
+    /// With Claude and OpenAI the address is optional (a gateway) and the model has a default, so
+    /// choosing one is the configuration and only a key is needed; without one, the first maths
+    /// passage says so once. A hosted service is the default by the maintainer's decision
+    /// (30 November 2026): a reader running a local model sets the address themselves. Settings
+    /// files store the value, so the default reaches only a new installation.
     /// </summary>
-    public LlmProvider MathLlmProvider { get; init; } = LlmProvider.OpenAiCompatible;
+    public LlmProvider MathLlmProvider { get; init; } = LlmProvider.Anthropic;
 
-    /// <summary>Text LLM endpoint for verbalisation. Local by default; remote is opt-in.</summary>
+    /// <summary>The language model's address: needed for an OpenAI-compatible server, optional (a gateway) for Claude and OpenAI.</summary>
     public string? MathLlmBaseUrl { get; init; }
     public string? MathLlmModel { get; init; }
     /// <summary>Name of an environment variable holding the key, used when <see cref="MathLlmApiKey"/> is empty.</summary>
@@ -330,9 +334,24 @@ public sealed record RailNarratorSettings
         = new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>The maths endpoint's key: the stored key, else the named environment variable's value, else null.</summary>
-    public string? ResolveMathApiKey() => ResolveApiKey(MathLlmApiKey, MathLlmApiKeyEnvVar);
+    public string? ResolveMathApiKey() => ResolveApiKey(MathLlmApiKey, MathLlmApiKeyEnvVar, MathLlmProvider);
 
-    public string? ResolveVlmApiKey() => ResolveApiKey(VlmApiKey, VlmApiKeyEnvVar);
+    public string? ResolveVlmApiKey() => ResolveApiKey(VlmApiKey, VlmApiKeyEnvVar, VlmProvider);
+
+    /// <summary>
+    /// As <see cref="ResolveApiKey(string?, string?)"/>, and for OpenAI with neither, OPENAI_API_KEY,
+    /// where OpenAI's own tools look (Claude's SDK looks for ANTHROPIC_API_KEY itself).
+    /// </summary>
+    public static string? ResolveApiKey(string? stored, string? environmentVariable, LlmProvider provider)
+    {
+        string? key = ResolveApiKey(stored, environmentVariable);
+        if (key is not null || provider != LlmProvider.OpenAi
+            || !string.IsNullOrWhiteSpace(stored) || !string.IsNullOrWhiteSpace(environmentVariable)) return key;
+        return ResolveApiKey(null, OpenAiKeyVariable);
+    }
+
+    /// <summary>The variable OpenAI's own tools read a key from.</summary>
+    public const string OpenAiKeyVariable = "OPENAI_API_KEY";
 
     /// <summary>A stored key wins; otherwise the variable is read from this process's environment.</summary>
     public static string? ResolveApiKey(string? stored, string? environmentVariable)
@@ -370,6 +389,21 @@ public sealed class SettingsStore
     /// <summary>Absolute path of the settings file.</summary>
     public string FilePath => _path;
 
+    /// <summary>Whether the file's top level names <paramref name="name"/>, in any case (as it is read).</summary>
+    private static bool HasProperty(string json, string name)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Object
+               && document.RootElement.EnumerateObject().Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The defaults in place of a file that exists but could not be read: it may have named a local
+    /// model, so maths is not moved to a hosted service (Claude is the default for a new
+    /// installation only, ADR-0015).
+    /// </summary>
+    private static RailNarratorSettings Unread => RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.OpenAiCompatible };
+
     public RailNarratorSettings Load()
     {
         lock (_gate)
@@ -377,12 +411,18 @@ public sealed class SettingsStore
             try
             {
                 if (!File.Exists(_path)) { _saveBlocked = false; return RailNarratorSettings.Default; }
-                var loaded = JsonSerializer.Deserialize<RailNarratorSettings>(File.ReadAllText(_path), Options);
+                string text = File.ReadAllText(_path);
+                var loaded = JsonSerializer.Deserialize<RailNarratorSettings>(text, Options);
                 // Read after all (a read that failed once, a file set aside): saving may go on.
                 _saveBlocked = false;
+                // A file from before the maths provider was a setting meant an OpenAI-compatible
+                // server, the default then. Claude is the default now (for a new installation only):
+                // reading it into such a file would send a local model's reader's pages to Anthropic.
+                if (loaded is not null && !HasProperty(text, nameof(RailNarratorSettings.MathLlmProvider)))
+                    loaded = loaded with { MathLlmProvider = LlmProvider.OpenAiCompatible };
                 // A hand-edited or truncated file must not stop the application starting; the defaults
                 // are usable and the corruption is reported rather than hidden.
-                return loaded ?? RailNarratorSettings.Default;
+                return loaded ?? Unread;
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
             {
@@ -400,14 +440,14 @@ public sealed class SettingsStore
                     _saveBlocked = true;
                     LastError = $"Could not read settings ({ex.GetType().Name}: {ex.Message}), nor set the file aside; using defaults, and changes are not saved over it.";
                 }
-                return RailNarratorSettings.Default;
+                return Unread;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // There but not readable now: it may be readable next time, so it is not saved over.
                 _saveBlocked = true;
                 LastError = $"Could not read settings ({ex.GetType().Name}: {ex.Message}); using defaults, and changes are not saved over the file.";
-                return RailNarratorSettings.Default;
+                return Unread;
             }
         }
     }
@@ -733,6 +773,12 @@ public enum LlmProvider
 
     /// <summary>Claude, through Anthropic's Messages API (or a gateway that speaks it).</summary>
     Anthropic,
+
+    /// <summary>OpenAI's own API: the OpenAI-compatible client with OpenAI's address and a default model.</summary>
+    OpenAi,
+
+    /// <summary>No language model: chosen by the reader, so none is asked and none is missed.</summary>
+    None,
 }
 
 /// <summary>Settings-side mirror of the interpreter's thinking policy (Infrastructure does not reference Inference).</summary>

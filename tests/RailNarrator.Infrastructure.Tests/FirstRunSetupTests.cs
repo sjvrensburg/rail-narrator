@@ -176,12 +176,52 @@ public sealed class FirstRunSetupTests : IDisposable
     }
 
     [Fact]
-    public void ALanguageModelIsChosen_ByClaude_OrByAnAddressAndAModel()
+    public void ALanguageModelIsChosen_ByClaudeOrOpenAi_OrByAnAddressAndAModel()
     {
-        Assert.False(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default));
+        var server = RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.OpenAiCompatible };
         Assert.True(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.Anthropic }));
-        Assert.False(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default with { MathLlmBaseUrl = "http://127.0.0.1:8088/v1" }));
-        Assert.True(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default with { MathLlmBaseUrl = "http://127.0.0.1:8088/v1", MathLlmModel = "m" }));
+        Assert.True(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.OpenAi }));
+        Assert.False(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default with { MathLlmProvider = LlmProvider.None }));
+        Assert.False(FirstRunSetup.HasMathsModel(server));
+        Assert.False(FirstRunSetup.HasMathsModel(server with { MathLlmBaseUrl = "http://127.0.0.1:8088/v1" }));
+        Assert.True(FirstRunSetup.HasMathsModel(server with { MathLlmBaseUrl = "http://127.0.0.1:8088/v1", MathLlmModel = "m" }));
+    }
+
+    [Fact]
+    public void ANewInstallation_ReadsMathsWithClaude_WhileASavedChoiceStands()
+    {
+        // The maintainer's decision of 30 November 2026: a hosted service by default.
+        Assert.Equal(LlmProvider.Anthropic, RailNarratorSettings.Default.MathLlmProvider);
+        Assert.True(FirstRunSetup.HasMathsModel(RailNarratorSettings.Default));
+
+        // A settings file written before keeps its service: the value is stored, not defaulted.
+        string path = Path.Combine(Path.GetTempPath(), $"rn-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, """{"MathLlmProvider":"OpenAiCompatible","MathLlmBaseUrl":"http://127.0.0.1:8080/v1","MathLlmModel":"m"}""");
+            Assert.Equal(LlmProvider.OpenAiCompatible, new SettingsStore(path).Load().MathLlmProvider);
+            File.WriteAllText(path, """{"MathLlmProvider":"None"}""");
+            Assert.Equal(LlmProvider.None, new SettingsStore(path).Load().MathLlmProvider);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void OpenAisKey_IsLookedForInItsOwnVariable_OnlyWhenNoneIsGiven()
+    {
+        string? before = Environment.GetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable, "from-openai-variable");
+            Assert.Equal("from-openai-variable", RailNarratorSettings.ResolveApiKey(null, null, LlmProvider.OpenAi));
+            Assert.Equal("stored", RailNarratorSettings.ResolveApiKey("stored", null, LlmProvider.OpenAi));
+            // A variable the reader named is theirs to have set: not replaced by OpenAI's.
+            Assert.Null(RailNarratorSettings.ResolveApiKey(null, "RN_TEST_UNSET_VARIABLE", LlmProvider.OpenAi));
+            // Another server is not sent an OpenAI key it was not given.
+            Assert.Null(RailNarratorSettings.ResolveApiKey(null, null, LlmProvider.OpenAiCompatible));
+            Assert.Null(RailNarratorSettings.ResolveApiKey(null, null, LlmProvider.Anthropic));
+        }
+        finally { Environment.SetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable, before); }
     }
 
     [Fact]

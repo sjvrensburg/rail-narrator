@@ -244,7 +244,7 @@
             </Grid>
 
             <TextBlock Classes="section" Text="Language model" />
-            <TextBlock Classes="hint" Text="A local server (llama.cpp, Ollama, LM Studio), a hosted OpenAI-compatible endpoint, or Claude. A model that accepts images reads the equation from the page as well as from its text." />
+            <TextBlock Classes="hint" Text="Claude (the default) or OpenAI with a key from your account with them, or a server of your own (llama.cpp, Ollama, LM Studio) or another that speaks OpenAI's API. A model that accepts images reads the equation from the page as well as from its text." />
             <ContentControl Content="{Binding MathEndpoint}" ContentTemplate="{StaticResource EndpointEditor}" />
 
             <TextBlock Classes="section" Text="Formula model" />

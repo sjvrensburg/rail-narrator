@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using RailNarrator.Inference;
 using RailNarrator.Infrastructure;
 using RailNarrator.Speech;
 
@@ -53,11 +54,19 @@ public sealed class SetupViewModel : ViewModelBase
         _formulaModel = recommended.FormulaModel;
         _error = settingsProblem;
 
-        _mathsDraft = settings;
-        MathEndpoint = new EndpointSettingsViewModel(settings.MathLlmProvider, settings.MathLlmBaseUrl, settings.MathLlmModel,
+        // A hosted model is the default (Claude; decided 30 November 2026), so the choice opens on
+        // using one unless the reader chose none; choosing to use one after none starts at Claude.
+        _wantsMathsModel = FirstRunSetup.HasMathsModel(settings) || settings.MathLlmProvider != LlmProvider.None;
+        // An OpenAI-compatible server with neither address nor model (a file from before the choice,
+        // with nothing set up) is no choice made either.
+        bool unchosen = settings.MathLlmProvider == LlmProvider.None
+                        || (settings.MathLlmProvider == LlmProvider.OpenAiCompatible
+                            && string.IsNullOrWhiteSpace(settings.MathLlmBaseUrl) && string.IsNullOrWhiteSpace(settings.MathLlmModel));
+        _mathsDraft = unchosen ? settings with { MathLlmProvider = LlmProvider.Anthropic } : settings;
+        MathEndpoint = new EndpointSettingsViewModel(_mathsDraft.MathLlmProvider, settings.MathLlmBaseUrl, settings.MathLlmModel,
             settings.MathLlmApiKeyEnvVar, settings.MathLlmApiKey, update => _mathsDraft = update(_mathsDraft),
             (s, v) => s with { MathLlmProvider = v }, (s, v) => s with { MathLlmBaseUrl = v }, (s, v) => s with { MathLlmModel = v },
-            (s, v) => s with { MathLlmApiKeyEnvVar = v }, (s, v) => s with { MathLlmApiKey = v });
+            (s, v) => s with { MathLlmApiKeyEnvVar = v }, (s, v) => s with { MathLlmApiKey = v }, offerNone: false);
 
         Next = new RelayCommand(() => Step++, () => Step < LastStep && !Downloading);
         Back = new RelayCommand(() => Step--, () => Step > 0 && !Downloading);
@@ -178,9 +187,9 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool NoMathsModel { get => !_wantsMathsModel; set { if (value) WantsMathsModel = false; } }
 
-    public string NoMathsModelText => _state.MathsModel ? "Keep the language model already set up" : "Not now";
+    public string NoMathsModelText => "No language model";
 
-    public string WantsMathsModelText => _state.MathsModel ? "Change the language model" : "Set up a language model";
+    public string WantsMathsModelText => "A language model (Claude unless you choose another service)";
 
     // ---- download --------------------------------------------------------------------------
 
@@ -206,16 +215,38 @@ public sealed class SetupViewModel : ViewModelBase
             if (_voice == SetupVoice.Phonon && _state.PhononRuntime) lines.Add("Voice: Phonon.");
             if (_voice == SetupVoice.Kokoro) lines.Add(_kokoroWordTiming ? "Voice: Kokoro, with its own word timing." : "Voice: Kokoro.");
             if (_wantsMathsModel)
-                lines.Add(_mathsDraft.MathLlmProvider == LlmProvider.Anthropic
-                    ? "Maths: Claude. Each passage with maths is sent to Anthropic."
-                    : FirstRunSetup.HasMathsModel(_mathsDraft)
+                lines.Add(_mathsDraft.MathLlmProvider switch
+                {
+                    LlmProvider.Anthropic => "Maths: Claude. Each passage with maths is sent to Anthropic." + MissingKey(
+                        "ANTHROPIC_API_KEY", ProjectLinks.AnthropicKeys, "unless you signed in with 'ant auth login'"),
+                    LlmProvider.OpenAi => $"Maths: OpenAI ({OpenAiPlatform.ModelOr(_mathsDraft.MathLlmModel)}). Each passage with maths is sent to OpenAI."
+                        + MissingKey(RailNarratorSettings.OpenAiKeyVariable, ProjectLinks.OpenAiKeys, null),
+                    LlmProvider.None => "Maths: no language model.",
+                    _ => FirstRunSetup.HasMathsModel(_mathsDraft)
                         ? $"Maths: the model {_mathsDraft.MathLlmModel!.Trim()} at {HostOf(_mathsDraft.MathLlmBaseUrl)}."
-                        : "Maths: no language model yet. An endpoint needs an address and a model name (the step before this one).");
+                        : "Maths: no language model yet. A server needs an address and a model name (the step before this one).",
+                });
+            else if (_initial.MathLlmProvider != LlmProvider.None)
+                lines.Add("Maths: no language model.");
             return string.Join("\n", lines);
         }
     }
 
     public bool HasSettingsSummary => SettingsSummary.Length > 0;
+
+    /// <summary>A pointer to a key, said when the maths service chosen has none to use yet.</summary>
+    private string MissingKey(string variable, string keysPage, string? otherwise)
+    {
+        if (_mathsDraft.ResolveMathApiKey() is not null) return "";
+        if (_mathsDraft.MathLlmProvider == LlmProvider.Anthropic
+            && (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN")))) return "";
+        // A variable the reader named is the one read (OpenAI's own is looked for only when none is).
+        string named = string.IsNullOrWhiteSpace(_mathsDraft.MathLlmApiKey) ? _mathsDraft.MathLlmApiKeyEnvVar?.Trim() ?? "" : "";
+        if (named.Length > 0) variable = named;
+        return $" No API key is set yet{(otherwise is null ? "" : $" ({otherwise})")}: make one at {keysPage} and paste it in the step before, " +
+               $"or set {variable}. Until then each maths passage falls back, and the status bar says why once.";
+    }
 
     private static string HostOf(string? url)
         => Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) ? uri.Host : url?.Trim() ?? "";
@@ -371,6 +402,8 @@ public sealed class SetupViewModel : ViewModelBase
                     MathLlmProvider = draft.MathLlmProvider, MathLlmBaseUrl = draft.MathLlmBaseUrl, MathLlmModel = draft.MathLlmModel,
                     MathLlmApiKeyEnvVar = draft.MathLlmApiKeyEnvVar, MathLlmApiKey = draft.MathLlmApiKey,
                 };
+            else
+                s = s with { MathLlmProvider = LlmProvider.None };   // said so: nothing is asked, and nothing is missed
             return skip ? s with { SkipSetup = true } : s;
         }
         // Not being asked again is no reason to restart; an engine setting or a new model is.

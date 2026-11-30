@@ -210,6 +210,12 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
     private bool _thinkingFieldRejected;
     private readonly MathThinking _thinking;
 
+    // OpenAI's own API takes its current fields from the first request (OpenAiPlatform); another
+    // endpoint that refuses one is asked again without it, and remembered.
+    private readonly bool _platform;
+    private bool _completionTokens;
+    private bool _temperatureRejected;
+
     /// <param name="thinking">When the model may think; by default <see cref="MathEndpointSettings.DisableThinking"/> decides (never or always).</param>
     public OpenAiCompatibleMathInterpreter(MathEndpointSettings settings, HttpClient? httpClient = null, MathThinking? thinking = null)
     {
@@ -221,6 +227,8 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
             _http.BaseAddress = new Uri(settings.BaseUrl.EndsWith('/') ? settings.BaseUrl : settings.BaseUrl + "/");
         if (!string.IsNullOrEmpty(settings.ApiKey))
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        _platform = settings.SpeaksOpenAi;
+        _completionTokens = _temperatureRejected = _platform;
     }
 
     public string Revision => $"{MathInterpretationPrompt.Version}|{_settings.BaseUrl.TrimEnd('/')}|{_settings.Model}";
@@ -268,6 +276,11 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
         if (string.IsNullOrWhiteSpace(_settings.BaseUrl) || string.IsNullOrWhiteSpace(_settings.Model))
         {
             UnavailableReason = "The maths endpoint has no address or no model name.";
+            return (bool)(_available = false);
+        }
+        if (OpenAiPlatform.Is(_settings.BaseUrl) && string.IsNullOrEmpty(_settings.ApiKey))
+        {
+            UnavailableReason = "OpenAI needs an API key, and none is set (nor OPENAI_API_KEY).";
             return (bool)(_available = false);
         }
         try
@@ -397,33 +410,59 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
     /// </returns>
     private async Task<(string? Content, string? Finish, HttpStatusCode? Status, string? Error, string? Rejection)> ChatAsync(JsonArray messages, bool noThinking, CancellationToken ct)
     {
-        var body = new JsonObject
+        // A refused field is adapted to at most once each (tokens, temperature, effort).
+        for (int attempt = 0; ; attempt++)
         {
-            ["model"] = _settings.Model,
-            ["messages"] = messages.DeepClone(),
-            ["temperature"] = _settings.Temperature,
-            ["max_tokens"] = _settings.MaxTokens,
-            ["stream"] = false,
-        };
-        if (noThinking && !_thinkingFieldRejected)
-            body["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
-        try
-        {
-            using var response = await _http.PostAsJsonAsync("chat/completions", body, ct).ConfigureAwait(false);
-            string text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                return (null, null, response.StatusCode, EndpointRefusal.DescribeAny(Host, response.StatusCode), text);
-            using var document = JsonDocument.Parse(text);
-            var choices = document.RootElement.GetProperty("choices");
-            if (choices.GetArrayLength() == 0) return (null, null, response.StatusCode, "The endpoint returned no choices.", null);
-            var choice = choices[0];
-            string? finish = choice.TryGetProperty("finish_reason", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
-            var message = choice.GetProperty("message");
-            string? content = message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-            return (content, finish, response.StatusCode, null, null);
+            var body = new JsonObject
+            {
+                ["model"] = _settings.Model,
+                ["messages"] = messages.DeepClone(),
+                [_completionTokens ? "max_completion_tokens" : "max_tokens"] = _settings.MaxTokens,
+                ["stream"] = false,
+            };
+            if (!_temperatureRejected) body["temperature"] = _settings.Temperature;
+            if (!_thinkingFieldRejected)
+            {
+                if (_platform) body["reasoning_effort"] = noThinking ? OpenAiPlatform.QuickEffort : OpenAiPlatform.ThinkingEffort;
+                else if (noThinking) body["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
+            }
+            try
+            {
+                using var response = await _http.PostAsJsonAsync("chat/completions", body, ct).ConfigureAwait(false);
+                string text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (response.StatusCode == HttpStatusCode.BadRequest && attempt < 3 && AdaptToRefusedField(text)) continue;
+                    return (null, null, response.StatusCode, EndpointRefusal.DescribeAny(Host, response.StatusCode), text);
+                }
+                using var document = JsonDocument.Parse(text);
+                var choices = document.RootElement.GetProperty("choices");
+                if (choices.GetArrayLength() == 0) return (null, null, response.StatusCode, "The endpoint returned no choices.", null);
+                var choice = choices[0];
+                string? finish = choice.TryGetProperty("finish_reason", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
+                var message = choice.GetProperty("message");
+                string? content = message.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                return (content, finish, response.StatusCode, null, null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { return (null, null, null, $"request failed: {ex.Message}", null); }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) { return (null, null, null, $"request failed: {ex.Message}", null); }
+    }
+
+    /// <summary>
+    /// Recognises a refused optional field in an endpoint's 400 (OpenAI's words, which name the
+    /// field) and leaves it out from now on. Read, never shown: the body may echo part of the key.
+    /// </summary>
+    /// <returns>True when a field was changed and the request is worth sending again.</returns>
+    private bool AdaptToRefusedField(string rejection)
+    {
+        if (!_completionTokens && rejection.Contains("max_completion_tokens", StringComparison.Ordinal))
+            return _completionTokens = true;
+        if (!_temperatureRejected && rejection.Contains("'temperature'", StringComparison.Ordinal))
+            return _temperatureRejected = true;
+        if (_platform && !_thinkingFieldRejected && rejection.Contains("reasoning_effort", StringComparison.Ordinal))
+            return _thinkingFieldRejected = true;
+        return false;
     }
 
     public void Dispose()

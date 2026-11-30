@@ -49,8 +49,11 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         Func<RailNarratorSettings, string?, RailNarratorSettings> withUrl,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withModel,
         Func<RailNarratorSettings, string?, RailNarratorSettings> withVariable,
-        Func<RailNarratorSettings, string?, RailNarratorSettings> withKey)
+        Func<RailNarratorSettings, string?, RailNarratorSettings> withKey,
+        bool offerNone = true)
     {
+        // The set-up window asks "a language model or none" with its own choice, so it leaves None out here.
+        if (!offerNone) Providers = [.. Providers.Where(o => o.Value != LlmProvider.None)];
         _provider = provider;
         _withProvider = withProvider;
         _url = url ?? "";
@@ -63,13 +66,22 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
         Test = new RelayCommand(TestAsync, () => !_testing);
     }
 
-    public IReadOnlyList<SettingOption<LlmProvider>> Providers { get; } =
+    /// <summary>
+    /// The services, hosted ones first: Claude is the default (decided 30 November 2026), OpenAI the
+    /// other hosted choice, a server of the reader's own third, and none last.
+    /// </summary>
+    public IReadOnlyList<SettingOption<LlmProvider>> Providers { get; private set; } =
     [
-        new(LlmProvider.OpenAiCompatible, "OpenAI-compatible endpoint",
-            "A local server (llama.cpp, Ollama, LM Studio) or a hosted one that speaks the OpenAI chat API."),
         new(LlmProvider.Anthropic, "Claude (Anthropic)",
-            "Claude, through Anthropic's API. Each passage is sent to Anthropic: its page image and the text around it. " +
+            "Claude, through Anthropic's API. Each passage is sent to Anthropic: its page image and the text around it, paid for through your Anthropic account. " +
             $"Leave the address empty unless you use a gateway; an empty model means {ClaudeEndpointSettings.DefaultModel}."),
+        new(LlmProvider.OpenAi, "OpenAI",
+            "OpenAI's API. Each passage is sent to OpenAI: its page image and the text around it, paid for through your OpenAI account. " +
+            $"Leave the address empty unless you use a gateway; an empty model means {OpenAiPlatform.DefaultModel}."),
+        new(LlmProvider.OpenAiCompatible, "Another OpenAI-compatible server",
+            "A server of your own (llama.cpp, Ollama, LM Studio, vLLM) or another hosted one that speaks OpenAI's chat API. Give its address and the model's name."),
+        new(LlmProvider.None, "None",
+            "No model: nothing is asked and nothing is sent. Without a language model, sentences with maths are read as printed, and equations by the formula model when it is installed."),
     ];
 
     public SettingOption<LlmProvider>? Provider
@@ -80,10 +92,16 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
             if (value is null || !Set(ref _provider, value.Value)) return;
             _save(s => _withProvider(s, value.Value));
             OnPropertyChanged(nameof(UsesClaude));
+            OnPropertyChanged(nameof(UsesOpenAi));
+            OnPropertyChanged(nameof(HasService));
             OnPropertyChanged(nameof(UrlPlaceholder));
             OnPropertyChanged(nameof(ModelPlaceholder));
             OnPropertyChanged(nameof(VariablePlaceholder));
             OnPropertyChanged(nameof(KeyStatus));
+            OnPropertyChanged(nameof(KeyLink));
+            OnPropertyChanged(nameof(KeyUri));
+            OnPropertyChanged(nameof(HasKeyLink));
+            OnPropertyChanged(nameof(KeyLinkText));
             // What the other API offered and answered says nothing about this one.
             OfferedModels.Clear();
             TestResult = "";
@@ -93,11 +111,25 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
 
     public bool UsesClaude => _provider == LlmProvider.Anthropic;
 
-    public string UrlPlaceholder => UsesClaude ? "empty for Anthropic's own API" : "https://…/v1";
+    public bool UsesOpenAi => _provider == LlmProvider.OpenAi;
 
-    public string ModelPlaceholder => UsesClaude ? ClaudeEndpointSettings.DefaultModel : "model name";
+    /// <summary>A service is chosen: the address, model, key and test apply.</summary>
+    public bool HasService => _provider != LlmProvider.None;
+
+    public string UrlPlaceholder => UsesClaude ? "empty for Anthropic's own API" : UsesOpenAi ? "empty for OpenAI's own API" : "https://…/v1";
+
+    public string ModelPlaceholder => UsesClaude ? ClaudeEndpointSettings.DefaultModel : UsesOpenAi ? OpenAiPlatform.DefaultModel : "model name";
 
     public string VariablePlaceholder => UsesClaude ? "variable name, e.g. ANTHROPIC_API_KEY" : "variable name, e.g. OPENAI_API_KEY";
+
+    /// <summary>Where the chosen hosted service's keys are made; empty for a server of the reader's own.</summary>
+    public string KeyLink => UsesClaude ? ProjectLinks.AnthropicKeys : UsesOpenAi ? ProjectLinks.OpenAiKeys : "";
+
+    public Uri? KeyUri => HasKeyLink ? new Uri(KeyLink) : null;
+
+    public bool HasKeyLink => KeyLink.Length > 0;
+
+    public string KeyLinkText => UsesClaude ? "Make a key in Anthropic's console" : UsesOpenAi ? "Make a key in OpenAI's dashboard" : "";
 
     public string Url
     {
@@ -162,14 +194,25 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
     {
         get
         {
-            // Without a key from here, Anthropic's SDK finds its own.
+            // Without a key from here, Anthropic's SDK finds its own, and OPENAI_API_KEY is read for OpenAI.
             const string claudeFindsItsOwn = "so Claude's own key is looked for: ANTHROPIC_API_KEY in Rail Narrator's environment, or a profile from 'ant auth login'.";
+            string openAiFindsItsOwn = string.IsNullOrEmpty(Environment.GetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable))
+                ? $"and {RailNarratorSettings.OpenAiKeyVariable} is not set in Rail Narrator's environment: paste a key to use OpenAI."
+                : $"so {RailNarratorSettings.OpenAiKeyVariable} from Rail Narrator's environment is used.";
+            if (_source == ApiKeySource.Stored && _key.Trim().Length == 0 && _variable.Trim().Length > 0)
+                return string.IsNullOrEmpty(Environment.GetEnvironmentVariable(_variable.Trim()))
+                    ? $"No key is stored, and {_variable.Trim()}, still named, is not set in Rail Narrator's environment" + (UsesClaude ? ", " + claudeFindsItsOwn : ".")
+                    : $"No key is stored, so {_variable.Trim()}, still named, is used from Rail Narrator's environment.";
             if (_source == ApiKeySource.Stored)
                 return _key.Trim().Length == 0
-                    ? UsesClaude ? "No key is stored, " + claudeFindsItsOwn : "No key is stored. Leave it empty for an endpoint that needs none."
+                    ? UsesClaude ? "No key is stored, " + claudeFindsItsOwn
+                        : UsesOpenAi ? "No key is stored, " + openAiFindsItsOwn
+                        : "No key is stored. Leave it empty for an endpoint that needs none."
                     : "Stored in the settings file, which only you can read.";
             if (_variable.Trim().Length == 0)
-                return UsesClaude ? "No variable is named, " + claudeFindsItsOwn : "No variable is named, so no key is sent.";
+                return UsesClaude ? "No variable is named, " + claudeFindsItsOwn
+                    : UsesOpenAi ? "No variable is named, " + openAiFindsItsOwn
+                    : "No variable is named, so no key is sent.";
             return string.IsNullOrEmpty(Environment.GetEnvironmentVariable(_variable.Trim()))
                 ? $"{_variable.Trim()} is not set in Rail Narrator's environment. A variable exported in ~/.bashrc is not seen when the app is started from the desktop menu; store the key instead, or set the variable in ~/.profile."
                 : $"{_variable.Trim()} is set in Rail Narrator's environment.";
@@ -204,16 +247,19 @@ public sealed class EndpointSettingsViewModel : ViewModelBase
     private async Task TestAsync()
     {
         Testing = true;
-        TestResult = UsesClaude ? "Asking for Claude's models…" : "Asking the endpoint for its models…";
+        TestResult = UsesClaude ? "Asking for Claude's models…" : UsesOpenAi ? "Asking OpenAI for its models…" : "Asking the endpoint for its models…";
         TestPassed = null;
         try
         {
+            // As the engine will resolve it: a stored key wins, else a variable still named in the
+            // file (choosing to store a key leaves it there), else OpenAI's own variable.
             string? key = RailNarratorSettings.ResolveApiKey(
-                _source == ApiKeySource.Stored ? _key : null,
-                _source == ApiKeySource.EnvironmentVariable ? _variable : null);
+                _source == ApiKeySource.Stored ? _key : null, _variable, _provider);
             var result = UsesClaude
                 ? await ClaudeEndpointProbe.ProbeAsync(_url, _model, key)
-                : await EndpointProbe.ProbeAsync(_url, _model, key);
+                : UsesOpenAi
+                    ? await EndpointProbe.ProbeAsync(OpenAiPlatform.AddressOr(_url), OpenAiPlatform.ModelOr(_model), key)
+                    : await EndpointProbe.ProbeAsync(_url, _model, key);
             Dispatcher.UIThread.Post(() =>
             {
                 TestResult = result.Message;
@@ -451,9 +497,9 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<SettingOption<MathThinkingPolicy>> ThinkingPolicies { get; } =
     [
-        new(MathThinkingPolicy.EquationsOnly, "For equations", "A reasoning model thinks before interpreting display equations and the sentences that lead into them; other sentences are answered directly. Claude is asked for medium effort on those and low on the rest."),
-        new(MathThinkingPolicy.Always, "Always", "Think before every passage: most faithful, about ten times slower. Claude: medium effort throughout."),
-        new(MathThinkingPolicy.Off, "Never", "Answer directly: fastest. Endpoints without a thinking switch ignore this. Claude: low effort throughout."),
+        new(MathThinkingPolicy.EquationsOnly, "For equations", "A reasoning model thinks before interpreting display equations and the sentences that lead into them; other sentences are answered directly. Claude and OpenAI are asked for medium effort on those and low on the rest."),
+        new(MathThinkingPolicy.Always, "Always", "Think before every passage: most faithful, about ten times slower. Claude and OpenAI: medium effort throughout."),
+        new(MathThinkingPolicy.Off, "Never", "Answer directly: fastest. Endpoints without a thinking switch ignore this. Claude and OpenAI: low effort throughout."),
     ];
 
     // The formula model (ADR-0011): what the language model is given for a display equation.

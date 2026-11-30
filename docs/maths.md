@@ -15,8 +15,13 @@ Maths appears in two places: as **an equation on a line of its own**, and **insi
 |---|---|---|---|---|---|
 | Nothing | announced, not read | read as printed | none | nothing | free |
 | The formula model | read as notation: "x sub t equals…" | read as printed | 594 MB, once | nothing | free |
+| Claude (the default: it needs only a key) | said in plain words | said in plain words | none | each passage with maths | paid by use |
+| OpenAI | said in plain words | said in plain words | none | each passage with maths | paid by use |
 | A language model on your own computer | said in plain words | said in plain words | the model is yours to install | nothing | free |
-| Claude | said in plain words | said in plain words | none | each passage with maths | paid by use |
+
+Claude is chosen from the start: give it an API key and maths is read in plain words. Until a key
+is given, the first passage with maths says in the status bar that Claude needs one, and maths is
+read as in the first two rows. To use none, choose *None* as the service.
 
 The formula model and a language model work together: with both, the language model is given
 the formula model's reading alongside the picture of the equation, and an equation the language
@@ -51,20 +56,6 @@ kept, so a passage is asked only once.
 Set it up in *Settings* ▸ *Maths* ▸ *Language model*, or in the set-up window. **Test** asks the
 service for its list of models with the values you typed; it costs nothing.
 
-### On your own computer
-
-Any server that speaks the OpenAI chat API: llama.cpp's `llama-server`, Ollama, LM Studio.
-
-| Field | What to give |
-|---|---|
-| Service | OpenAI-compatible endpoint |
-| Address | the server's address ending in `/v1`, for example `http://127.0.0.1:8080/v1` |
-| Model | the name the server gives the model (press **Test**, then choose from the list) |
-| API key | none for a server on your own computer |
-
-A model that accepts images works best, because it is shown the equation as printed. Nothing
-leaves your computer and there is nothing to pay.
-
 ### Claude
 
 | Field | What to give |
@@ -74,17 +65,43 @@ leaves your computer and there is nothing to pay.
 | Model | leave empty for `claude-opus-5-5`, or name another Claude model |
 | API key | a key from your Anthropic account: choose *Stored in the settings file* and paste it |
 
-- **What is sent:** each passage with maths goes to Anthropic as a picture of that part of the
-  page with the text around it, and the formula model's reading when that is installed. Passages
-  without maths are not sent.
-- **What it costs:** you pay Anthropic for what you use. See *What has been measured* below for
-  one paper's bill.
+Make the key in Anthropic's console, <https://platform.claude.com/settings/keys> (the link under
+the key in Settings opens it). A key in the `ANTHROPIC_API_KEY` environment variable, or a sign-in
+with `ant auth login`, is found without being entered.
+
+### OpenAI
+
+| Field | What to give |
+|---|---|
+| Service | OpenAI |
+| Address | leave empty |
+| Model | leave empty for `gpt-6.2-sol`, or name another (press **Test**, then choose from the list) |
+| API key | a key from your OpenAI account: choose *Stored in the settings file* and paste it |
+
+Make the key at <https://platform.openai.com/api-keys>. A key in the `OPENAI_API_KEY` environment
+variable is found without being entered.
+
+### What sending to Claude or OpenAI means
+
+- **What is sent:** each passage with maths goes to the company you chose, as a picture of that
+  part of the page with the text around it, and the formula model's reading when that is
+  installed. Passages without maths are not sent.
+- **What it costs:** you pay for what you use, through your account with them. See *What has been
+  measured* below for one paper's bill with Claude.
 - **The key** is stored in the settings file, which only you can read. To keep it out of the
   file, name an environment variable instead. A variable set in `~/.bashrc` is not seen when
   Rail Narrator is started from the desktop menu; set it in `~/.profile`, or store the key.
 - **To send no pictures:** install the formula model and set *Settings* ▸ *Maths* ▸ *Give the
   language model* to *The formula model's LaTeX only*. Maths inside a sentence is then
   interpreted from its text alone.
+
+### On your own computer
+
+Any server that speaks the OpenAI chat API: llama.cpp's `llama-server`, Ollama, LM Studio. Choose
+*Another OpenAI-compatible server* as the service and give its address (ending in `/v1`, for
+example `http://127.0.0.1:8080/v1`) and the model's name; a server on your own computer needs no
+key. A model that accepts images works best, because it is shown the equation as printed. Nothing
+leaves your computer and there is nothing to pay.
 
 ## Paying once: a saved narration
 
