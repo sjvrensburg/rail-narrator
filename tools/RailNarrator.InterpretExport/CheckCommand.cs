@@ -14,7 +14,9 @@ namespace RailNarrator.InterpretExport;
 /// </summary>
 /// <remarks>
 /// One JSON object a line in, one out in the same order, written as each is read, so a program
-/// can keep it running and ask about one answer at a time.
+/// can keep it running and ask about one answer at a time. A verdict has <c>accepted</c> and
+/// <c>speakable</c>: an answer refused for style alone is spoken when its repair is not accepted,
+/// so a gate that copies the application's one repair turn keeps the first such answer.
 /// </remarks>
 internal static class CheckCommand
 {
@@ -29,8 +31,9 @@ internal static class CheckCommand
         if (path is not null && !File.Exists(path)) throw new UsageException($"'{path}' was not found.");
         string? field = a.Value("--field");
 
-        // An answer's row need not repeat its passage: the text layer is then found by id.
-        var textLayers = new Dictionary<string, (string TextLayer, string? Kind)>(StringComparer.Ordinal);
+        // An answer's row need not repeat its passage: the text layer (and the formula model's
+        // transcriptions, which the length allowed takes in) are then found by id.
+        var textLayers = new Dictionary<string, (string TextLayer, string? Kind, string[] Formulas)>(StringComparer.Ordinal);
         foreach (string passages in a.Values("--passages"))
         {
             if (!File.Exists(passages)) throw new UsageException($"'{passages}' was not found.");
@@ -38,7 +41,7 @@ internal static class CheckCommand
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 if (JsonNode.Parse(line) is JsonObject row && Text(row, "id") is { } id && Text(row, "text_layer") is { } layer)
-                    textLayers[id] = (layer, Text(row, "kind"));
+                    textLayers[id] = (layer, Text(row, "kind"), Formulas(row));
             }
         }
 
@@ -63,18 +66,22 @@ internal static class CheckCommand
                     string? name = field ?? AnswerFields.FirstOrDefault(row.ContainsKey);
                     string? layer = Text(row, "text_layer");
                     string? kind = Text(row, "kind");
-                    if (layer is null && id is not null && textLayers.TryGetValue(id, out var found)) (layer, kind) = (found.TextLayer, kind ?? found.Kind);
+                    string[] formulas = Formulas(row);
+                    if (layer is null && id is not null && textLayers.TryGetValue(id, out var found))
+                        (layer, kind, formulas) = (found.TextLayer, kind ?? found.Kind, row.ContainsKey("formulas") ? formulas : found.Formulas);
 
                     if (name is null || !row.ContainsKey(name)) problem = $"The row has no answer: none of {string.Join(", ", field is null ? AnswerFields : [field])}.";
-                    else if (layer is null) problem = "The row has no text_layer, and its id is in no --passages file: the length limit depends on it.";
+                    else if (layer is null) problem = "The row has no text_layer, and its id is in no --passages file: the limits depend on it.";
                     else
                     {
-                        // Only the passage's text layer bears on the verdict; the rest of the request is not needed.
+                        // Only the passage's text layer and formulas bear on the verdict; the rest of the request is not needed.
                         var request = new MathInterpretationRequest(
                             kind == nameof(MathPassageKind.DisplayEquation) ? MathPassageKind.DisplayEquation : MathPassageKind.SentenceWithMaths,
-                            layer, [], "", "", "");
+                            layer, [], "", "", "",
+                            Formulas: [.. formulas.Select(latex => new RecognisedFormula(latex, "", [], false))]);
                         var verdict = MathAnswerVerdict.Of(Text(row, name), request);
                         result["accepted"] = verdict.Accepted;
+                        result["speakable"] = verdict.Speakable;
                         result["spoken"] = verdict.Spoken;
                         result["problems"] = new JsonArray([.. verdict.Problems.Select(q => (JsonNode)q)]);
                         answers++;
@@ -101,6 +108,10 @@ internal static class CheckCommand
     }
 
     private static string? Text(JsonObject row, string name) => row[name] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    /// <summary>The formula model's LaTeX, as an export record holds it (<c>formulas</c>, an array of strings).</summary>
+    private static string[] Formulas(JsonObject row) =>
+        row["formulas"] is JsonArray a ? [.. a.OfType<JsonValue>().Select(v => v.TryGetValue(out string? s) ? s : null).OfType<string>()] : [];
 
     /// <summary>A problem without its particulars ("It writes notation as symbols"), for counting.</summary>
     private static string Reason(string problem)

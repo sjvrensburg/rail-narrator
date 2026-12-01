@@ -277,10 +277,12 @@ ready. The preparing card covers the case that mattered (a start that has to wai
 
 ## Decisions needed from you
 
-1. **Spoken maths, after the prompt change** (`status.md` item 82). The reader chose plain
-   language first, with notation spoken as words where the model is unsure or where a symbol
-   recurs, and shorter answers. Run it against the model (`rail-narrator-mathbench --only …`)
-   and listen; adjust `MaxNotationShare` and the length cap from what is heard.
+1. **Spoken maths, after the prompt change** (`status.md` items 82 and 135). The reader chose
+   plain language first, with notation spoken as words where the model is unsure or where a
+   symbol recurs, and shorter answers. The notation share allowed now follows the passage's own
+   share of symbols, measured against blind judges' verdicts but not listened to. Run it against
+   the model (`rail-narrator-mathbench --only …`) and listen; adjust `PassageMargin`,
+   `MaxNotationShareAnyPassage` and the length cap from what is heard.
 
 ## Decided
 

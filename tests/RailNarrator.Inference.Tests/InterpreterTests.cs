@@ -21,6 +21,12 @@ public sealed class InterpreterTests
         "where the indicator is one when the shock is negative.",
         "en-GB");
 
+    // A sentence that is prose but for one symbol: the plain-language preference is enforced in full.
+    private static MathInterpretationRequest Prose() => new(
+        MathPassageKind.SentenceWithMaths,
+        "To allow an asymmetric response of volatility, the short-run component ht is modelled as a GJR-GARCH process with an extra weight on negative shocks.",
+        [], "", "", "en-GB");
+
     [Theory]
     [InlineData("It equals x_t plus one.", "x_t")]
     [InlineData("The return equals its mean = zero.", "=")]
@@ -48,13 +54,13 @@ public sealed class InterpreterTests
     [InlineData("It has a finite moment of order two plus phi, for some positive phi.")]
     [InlineData("A weight and/or a constant (the intercept) is added.")]
     public void PlainSpeech_AndSpokenNotationBesideItsMeaning_AreAccepted(string spoken)
-        => Assert.Empty(SpokenMathsValidator.Problems(spoken, Request()));
+        => Assert.Empty(SpokenMathsValidator.Problems(spoken, Prose()));
 
     [Fact]
-    public void AnAnswerThatMostlyReadsNotation_IsRejected()
+    public void AnAnswerThatMostlyReadsNotation_IsRejected_WhereThePassageIsProse()
     {
         var problems = SpokenMathsValidator.Problems(
-            "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Request());
+            "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Prose());
         Assert.Contains(problems, p => p.Contains("mostly reads notation", StringComparison.Ordinal));
     }
 
@@ -68,18 +74,62 @@ public sealed class InterpreterTests
     [InlineData("The projection p, from the total space T M down to the manifold M, sends each point to its base point and defines the tangent bundle.")]
     [InlineData("If P is singular with respect to P, then rho superscript P, rho hat superscript P, and rho tilde superscript P are all identically minus infinity.")]
     public void NamesOfSymbolsBesideTheirMeaning_AreAccepted(string spoken)
-        => Assert.Empty(SpokenMathsValidator.Problems(spoken, Request()));
+        => Assert.Empty(SpokenMathsValidator.Problems(spoken, Prose()));
 
-    // Reading an expression symbol by symbol is still refused, however its names are counted: in an
-    // expression the operators are notation too.
+    // Reading an expression symbol by symbol is still refused where the passage is prose, however
+    // its names are counted: in an expression the operators are notation too.
     [Theory]
     [InlineData("h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.")]
     [InlineData("A linear map f from V to V prime is a morphism if mu one prime composed with f tensor f equals f composed with mu one, and epsilon prime equals epsilon composed with f.")]
     [InlineData("In addition, this ratio increases with M sub B minus M sub S and converges to 1 as M sub B minus M sub S approaches 1.")]
     [InlineData("The projection p from T M to M, which maps a point x, y of T M to the point x of M, defines a tangent bundle, T M, p, M.")]
     [InlineData("For each patient p in P sub m and each time index k in K, y sub p of t sub k equals nu sub p comma k plus i sub p of t sub k.")]
-    public void ExpressionsReadSymbolBySymbol_AreStillRejected(string spoken)
-        => Assert.Contains(SpokenMathsValidator.Problems(spoken, Request()), p => p.Contains("mostly reads notation", StringComparison.Ordinal));
+    public void ExpressionsReadSymbolBySymbol_WhereThePassageIsProse_AreStillRejected(string spoken)
+        => Assert.Contains(SpokenMathsValidator.Problems(spoken, Prose()), p => p.Contains("mostly reads notation", StringComparison.Ordinal));
+
+    // Issue #109: where the notation is the passage's content, a faithful reading cannot get under
+    // a fixed share, and the repairs that passed dropped terms. DeepSeek's first answer here was
+    // judged correct, and its repair ("a Z term, an X term, and an error … plus two sums") was not.
+    private const string ActiveAndInactive =
+        "Proof of Theorem 4. In Eq. 10 we have separated the cointegrated variables into the active ones and the inactive ones: " +
+        "y equals Z alpha plus X beta plus u, which equals Z alpha plus the sum over l in C star of X sub l superscript c phi sub l, " +
+        "plus the sum over l in C star complement of X sub l superscript c phi sub l, plus X beta plus u.";
+
+    private static MathInterpretationRequest ActiveAndInactivePassage() => new(
+        MathPassageKind.SentenceWithMaths,
+        "Proof. [Proof of Theorem 4] In Eq.(10) we have separated the cointegrated variables into the active ones and the inactive ones " +
+        "y = Zα + Xβ + u = Zα + X l∈C∗ Xcl φl + X l∈C∗c Xcl φl + Xβ + u.  l∈C∗ Xcl φl + X l∈C∗c",
+        [], "", "", "en-GB", HasDisplayEquation: true);
+
+    [Fact]
+    public void AFaithfulReading_OfAPassageThatIsMostlyNotation_IsAccepted()
+    {
+        Assert.Empty(SpokenMathsValidator.Problems(ActiveAndInactive, ActiveAndInactivePassage()));
+        // The same answer to a passage of prose reads notation that is not there.
+        Assert.Contains(SpokenMathsValidator.Problems(ActiveAndInactive, Prose()), p => p.Contains("mostly reads notation", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAnswerAlmostAllNotation_IsRejected_WhateverThePassage()
+    {
+        // The GARCH equation's text layer is nearly all symbols, so its own share would allow anything.
+        Assert.True(SpokenMathsValidator.PassageNotationShare(Request().TextLayer) > 0.8);
+        Assert.Equal(SpokenMathsValidator.MaxNotationShareAnyPassage, SpokenMathsValidator.NotationShareAllowed(Request()));
+        Assert.Contains(SpokenMathsValidator.Problems("h sub t equals omega plus alpha sub i epsilon sub t minus i squared plus beta sub j h sub t minus j.", Request()),
+            p => p.Contains("mostly reads notation", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("The metal-insulator transition temperatures are found to increase with increasing sintering temperatures.", 0.0)]
+    // Numbers are not notation; acronyms of three letters are words.
+    [InlineData("Measurements were made at 77 to 300 K in Table 2 using the SQUID magnetometer.", 1.0 / 15)]
+    // The text layer glues a symbol to its subscripts: "rij", "ykj", "xk", "xj" are symbols, though "rij" has a vowel.
+    // A quotation mark standing alone (here an equals sign the PDF maps wrongly) is punctuation and not counted.
+    [InlineData("For each item with rij “ 0, we use ykj as the imputed value, where xk is nearest to xj", 4.0 / 19)]
+    // "an" is the article, "AN" a symbol and its subscript.
+    [InlineData("consider an model AN “ XNβ˚ ` B˚N", 4.0 / 7)]
+    public void APassagesShareOfSymbols_CountsWordsThatAreNotPlainWords(string textLayer, double share)
+        => Assert.Equal(share, SpokenMathsValidator.PassageNotationShare(textLayer), 3);
 
     [Fact]
     public void ANameStandingApart_CountsAsOneWord_AnExpressionInEveryWord()
@@ -98,7 +148,7 @@ public sealed class InterpreterTests
     public void TheRepairOfAnAnswerThatMostlyReadsNotation_AsksToKeepTheNames()
     {
         var notation = SpokenMathsValidator.Problems(
-            "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Request());
+            "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Prose());
         Assert.Contains("Keep the name of each symbol", MathAnswerText.RepairRequest(notation), StringComparison.Ordinal);
 
         var symbols = SpokenMathsValidator.Problems("The weight α is positive.", Request());
@@ -110,6 +160,38 @@ public sealed class InterpreterTests
     {
         string essay = string.Join(" ", Enumerable.Repeat("The variance responds to past shocks and decays slowly over time.", 12));
         Assert.Contains(SpokenMathsValidator.Problems(essay, Request()), p => p.Contains("too long", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheLengthAllowed_TakesInTheFormulaModelsTranscription()
+    {
+        // A display equation's text layer is short and garbled; its LaTeX says how much there is to read.
+        string latex = string.Join(" + ", Enumerable.Repeat(@"\mathbb { E } \left[ \int _ { 0 } ^ { t } W _ { s } \, d s \right]", 6));
+        var withFormula = Request() with { Formulas = [new RecognisedFormula(latex, "", [], false)] };
+        string reading = string.Join(", plus ", Enumerable.Repeat("the expected value of the integral from zero to t of W sub s with respect to s", 7)) + ".";
+        Assert.InRange(reading.Length, 501, (int)(2.5 * latex.Length));
+
+        Assert.Contains(SpokenMathsValidator.Problems(reading, Request()), p => p.Contains("too long", StringComparison.Ordinal));
+        Assert.DoesNotContain(SpokenMathsValidator.Problems(reading, withFormula), p => p.Contains("too long", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAnswerRefusedForStyleAlone_IsSpeakable_OneWithWordsAnEngineCannotSay_IsNot()
+    {
+        var notation = MathAnswerVerdict.Of("h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.", Prose());
+        Assert.False(notation.Accepted);
+        Assert.True(notation.Speakable);
+
+        string somewhatLong = string.Join(" ", Enumerable.Repeat("The variance responds to past shocks and decays slowly.", 11));
+        Assert.True(MathAnswerVerdict.Of(somewhatLong, Request()) is { Accepted: false, Speakable: true });
+        // An essay is not: more than twice the length allowed.
+        string essay = string.Join(" ", Enumerable.Repeat("The variance responds to past shocks and decays slowly.", 20));
+        Assert.True(MathAnswerVerdict.Of(essay, Request()) is { Accepted: false, Speakable: false });
+
+        Assert.False(MathAnswerVerdict.Of("The weight α is positive.", Request()).Speakable);
+        Assert.False(MathAnswerVerdict.Of("The component ht is smooth.", Request()).Speakable);
+        Assert.False(MathAnswerVerdict.Of("", Request()).Speakable);
+        Assert.True(MathAnswerVerdict.Of(Good, Request()).Speakable);
     }
 
     [Fact]
@@ -266,6 +348,33 @@ public sealed class InterpreterTests
         var messages = stub.Bodies[1].RootElement.GetProperty("messages");
         Assert.Equal(4, messages.GetArrayLength());
         Assert.Contains("cannot be spoken", messages[3].GetProperty("content").GetString(), StringComparison.Ordinal);
+    }
+
+    // Issue #109: the repair of an answer refused for style alone was less accurate than the answer.
+    private const string ReadsNotation = "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.";
+
+    [Fact]
+    public async Task AnAnswerRefusedForStyleAlone_IsSpokenWhenItsRepairIsNotAccepted()
+    {
+        var stub = new Stub(() => Answer(ReadsNotation), () => Answer("The component h_t equals α0."));
+
+        var result = await Make(stub).InterpretAsync(Prose());
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(ReadsNotation, result.Spoken);
+        Assert.Equal(2, stub.Bodies.Count);
+        Assert.Contains(result.Warnings, w => w.StartsWith("The answer is spoken as given", StringComparison.Ordinal) && w.Contains("mostly reads notation", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnAcceptedRepair_IsStillPreferred()
+    {
+        var stub = new Stub(() => Answer(ReadsNotation), () => Answer(Good));
+
+        var result = await Make(stub).InterpretAsync(Prose());
+
+        Assert.Equal(Good, result.Spoken);
+        Assert.Empty(result.Warnings);
     }
 
     [Fact]

@@ -184,6 +184,23 @@ public sealed class ClaudeTests
     }
 
     [Fact]
+    public async Task AnAnswerRefusedForStyleAlone_IsSpokenWhenItsRepairIsNotAccepted()
+    {
+        // Issue #109. A passage of prose, so that reading its symbols is too much notation.
+        const string readsNotation = "h t equals omega plus alpha times epsilon t minus one squared plus beta h t minus one.";
+        var prose = new MathInterpretationRequest(MathPassageKind.SentenceWithMaths,
+            "The short-run component ht is modelled as a GJR-GARCH process with an extra weight on negative shocks.", [], "", "", "en-GB");
+        var stub = new Stub(() => Answer(readsNotation), () => Answer("The variance is σ squared."));
+
+        var result = await Make(stub).InterpretAsync(prose);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(readsNotation, result.Spoken);
+        Assert.Equal(2, stub.Messages.Count);
+        Assert.Contains(result.Warnings, w => w.StartsWith("The answer is spoken as given", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task APassageClaudeDeclinesIsRefusedAtOnce_NotAskedAgain()
     {
         var stub = new Stub(() => Answer("", stop: "refusal"));

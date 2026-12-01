@@ -2364,3 +2364,35 @@ threads meeting.
    to the formula model, no console errors; each MP3's length equals its JSON's to 0.01 s; loudness
    −16.5 to −16.9 LUFS, true peaks at or under −1.3 dBTP (`site/samples/README.md`).
    *Not checked:* the published site after the Pages deploy.
+135. **Notation allowed by the passage, and the first answer kept** (`fix/notation-share-passage`,
+   2026-12-01; issue #109). On passages whose notation is their content, "It mostly reads
+   notation" refused faithful first answers and the repair bought its pass by dropping terms,
+   names and clauses: the fine-tune repository's blind check of 73 held-out passages whose first
+   answer was refused found none whose meaning could be said without the notation, and after the
+   repair DeepSeek's answers had 7 wrong and 33 incomplete where its first answers had none.
+   Three changes in `SpokenMathsValidator` and the two interpreters, prompt `math-interpret/7`:
+   - *The share allowed follows the passage:* the passage's own share of symbols
+     (`PassageNotationShare`: of the text layer's words, those that are not plain words or
+     numbers, glued symbols such as "rij" and "XN" included) plus `PassageMargin` (0.10), at least
+     `MaxNotationShare` (0.35) and at most `MaxNotationShareAnyPassage` (0.70). A passage that is
+     mostly prose keeps 0.35.
+   - *The length allowed takes in the formula model's LaTeX:* 2.5 characters for each of it, when
+     that is more than three times the text layer.
+   - *An answer refused for style alone is spoken when no repair is accepted*
+     (`MathAnswerVerdict.Speakable`: too much notation, or longer than allowed but not twice),
+     with a passage warning, instead of the passage going to the rule reading. The `check` tool
+     reports `speakable` and reads `formulas` from the row or the passages file.
+   *Checked here*, on the fine-tune repository's held-out export (2,955 passages, answers
+   recorded by its gate at `f9cd624`), with `rail-narrator-interpret-export check`: a Python port
+   of the counts, used to choose the margin and the ceiling, agrees with the tool on all 7,666
+   recorded answers. Round two's first answers refused as mostly notation 617 → 32, as too long
+   67 → 3; with its recorded repairs, the first answer is spoken for 2,907 passages instead of
+   2,291, a repair for 42 instead of 386, the first kept after a failed repair for 5, and the rule
+   reading for 1 instead of 278. On the 73 judged passages, what would be spoken is DeepSeek's
+   first answer for 57 more passages (64 of its 66 judged correct are accepted, against 16), and
+   for round two 41 correct, 17 minor slips and 15 wrong, against 5, 20 and 19 with 29 rule
+   readings. Tests: `InterpreterTests`, `ClaudeTests`.
+   *Not verified:* the margin and ceiling were chosen on this one corpus and its judges' verdicts
+   (one judge per passage, Claude judges); no model was asked again and nothing was listened to.
+   The same answers now let through more readings of notation on dense passages, wrong ones
+   included: the rule was never a check of correctness.

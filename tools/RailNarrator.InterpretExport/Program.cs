@@ -33,8 +33,9 @@ using RailNarrator.InterpretExport;
 //
 // rail-narrator-interpret-export check [FILE|-] [--field NAME] [--passages passages.jsonl]...
 //   JSON lines in (an answer in --field, else reply, target, answer, spoken or content; the passage's
-//   "text_layer" in the row or found by "id" in a --passages file), one verdict a line out:
-//   {"id", "accepted", "spoken", "problems"}.
+//   "text_layer" and "formulas" in the row or found by "id" in a --passages file), one verdict a line
+//   out: {"id", "accepted", "speakable", "spoken", "problems"}. "speakable": refused for style alone,
+//   so spoken when its repair is not accepted.
 
 const string Usage = """
     usage: rail-narrator-interpret-export export <pdf|dir>... --out DIR [--corpus FILE [--pdf-dir DIR] [--split NAME]]
