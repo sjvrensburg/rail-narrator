@@ -16,17 +16,21 @@ Recordings (made again on 2026-11-30: Rail Narrator from `main` after 0.1.10 wit
 
 | Recording | Voice | Maths |
 |---|---|---|
-| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude`, `kokoro-bf-isabella-claude`, `kokoro-am-michael-claude` | each voice below | Claude (`claude-opus-5-5`, prompt `math-interpret/6`), with the formula model's LaTeX; asked afresh for each voice, so their wording differs |
+| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude`, `kokoro-bf-isabella-claude`, `kokoro-am-michael-claude` | each voice below | Claude (`claude-opus-5-5`, prompt `math-interpret/7`), with the formula model's LaTeX; asked afresh for each voice, so their wording differs |
 | `maeve-formula` | Phonon, Maeve | formula model (PP-FormulaNet_plus-M), read by rule |
 | `maeve-nothing` | Phonon, Maeve | none (`UseFormulaModel` off, no language model) |
 | `phonon-hugh`, `phonon-harper`, `phonon-easton` | Phonon | formula model |
 | `kokoro-bf-isabella`, `kokoro-am-michael` | Kokoro, timestamped export (`kokoro-timed-fp16.onnx`), `WordTiming: Engine` | formula model |
 
-The six Claude recordings were made again on 2026-11-30 with Rail Narrator 0.1.12 (prompt
-`math-interpret/6`), the same engines and models, each voice in a fresh profile, so Claude was
-asked for each (7 passages a voice) and each recording is one run as a reader would hear it.
-Levelled as below; Kokoro's peaks went over 0 dBTP at `TP=-1.5`, so Isabella was
-levelled with `TP=-3` and Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks −1.5 and −1.3 dBTP).
+The six Claude recordings were made again on 2026-12-01 with the published Rail Narrator 0.1.13
+Linux archive (prompt `math-interpret/7`; Phonon through the library it carries, Kokoro's timed
+export from `docs/model-manifest.json`), the same models otherwise, each voice in a fresh profile,
+so Claude was asked for each (7 passages a voice) and each recording is one run as a reader would
+hear it. In Isabella's, one passage (9, "Suppose we have observations y sub one through y sub
+n…") is Claude's first answer, kept because its repair was not accepted (issue #109). Levelled as
+below; Kokoro's peaks went over 0 dBTP at `TP=-1.5`, so Isabella was levelled with `TP=-3` and
+Michael with `TP=-2` (−16.6 and −16.9 LUFS, peaks −1.5 and −1.2 dBTP; the Phonon voices −16.5 to
+−16.7 LUFS, peaks −1.3 to −1.5 dBTP).
 
 ## Making them again
 

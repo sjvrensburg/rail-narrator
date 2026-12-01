@@ -2396,3 +2396,16 @@ threads meeting.
    (one judge per passage, Claude judges); no model was asked again and nothing was listened to.
    The same answers now let through more readings of notation on dense passages, wrong ones
    included: the rule was never a check of correctness.
+136. **The website's Claude recordings made with 0.1.13** (`docs/site-samples-0.1.13`, 2026-12-01).
+   The six recordings with maths by Claude (`maeve-claude` and the five other voices) and
+   `eq1-claude.mp3` were narrated again with the published 0.1.13 Linux archive (checked against its
+   `SHA256SUMS.txt`; Phonon through the library it carries, Kokoro's timed export as pinned in
+   `docs/model-manifest.json`, checksum matched), prompt `math-interpret/7`, each voice in a fresh
+   profile with an empty cache, as `site/samples/README.md` says. Each: 22 passages, 7 interpreted
+   by Claude, none read by rule, 15 timed word by word (as before). In Isabella's, passage 9 is
+   Claude's first answer, kept because its repair was not accepted (item 135). The quoted reading
+   of equation (1) and its clip's length (0:15) follow Maeve's new recording. *Checked here:*
+   loudness −16.5 to −16.9 LUFS, true peaks at or under −1.2 dBTP; each MP3's length equals its
+   JSON's to 0.01 s; in Chrome (Playwright) against a local copy served with byte ranges, each voice
+   loads its own Claude recording, plays and seeks, the equation clip plays, no console errors.
+   *Not checked:* listened to by a person; the published site after the Pages deploy.
