@@ -20,7 +20,7 @@ namespace RailNarrator.Inference;
 /// </remarks>
 public static class MathInterpretationPrompt
 {
-    public const string Version = "math-interpret/6";
+    public const string Version = "math-interpret/7";
 
     public const string System = """
         You are the narrator of an academic document that is being read aloud, passage by passage,
@@ -136,6 +136,25 @@ public static class MathInterpretationPrompt
 /// accepts: of 2,584 first answers that the word-by-word count refused on the corpus, it let 147
 /// through, nearly all names beside their meaning, and it refused none of the 2,913 accepted ones.
 /// </para>
+/// <para>
+/// How much notation is "mostly" depends on the passage (prompt version 7, issue #109). Where the
+/// notation is the passage's content, a faithful reading cannot get under a fixed share, and the
+/// repair bought its pass by dropping terms, names and clauses: on 73 held-out passages whose first
+/// answer was refused, blind judges found none whose meaning could be said without the notation,
+/// and DeepSeek's answers went from 0 wrong and 0 incomplete to 7 wrong and 33 incomplete after
+/// the repair. The share allowed is therefore <see cref="MaxNotationShare"/> or, when more, the
+/// passage's own share of symbols (<see cref="PassageNotationShare"/>) plus
+/// <see cref="PassageMargin"/>, up to <see cref="MaxNotationShareAnyPassage"/>. A passage that is
+/// mostly prose keeps the fixed share, which is where the plain-language preference has something
+/// to enforce. The length allowed likewise
+/// takes in the formula model's transcription, since a display equation's text layer is short.
+/// </para>
+/// <para>
+/// Some problems are a matter of style, not of whether the words can be spoken
+/// (<see cref="IsSoft"/>): too much notation, or a length up to twice the allowed. An answer with
+/// only those is <see cref="MathAnswerVerdict.Speakable"/>, and is spoken when its repair is no
+/// better, rather than the passage going to the rule reading, which is all notation.
+/// </para>
 /// </remarks>
 public static partial class SpokenMathsValidator
 {
@@ -182,30 +201,139 @@ public static partial class SpokenMathsValidator
     /// <summary>How the problem of an answer that reads instead of explaining begins (counted by that name by the export tool's check).</summary>
     internal const string MostlyNotationProblem = "It mostly reads notation";
 
-    /// <summary>Above this share of spoken notation among the words, the answer reads instead of explaining.</summary>
+    /// <summary>How the problem of an answer longer than the passage allows begins.</summary>
+    internal const string TooLongProblem = "It is too long to speak in place of the passage";
+
+    /// <summary>Above this share of spoken notation among the words, the answer reads instead of explaining, whatever the passage.</summary>
     public const double MaxNotationShare = 0.35;
 
-    public static IReadOnlyList<string> Problems(string? spoken, MathInterpretationRequest request)
+    /// <summary>How far an answer's share of notation may exceed the passage's own share of symbols.</summary>
+    /// <remarks>
+    /// Measured on round two's first answers to 2,955 held-out passages (issue #109): with it, 32
+    /// are refused as mostly notation instead of 617, and 64 of DeepSeek's 66 first answers that
+    /// blind judges found correct are accepted instead of 16.
+    /// </remarks>
+    public const double PassageMargin = 0.10;
+
+    /// <summary>Above this share of spoken notation, the answer reads symbol by symbol, whatever the passage.</summary>
+    /// <remarks>
+    /// The passage's share alone would allow anything on a display equation, whose text layer is
+    /// nearly all symbols. At 0.70 it refused no answer on the issue #109 data that the passage's
+    /// share accepted, short of one stock answer.
+    /// </remarks>
+    public const double MaxNotationShareAnyPassage = 0.70;
+
+    /// <summary>The length allowed, in characters, for each character of the formula model's LaTeX.</summary>
+    /// <remarks>
+    /// The transcription is spaced ("\mathrm { I G }"); faithful readings of display equations
+    /// run up to about two and a half times its length.
+    /// </remarks>
+    public const double FormulaLengthFactor = 2.5;
+
+    public static IReadOnlyList<string> Problems(string? spoken, MathInterpretationRequest request) => Judge(spoken, request).Problems;
+
+    /// <summary>
+    /// Whether a problem is one of style, which a repair may fix but which does not stop the words
+    /// being spoken: too much notation, or a length within twice the allowed.
+    /// </summary>
+    internal static bool IsSoft(string problem) =>
+        problem.StartsWith(MostlyNotationProblem, StringComparison.Ordinal)
+        || (problem.StartsWith(TooLongProblem, StringComparison.Ordinal) && !problem.Contains(Runaway, StringComparison.Ordinal));
+
+    private const string Runaway = "more than twice";
+
+    /// <summary>The problems of an answer, and whether it could be spoken all the same (every problem soft).</summary>
+    internal static (IReadOnlyList<string> Problems, bool Speakable) Judge(string? spoken, MathInterpretationRequest request)
     {
+        ArgumentNullException.ThrowIfNull(request);
         var problems = new List<string>();
-        if (string.IsNullOrWhiteSpace(spoken)) { problems.Add("The response was empty."); return problems; }
+        if (string.IsNullOrWhiteSpace(spoken)) return (["The response was empty."], false);
         if (Notation().Match(spoken) is { Success: true } n) problems.Add($"It writes notation as symbols: \"{n.Value}\".");
         if (GluedLetters().Match(spoken) is { Success: true } g) problems.Add($"It glues letters into a non-word: \"{g.Value}\"; write each letter apart, as spoken.");
         int words = Word().Count(spoken);
         int notation = SpokenNotation().Count(spoken);
-        if (MostlyNotation(notation, words) && MostlyNotation(NamesCountedOnce(spoken)))
+        double share = NotationShareAllowed(request);
+        if (MostlyNotation(notation, words, share) && MostlyNotation(NamesCountedOnce(spoken), share))
             problems.Add($"{MostlyNotationProblem} ({notation} of {words} words) instead of saying what it means.");
         if (spoken.Contains("```", StringComparison.Ordinal) || spoken.TrimStart().StartsWith('#'))
             problems.Add("It contains markdown.");
         // A passage read in place must not turn into an essay.
-        int limit = Math.Max(500, request.TextLayer.Length * 3);
-        if (spoken.Length > limit) problems.Add($"It is too long to speak in place of the passage ({spoken.Length} characters; at most {limit}).");
-        return problems;
+        int limit = LengthAllowed(request);
+        if (spoken.Length > limit)
+            problems.Add($"{TooLongProblem} ({spoken.Length} characters; at most {limit}{(spoken.Length > 2 * limit ? $", and {Runaway} that" : "")}).");
+        return (problems, problems.TrueForAll(IsSoft));
     }
 
-    private static bool MostlyNotation(int notation, int words) => notation >= 4 && notation > words * MaxNotationShare;
+    /// <summary>The share of spoken notation an answer to this passage may have.</summary>
+    public static double NotationShareAllowed(MathInterpretationRequest request) =>
+        Math.Min(MaxNotationShareAnyPassage, Math.Max(MaxNotationShare, PassageNotationShare(request.TextLayer) + PassageMargin));
 
-    private static bool MostlyNotation((int Notation, int Words) count) => MostlyNotation(count.Notation, count.Words);
+    /// <summary>The characters an answer to this passage may have.</summary>
+    public static int LengthAllowed(MathInterpretationRequest request)
+    {
+        int latex = request.Formulas.Sum(f => f.Latex.Length);
+        return Math.Max(Math.Max(500, request.TextLayer.Length * 3), (int)(FormulaLengthFactor * latex));
+    }
+
+    private static bool MostlyNotation(int notation, int words, double share) => notation >= 4 && notation > words * share;
+
+    private static bool MostlyNotation((int Notation, int Words) count, double share) => MostlyNotation(count.Notation, count.Words, share);
+
+    // Common words of one to three letters. Any other short token in a text layer is taken for a
+    // symbol: the text layer glues a symbol and its subscripts into one ("rij", "XN", "nB").
+    private static readonly HashSet<string> ShortWords = new(
+        """
+        a i an as at be by do go he if in is it me my no of on or so to up us we vs
+        the and for are but not you all any can had her was one our out day get has him his how man
+        new now old see two way who did its let put say she too use may yet nor own few far low top
+        end per via due set sum log max min sin cos tan exp lim sup inf det ker dim mod arg var cov
+        non law map row key fit lag big raw ten six odd ago add yes off try why lot run gap net cut
+        fix mix pay age air art bad box car eye gas job leg oil red sea son sun tax war win act aid etc
+        """.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries),
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// The share of a passage's text layer that is symbols: of its words (split at white space,
+    /// with the punctuation at their ends removed), those that are not plain words or numbers.
+    /// </summary>
+    /// <remarks>
+    /// A plain word is Latin letters (with a hyphen or apostrophe inside), cased as a word is
+    /// ("word", "Word", "WORD", each part of a compound), and either a common short word, an
+    /// acronym of three letters or more, or four letters or more with a vowel. Everything else is
+    /// a symbol: a lone letter, a Greek letter, an operator, a glyph the PDF maps to nothing
+    /// sensible, letters glued to digits or to each other ("ykj", "ηn(µn"). The text layer garbles
+    /// maths, so this undercounts rather than overcounts, and the allowance errs strict.
+    /// </remarks>
+    public static double PassageNotationShare(string textLayer)
+    {
+        int tokens = 0, symbols = 0;
+        foreach (string raw in textLayer.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string t = raw.Trim('.', ',', ';', ':', '(', ')', '[', ']', '"', '\'', '“', '”', '‘', '’', '!', '?');
+            if (t.Length == 0) continue;
+            tokens++;
+            if (!IsPlainWord(t)) symbols++;
+        }
+        return tokens == 0 ? 0 : (double)symbols / tokens;
+    }
+
+    private static bool IsPlainWord(string t)
+    {
+        if (char.IsDigit(t[0])) return PlainNumber().IsMatch(t);
+        if (!IsLatinLetter(t[0]) || !t.All(c => IsLatinLetter(c) || c is '\'' or '’' or '-')) return false;
+        // "an" and "An" are the article; "AN" is a symbol and its subscript.
+        if (ShortWords.Contains(t.ToLowerInvariant()) && (t.Length == 1 || t.All(char.IsLower) || IsTitle(t))) return true;
+        string core = string.Concat(t.Where(IsLatinLetter));
+        if (core.Length < 4) return core.Length == 3 && core.All(char.IsUpper);
+        return t.Split('-', '\'', '’').Where(p => p.Length > 0).All(IsCased) && core.Any(c => "aeiouyAEIOUY".Contains(c));
+
+        static bool IsLatinLetter(char c) => char.IsLetter(c) && c < '\u0250';
+        static bool IsTitle(string w) => char.IsUpper(w[0]) && w.Skip(1).All(char.IsLower);
+        static bool IsCased(string w) => w.All(char.IsLower) || w.All(char.IsUpper) || IsTitle(w);
+    }
+
+    [GeneratedRegex(@"^\p{N}+(?:[.,]\p{N}+)*%?$")]
+    private static partial Regex PlainNumber();
 
     /// <summary>At most this many words between two operands make them one expression ("x sub t equals beta", "f of x").</summary>
     private const int MaxOperatorWords = 2;
@@ -291,7 +419,8 @@ public static partial class SpokenMathsValidator
 /// </summary>
 /// <remarks>
 /// Every response is validated; a response with notation gets one repair turn, as in the narrate
-/// skill, and is then refused. The repair thinks when the first attempt did (<see cref="OpenAiCompatibleMathInterpreter.ThinkOnRepair"/>). A response cut off at the token limit is a failure, not a shorter
+/// skill, and is then refused, unless an answer was refused for style alone (<see cref="MathAnswerVerdict.Speakable"/>),
+/// when the first such answer is spoken. The repair thinks when the first attempt did (<see cref="OpenAiCompatibleMathInterpreter.ThinkOnRepair"/>). A response cut off at the token limit is a failure, not a shorter
 /// answer — except that a reasoning model which ran out while still thinking is asked once more
 /// with thinking off (on the GARCH paper, 37 of 144 thinking answers ran out at 4000 tokens). An endpoint that rejects images is asked again with text only, and remembered as
 /// text-only so later passages do not pay for the failed attempt.
@@ -427,6 +556,8 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
         var messages = BuildMessages(request, withImages);
         var problems = new List<string>();
         string? endpointProblem = null;
+        // The first answer refused for style alone: spoken if no repair is accepted (issue #109).
+        MathAnswerVerdict? kept = null;
 
         // The budget counts answers (and failed requests), not the protocol fallbacks below: an
         // endpoint that refuses images or the thinking switch must still get its answer and repair.
@@ -487,11 +618,13 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
                 continue;
             }
 
-            var (spoken, found) = MathAnswerVerdict.Of(content, request);
+            var verdict = MathAnswerVerdict.Of(content, request);
+            var (spoken, found) = verdict;
             if (found.Count == 0) return new MathInterpretationResult(spoken, warnings, []);
             problems.AddRange(found);
+            if (verdict.Speakable) kept ??= verdict;
 
-            // One repair turn with the complaint, then refuse.
+            // One repair turn with the complaint, then the first answer refused for style alone, else refuse.
             messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = spoken });
             messages.Add(new JsonObject
             {
@@ -500,6 +633,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
             });
             if (!ThinkOnRepair) noThinking = true;
         }
+        if (kept is not null) return new MathInterpretationResult(kept.Spoken, [.. warnings, MathAnswerText.KeptFirst(kept.Problems)], []);
         return new MathInterpretationResult(null, warnings, problems.Count > 0 ? problems : ["No usable response."]) { EndpointProblem = endpointProblem };
     }
 
@@ -600,12 +734,20 @@ public sealed record MathAnswerVerdict(string Spoken, IReadOnlyList<string> Prob
 {
     public bool Accepted => Problems.Count == 0;
 
+    /// <summary>
+    /// Whether the answer is spoken when its repair is not accepted: it was accepted, or refused
+    /// for style alone (too much notation, somewhat too long), not for words an engine cannot say.
+    /// An interpreter speaks the first such answer rather than give the passage up (issue #109).
+    /// </summary>
+    public bool Speakable { get; init; }
+
     /// <summary>What the application does with a model's reply to an interpretation request.</summary>
     public static MathAnswerVerdict Of(string? content, MathInterpretationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         string spoken = MathAnswerText.Clean(content);
-        return new MathAnswerVerdict(spoken, SpokenMathsValidator.Problems(spoken, request));
+        var (problems, speakable) = SpokenMathsValidator.Judge(spoken, request);
+        return new MathAnswerVerdict(spoken, problems) { Speakable = speakable };
     }
 }
 
@@ -622,6 +764,13 @@ internal static class MathAnswerText
         if (s.Length >= 2 && s[0] is '"' or '“' && s[^1] is '"' or '”') s = s[1..^1].Trim();
         return string.Join(' ', s.Split((char[])['\n', '\r'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
     }
+
+    /// <summary>
+    /// The warning on an answer refused for style alone and spoken because no repair was
+    /// accepted, which names what the repair was asked to fix.
+    /// </summary>
+    public static string KeptFirst(IReadOnlyList<string> problems) =>
+        "The answer is spoken as given, because no repair of it was accepted: " + string.Join(" ", problems);
 
     /// <summary>The complaint sent back for the one repair turn.</summary>
     /// <remarks>

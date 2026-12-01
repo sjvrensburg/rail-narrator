@@ -408,6 +408,8 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
         string text = passage;
         var problems = new List<string>();
         string? endpointProblem = null;
+        // The first answer refused for style alone: spoken if no repair is accepted (issue #109).
+        MathAnswerVerdict? kept = null;
 
         for (int answers = 0; answers <= Math.Max(1, _messages.Settings.MaxRetries); answers++)
         {
@@ -433,13 +435,16 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
                 continue;
             }
 
-            var (spoken, found) = MathAnswerVerdict.Of(reply.Text, request);
+            var verdict = MathAnswerVerdict.Of(reply.Text, request);
+            var (spoken, found) = verdict;
             if (found.Count == 0) return new MathInterpretationResult(spoken, [], []);
             problems.AddRange(found);
+            if (verdict.Speakable) kept ??= verdict;
 
-            // One repair turn with the complaint, then refuse.
+            // One repair turn with the complaint, then the first answer refused for style alone, else refuse.
             text = passage + "\n\nYOUR PREVIOUS ANSWER, WHICH WAS REJECTED:\n<<<\n" + spoken + "\n>>>\n\n" + MathAnswerText.RepairRequest(found);
         }
+        if (kept is not null) return new MathInterpretationResult(kept.Spoken, [MathAnswerText.KeptFirst(kept.Problems)], []);
         return new MathInterpretationResult(null, [], problems.Count > 0 ? problems : ["No usable response."]) { EndpointProblem = endpointProblem };
     }
 

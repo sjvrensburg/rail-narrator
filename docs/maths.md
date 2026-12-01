@@ -50,8 +50,10 @@ symbol by symbol. You hear the notation, not what it means.
 ## A language model
 
 A language model says what the maths means, in plain words, for equations and for maths inside
-sentences. It is asked while you listen, a few passages ahead of the voice, and each answer is
-kept, so a passage is asked only once.
+sentences. Where a passage is mostly symbols (a chain of equalities, a list of the symbols a
+proof will use), it may read the notation aloud instead, "y equals Z alpha plus X beta plus u",
+because saying it more plainly would leave terms out. It is asked while you listen, a few
+passages ahead of the voice, and each answer is kept, so a passage is asked only once.
 
 Set it up in *Settings* ▸ *Maths* ▸ *Language model*, or in the set-up window. **Test** asks the
 service for its list of models with the values you typed; it costs nothing.
