@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.13" date="2026-12-01">
+      <description>
+        <p>When a passage's maths is its content, a language model's faithful reading of it is kept instead of a plainer one that drops terms; a reading refused only for its style is spoken rather than replaced by notation read from the page; and long equations are allowed the length their reading needs.</p>
+      </description>
+    </release>
     <release version="0.1.12" date="2026-11-30">
       <description>
         <p>When a language model reads maths aloud, the names of the symbols a sentence defines are kept ("d sub alpha, d sub beta and d sub gamma are the lengths of the bisectors"), so later sentences that use them can be followed.</p>
