@@ -313,30 +313,39 @@ public sealed class MathInterpretationResolver : ISegmentResolver
         var kind = passage.Kind;
         bool hasEquation = passage.HasEquation;
 
-        bool canInterpret = _interpreter is not null && await _interpreter.IsAvailableAsync(ct).ConfigureAwait(false);
-        if (_interpreter is not null && !canInterpret)
-            EndpointProblem?.Invoke(_interpreter.UnavailableReason ?? "The maths endpoint is not reachable.");
-        string unavailable = _interpreter is null
-            ? "No language model is configured for maths, so this passage was not interpreted."
-            : "The maths interpreter is not reachable, so this passage was not interpreted.";
         // Without an interpreter only a display equation can still be read, from the formula model.
-        if (!canInterpret && !(hasEquation && _formulas is not null && _formulaReader is not null))
-            return Fallback(segment, unit, unavailable);
+        bool canReadFormulas = hasEquation && _formulas is not null && _formulaReader is not null;
+        if (_interpreter is null)
+        {
+            const string noModel = "No language model is configured for maths, so this passage was not interpreted.";
+            if (!canReadFormulas) return Fallback(segment, unit, noModel);
+            var (formulaRequest, formulaWarnings) = await RequestAsync(plan, segment, passage, withImages: false, refresh, ct).ConfigureAwait(false);
+            if (formulaWarnings.Count > 0) segment = segment with { Warnings = segment.Warnings.Concat(formulaWarnings).Distinct().ToArray() };
+            return await ReadFormulasAsync(segment, formulaRequest, RequestKey("no-interpreter", formulaRequest), refresh, noModel, ct).ConfigureAwait(false)
+                   ?? Fallback(segment, unit, noModel);
+        }
 
-        var (request, warnings) = await RequestAsync(plan, segment, passage, withImages: canInterpret && _evidence != MathEvidence.Formula, refresh, ct).ConfigureAwait(false);
+        // The request is made as it is sent, whether or not the endpoint can be asked now, so that
+        // its key finds an answer already given: a cached interpretation is spoken with the endpoint
+        // down, and the endpoint is probed only when there is no answer to find.
+        var (request, warnings) = await RequestAsync(plan, segment, passage, withImages: _evidence != MathEvidence.Formula, refresh, ct).ConfigureAwait(false);
         var formulas = request.Formulas;
         var images = request.Images;
         if (warnings.Count > 0) segment = segment with { Warnings = segment.Warnings.Concat(warnings).Distinct().ToArray() };
 
-        string key = RequestKey(_interpreter?.Revision ?? "no-interpreter", request);
-
-        if (!canInterpret)
-            return await ReadFormulasAsync(segment, request, key, refresh, unavailable, ct).ConfigureAwait(false)
-                   ?? Fallback(segment, unit, unavailable);
+        string key = RequestKey(_interpreter.Revision, request);
 
         string? spoken = _cache is null || refresh ? null : await _cache.TryGetAsync(key, ct).ConfigureAwait(false);
         if (spoken is null)
         {
+            if (!await _interpreter.IsAvailableAsync(ct).ConfigureAwait(false))
+            {
+                EndpointProblem?.Invoke(_interpreter.UnavailableReason ?? "The maths endpoint is not reachable.");
+                const string unavailable = "The maths interpreter is not reachable, so this passage was not interpreted.";
+                return (canReadFormulas ? await ReadFormulasAsync(segment, request, key, refresh, unavailable, ct).ConfigureAwait(false) : null)
+                       ?? Fallback(segment, unit, unavailable);
+            }
+
             MathInterpretationResult result;
             try { result = await _interpreter!.InterpretAsync(request, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
@@ -350,15 +359,19 @@ public sealed class MathInterpretationResolver : ISegmentResolver
                 if (result.EndpointProblem is { } problem) EndpointProblem?.Invoke(problem);
                 // Each reason once: a refused endpoint gives the same one for every retry.
                 string reason = "The interpretation was rejected: " + string.Join("; ", result.Problems.Distinct());
+                // The mechanical reader asks the same endpoint for a transcription: when that
+                // endpoint could not be asked, it is not asked again (another timeout, on a passage
+                // being waited for), and only a reading it already gave is used.
+                bool askReader = result.EndpointProblem is null;
                 // An equation alone is read from the formula model's transcription, which is already
                 // made. A sentence leading into one is better read whole from the interpreter's own
                 // transcription, which also reads the maths inside the sentence; the formula model
                 // can only supply the equation after the sentence as printed.
                 return kind == MathPassageKind.DisplayEquation
                     ? await ReadFormulasAsync(segment, request, key, refresh, reason, ct).ConfigureAwait(false)
-                      ?? await ReadMechanicallyAsync(segment, request, key, refresh, reason, ct).ConfigureAwait(false)
+                      ?? await ReadMechanicallyAsync(segment, request, key, refresh, reason, askReader, ct).ConfigureAwait(false)
                       ?? Fallback(segment, unit, reason)
-                    : await ReadMechanicallyAsync(segment, request, key, refresh, reason, ct).ConfigureAwait(false)
+                    : await ReadMechanicallyAsync(segment, request, key, refresh, reason, askReader, ct).ConfigureAwait(false)
                       ?? await ReadFormulasAsync(segment, request, key, refresh, reason, ct).ConfigureAwait(false)
                       ?? Fallback(segment, unit, reason);
             }
@@ -390,10 +403,11 @@ public sealed class MathInterpretationResolver : ISegmentResolver
     }
 
     /// <summary>The <see cref="IMathReader"/>'s reading, cached like an interpretation; null when there is none.</summary>
+    /// <param name="ask">False to use only a reading already cached, without asking the reader.</param>
     private Task<NarrationSegment?> ReadMechanicallyAsync(NarrationSegment segment, MathInterpretationRequest request,
-        string interpretationKey, bool refresh, string reason, CancellationToken ct)
+        string interpretationKey, bool refresh, string reason, bool ask, CancellationToken ct)
         => ReadByRuleAsync(_reader, "mathspeak/1", segment, request, interpretationKey, refresh, reason,
-            "Read mechanically from a transcription of the page image: it says the notation, not its meaning. Check it against the original.", ct);
+            "Read mechanically from a transcription of the page image: it says the notation, not its meaning. Check it against the original.", ct, ask);
 
     /// <summary>
     /// The formula model's transcription read by rule; null when there is none or it cannot be read
@@ -432,13 +446,14 @@ public sealed class MathInterpretationResolver : ISegmentResolver
     }
 
     private async Task<NarrationSegment?> ReadByRuleAsync(IMathReader? reader, string keyPrefix, NarrationSegment segment,
-        MathInterpretationRequest request, string interpretationKey, bool refresh, string reason, string label, CancellationToken ct)
+        MathInterpretationRequest request, string interpretationKey, bool refresh, string reason, string label, CancellationToken ct, bool ask = true)
     {
         if (reader is null) return null;
         string key = CacheKey.Sha256Hex(string.Join("␟", keyPrefix, reader.Revision, interpretationKey));
         string? spoken = _cache is null || refresh ? null : await _cache.TryGetAsync(key, ct).ConfigureAwait(false);
         if (spoken is null)
         {
+            if (!ask) return null;
             try { spoken = (await reader.ReadAsync(request, ct).ConfigureAwait(false))?.Trim(); }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { spoken = null; }

@@ -304,6 +304,60 @@ public sealed class InterpreterTests
         Assert.Null(result.EndpointProblem);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ARefusalOfTheKeyModelOrQuota_EndsThePassage_WithoutASecondRequest(HttpStatusCode status)
+    {
+        var stub = new Stub(() => Json("""{"error":"no"}""", status), () => Answer(Good));
+
+        var result = await Make(stub).InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Single(stub.Bodies);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
+    private sealed class Silent : HttpMessageHandler
+    {
+        public int Posts, Gets;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get) Interlocked.Increment(ref Gets); else Interlocked.Increment(ref Posts);
+            // What HttpClient's own timeout looks like to the caller: cancelled, but not by its token.
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+        }
+    }
+
+    [Fact]
+    public async Task ARequestThatGetsNoAnswer_IsNotSentAgain()
+    {
+        // Each attempt waited out the whole timeout with the passage held.
+        var handler = new Silent();
+        using var interpreter = new OpenAiCompatibleMathInterpreter(new MathEndpointSettings("http://127.0.0.1:9/v1", "m", MaxRetries: 1),
+            new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:9/v1/") });
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(1, handler.Posts);
+        Assert.Equal("No answer from 127.0.0.1.", result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task AnUnansweredProbe_StandsForAWhile()
+    {
+        var handler = new Silent();
+        using var interpreter = new OpenAiCompatibleMathInterpreter(new MathEndpointSettings("http://127.0.0.1:9/v1", "m"),
+            new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:9/v1/") });
+
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.Equal(1, handler.Gets);
+        Assert.Equal("No answer from 127.0.0.1.", interpreter.UnavailableReason);
+    }
+
     private const string Good = "The short-run component equals a constant plus weighted past squared shocks, and past values of itself.";
 
     [Fact]
