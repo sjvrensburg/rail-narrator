@@ -94,6 +94,9 @@ internal sealed record ClaudeReply(string? Text, bool Refused, bool CutOff, stri
     /// <summary>The failure was the endpoint's (key, quota, server, connection), not this request's.</summary>
     public bool Endpoint { get; init; }
 
+    /// <summary>A rate limit (429) or overload (529) the SDK's own retry did not outlast.</summary>
+    public bool RateLimited { get; init; }
+
     public static ClaudeReply Failed(string error, bool final) => new(null, false, false, error, final);
 }
 
@@ -243,7 +246,8 @@ internal sealed class ClaudeMessages
             catch (Exception ex)
             {
                 return ClaudeReply.Failed(Describe(ex, _settings),
-                    final: ex is AnthropicUnauthorizedException or AnthropicForbiddenException or AnthropicNotFoundException) with { Endpoint = true };
+                    final: ex is AnthropicUnauthorizedException or AnthropicForbiddenException or AnthropicNotFoundException)
+                    with { Endpoint = true, RateLimited = ex is AnthropicRateLimitException or AnthropicOverloadedException };
             }
         }
         return ClaudeReply.Failed("Claude rejected the request however it was put.", final: true);
@@ -407,6 +411,9 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
 
     public string? UnavailableReason => _messages.UnavailableReason;
 
+    /// <summary>How long a rate-limited or overloaded request waits before it is asked once more.</summary>
+    internal TimeSpan RateLimitPause { get; set; } = TimeSpan.FromSeconds(5);
+
     public async Task<MathInterpretationResult> InterpretAsync(MathInterpretationRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -423,6 +430,7 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
         string? endpointProblem = null;
         // The first answer refused for style alone: spoken if no repair is accepted (issue #109).
         MathAnswerVerdict? kept = null;
+        bool rateLimitRetried = false;
 
         for (int answers = 0; answers <= Math.Max(1, _messages.Settings.MaxRetries); answers++)
         {
@@ -433,6 +441,14 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
             {
                 problems.Add(reply.Error);
                 endpointProblem = reply.Endpoint ? reply.Error : null;
+                // A rate limit or overload is asked once more after a pause: passages are
+                // interpreted several at once, so a short one is likely, and it costs no timeout.
+                if (reply.RateLimited && !rateLimitRetried)
+                {
+                    rateLimitRetried = true;
+                    await Task.Delay(RateLimitPause, ct).ConfigureAwait(false);
+                    continue;
+                }
                 // Asking again cannot help, or would hold the passage for another timeout: the SDK
                 // has already retried a server error or a dropped connection.
                 if (reply.Final || reply.Endpoint) break;

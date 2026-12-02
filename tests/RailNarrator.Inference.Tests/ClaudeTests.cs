@@ -265,6 +265,37 @@ public sealed class ClaudeTests
         Assert.NotNull(result.EndpointProblem);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_error")]
+    [InlineData((HttpStatusCode)529, "overloaded_error")]
+    public async Task ARateLimitOrOverload_IsAskedOnceMore_AfterAPause(HttpStatusCode status, string type)
+    {
+        // Passages are interpreted several at once, so a short rate limit is likely.
+        var stub = new Stub(() => Error(status, type, "Slow down"), () => Answer(Good));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, stub.Messages.Count);
+        Assert.Null(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task ARateLimitThatHolds_EndsThePassage_AfterOneMoreRequest()
+    {
+        var stub = new Stub(() => Error(HttpStatusCode.TooManyRequests, "rate_limit_error", "Slow down"));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(2, stub.Messages.Count);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
     [Fact]
     public async Task AnUnansweredProbe_StandsForAWhile_ARefusedOneForGood()
     {

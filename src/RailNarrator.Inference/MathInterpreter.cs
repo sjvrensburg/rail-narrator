@@ -557,6 +557,9 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
 
     private string Host => _http.BaseAddress?.Host ?? "the maths endpoint";
 
+    /// <summary>How long a rate-limited (429) request waits before it is asked once more.</summary>
+    internal TimeSpan RateLimitPause { get; set; } = TimeSpan.FromSeconds(2);
+
     public async Task<MathInterpretationResult> InterpretAsync(MathInterpretationRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -571,6 +574,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
         // The budget counts answers (and failed requests), not the protocol fallbacks below: an
         // endpoint that refuses images or the thinking switch must still get its answer and repair.
         int answers = 0;
+        bool rateLimitRetried = false;
         bool noThinking = _thinking switch
         {
             MathThinking.Off => true,
@@ -625,6 +629,15 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
                     // same refusal with the passage held, and the resolver reads it another way. A
                     // server error that came back is asked once more (this client has no transport
                     // retry of its own): a busy local server often answers the next request.
+                    // A 429 is asked once more after a pause: passages are interpreted several at
+                    // once, so a short rate limit is likely, and an exhausted quota (which OpenAI
+                    // also answers 429) only costs that one request more.
+                    if (status == HttpStatusCode.TooManyRequests && !rateLimitRetried)
+                    {
+                        rateLimitRetried = true;
+                        await Task.Delay(RateLimitPause, ct).ConfigureAwait(false);
+                        continue;
+                    }
                     if (status is null || (int)status.Value < 500) break;
                 }
                 continue;

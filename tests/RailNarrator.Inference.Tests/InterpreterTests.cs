@@ -306,9 +306,10 @@ public sealed class InterpreterTests
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.PaymentRequired)]
+    [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
-    public async Task ARefusalOfTheKeyModelOrQuota_EndsThePassage_WithoutASecondRequest(HttpStatusCode status)
+    public async Task ARefusalOfTheKeyOrModel_EndsThePassage_WithoutASecondRequest(HttpStatusCode status)
     {
         var stub = new Stub(() => Json("""{"error":"no"}""", status), () => Answer(Good));
 
@@ -316,6 +317,36 @@ public sealed class InterpreterTests
 
         Assert.False(result.Succeeded);
         Assert.Single(stub.Bodies);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task ARateLimit_IsAskedOnceMore_AfterAPause()
+    {
+        // Passages are interpreted several at once, so a short rate limit is likely.
+        var stub = new Stub(() => Json("""{"error":"slow down"}""", HttpStatusCode.TooManyRequests), () => Answer(Good));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, stub.Bodies.Count);
+        Assert.Null(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task ARateLimitThatHolds_EndsThePassage_AfterOneMoreRequest()
+    {
+        // An exhausted quota is also a 429: it costs one request more, not the whole budget.
+        var stub = new Stub(() => Json("""{"error":"quota"}""", HttpStatusCode.TooManyRequests));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(2, stub.Bodies.Count);
         Assert.NotNull(result.EndpointProblem);
     }
 
