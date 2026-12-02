@@ -92,6 +92,32 @@ public sealed class LayoutAccelerationTests
         Assert.Equal(2, snapshot.AllWarnings().Count(w => w.Contains("Layout analysis failed", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public async Task AGpuThatFindsNothingOnPagesWithText_IsAFailure_AndTheCpuReadsThem()
+    {
+        // Seen with the NVIDIA driver's libraries updated and its module not reloaded: WebGPU ran
+        // Heron on another adapter, every page came back empty without an error, and the empty
+        // snapshot was cached as good.
+        var empty = new EmptyAnalyzer();
+        var (snapshot, fellBack) = await ExtractWithSourceAsync(TwoPages(), Backend(() => empty, withFallback: true));
+
+        Assert.All(snapshot.Pages, p => Assert.NotEmpty(p.Blocks));
+        Assert.Equal(1, empty.Calls);
+        Assert.True(fellBack);   // so the cache does not keep it under the GPU's key
+        var note = Assert.Single(snapshot.AllWarnings());
+        Assert.StartsWith("Page 1: Layout analysis failed on Test GPU (EmptyLayoutException: it found no blocks on a page with text", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithoutAFallback_AnEmptyAnalysisIsTheReading_NotAFailure()
+    {
+        // The CPU has nothing to hand over to: what it finds is the page's layout.
+        var snapshot = await ExtractAsync(TwoPages(), Backend(() => new EmptyAnalyzer(), withFallback: false));
+
+        Assert.All(snapshot.Pages, p => Assert.Empty(p.Blocks));
+        Assert.DoesNotContain(snapshot.AllWarnings(), w => w.Contains("Layout analysis failed", StringComparison.Ordinal));
+    }
+
     /// <summary>Opt-in: the CPU setting never touches the GPU, even where there is one.</summary>
     [LayoutModelFact]
     public void TheCpuSetting_RunsTheModelOnTheCpu()
@@ -168,6 +194,23 @@ public sealed class LayoutAccelerationTests
             Disposed = true;
             _shape.Dispose();
         }
+    }
+
+    /// <summary>A device that answers without an error and finds nothing.</summary>
+    private sealed class EmptyAnalyzer : ILayoutAnalyzer
+    {
+        private readonly TextLayoutAnalyzer _shape = new();
+        public int Calls { get; private set; }
+        public LayoutModelCapabilities Capabilities => _shape.Capabilities;
+
+        public PageAnalysis RunAnalysis(byte[] rgbBytes, int pxW, int pxH, double pageW, double pageH,
+            IReadOnlyList<CharBox>? charBoxes = null, CancellationToken ct = default)
+        {
+            Calls++;
+            return new PageAnalysis { PageWidth = pageW, PageHeight = pageH };
+        }
+
+        public void Dispose() => _shape.Dispose();
     }
 }
 

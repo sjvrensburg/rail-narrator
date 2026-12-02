@@ -2426,7 +2426,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
             if (units.Count == 0)
             {
-                StatusMessage = "Nothing narratable was found. Check the content filters in settings.";
+                // Text on the pages and no blocks at all is the layout analysis failing, not the
+                // filters: sending the reader to the filters hid a broken GPU driver.
+                StatusMessage = snapshot is not null && snapshot.Pages.All(p => p.Blocks.Count == 0)
+                    ? "The layout analysis found nothing on pages that have text. Set Settings ▸ Document ▸ Run layout on to Processor only and reload, or see the sidebar's Diagnostics."
+                    : "Nothing narratable was found. Check the content filters in settings.";
                 return;
             }
 

@@ -356,7 +356,17 @@ public sealed class RailReaderExtractionSource : IExtractionSource, IDisposable
         PageAnalysis analysis;
         try
         {
-            try { analysis = Analyse(); }
+            try
+            {
+                analysis = Analyse();
+                // A GPU can fail without throwing: with the NVIDIA driver's libraries updated and its
+                // kernel module not yet reloaded, WebGPU ran Heron on another adapter and every page
+                // came back with no blocks, so no lines, though its text layer was whole. Cached as
+                // good, the document was "nothing narratable" from then on. A page with text and no
+                // blocks at all is a failure of the device here, not a reading of the page.
+                if (analyzer.CanSwitchToFallback && analysis.Blocks.Count == 0 && CountMeaningfulChars(text) >= 8)
+                    throw new EmptyLayoutException();
+            }
             // A GPU that fails mid-document would otherwise fail every remaining page the same way:
             // finish the document on the CPU, starting with this page, and say so. The switch runs
             // in the handler, not a filter, so the failed call has unwound before its session is
@@ -406,6 +416,10 @@ public sealed class RailReaderExtractionSource : IExtractionSource, IDisposable
     /// </remarks>
     public static int AnalysisRasterSize(ExtractionOptions options)
         => options.AnalysisRenderSize > 0 ? Math.Clamp(options.AnalysisRenderSize, 256, 8192) : 1024;
+
+    /// <summary>The layout model on the GPU returned no blocks for a page that has text.</summary>
+    private sealed class EmptyLayoutException()
+        : Exception("it found no blocks on a page with text, which a working model does not do");
 
     private static int CountMeaningfulChars(PageText text)
     {
