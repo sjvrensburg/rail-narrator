@@ -48,20 +48,26 @@ internal sealed class Shared<T> where T : class, IDisposable
 /// </remarks>
 internal sealed class FilteredPageDraw : ICustomDrawOperation
 {
-    // Linear with mipmaps: the raster is close to 1:1 at its own zoom, and a stand-in from
-    // another zoom (or a preview) is minified or magnified without shimmering.
+    // Linear with mipmaps for a stand-in from another zoom (or a preview), minified or magnified
+    // without shimmering. The raster made for the present zoom is drawn at between one and about
+    // 1.4 raster pixels per screen pixel (its resolution is rounded up a ladder of steps): there
+    // mipmaps only cost their building and blur it towards the next level down.
     private static readonly SKSamplingOptions Sampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+    private static readonly SKSamplingOptions ExactSampling = new(SKFilterMode.Linear, SKMipmapMode.None);
 
     private readonly Shared<SKImage> _image;
     private readonly Shared<SKColorFilter>? _filter;
     private readonly Rect _destination;
+    private readonly bool _exact;
 
     /// <param name="bounds">The control's own area: what is drawn is clipped to it.</param>
     /// <param name="image">A reference this operation now owns and releases.</param>
     /// <param name="filter">Likewise, or null for no filter.</param>
     /// <param name="destination">Where the whole raster goes, in the control's coordinates.</param>
-    public FilteredPageDraw(Rect bounds, Shared<SKImage> image, Shared<SKColorFilter>? filter, Rect destination)
+    /// <param name="exact">The raster was made for the present zoom, so it is drawn with no mipmaps.</param>
+    public FilteredPageDraw(Rect bounds, Shared<SKImage> image, Shared<SKColorFilter>? filter, Rect destination, bool exact = false)
     {
+        _exact = exact;
         Bounds = bounds;
         _image = image;
         _filter = filter;
@@ -87,7 +93,7 @@ internal sealed class FilteredPageDraw : ICustomDrawOperation
             using var paint = new SKPaint { ColorFilter = _filter?.Value };
             canvas.DrawImage(image, new SKRect(0, 0, image.Width, image.Height),
                 new SKRect((float)_destination.Left, (float)_destination.Top, (float)_destination.Right, (float)_destination.Bottom),
-                Sampling, paint);
+                _exact ? ExactSampling : Sampling, paint);
         }
         finally { canvas.Restore(); }
     }

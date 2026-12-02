@@ -2166,31 +2166,46 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     // Whether each model is already where the application looks for it. Only a file's presence is
     // checked (hashing hundreds of MB on the UI thread is not acceptable); the download verifies it.
     // A model downloaded in this session counts as installed although it is used after a restart.
+    // Looked at once and then remembered: the download commands' CanExecute is asked on every
+    // RefreshCommands, and seven File.Exists calls each time is disk access on the UI thread. The
+    // Models menu looks again as it opens, and a download looks again when it ends (RefreshModelMenu).
 
-    private (bool, bool, bool, bool, bool, bool)? _modelsInstalled;
+    private readonly record struct ModelPresence(
+        bool Kokoro, bool KokoroTimed, bool Layout, bool LayoutGpu, bool Formula, bool PhononRuntime, bool Phonon);
 
-    private bool KokoroModelInstalled
-        => File.Exists(_services.CurrentSettings.KokoroModelPath ?? _services.Models.PathFor(ModelManifest.KokoroFp16));
+    private ModelPresence? _modelsInstalled;
 
-    private bool KokoroTimedModelInstalled => File.Exists(_services.Models.PathFor(ModelManifest.KokoroTimed));
+    private ModelPresence InstalledModels => _modelsInstalled ??= ProbeModels();
 
-    private bool LayoutModelInstalled => LayoutFileInstalled(ModelManifest.LayoutHeronInt8);
+    private ModelPresence ProbeModels() => new(
+        Kokoro: File.Exists(_services.CurrentSettings.KokoroModelPath ?? _services.Models.PathFor(ModelManifest.KokoroFp16)),
+        KokoroTimed: File.Exists(_services.Models.PathFor(ModelManifest.KokoroTimed)),
+        Layout: LayoutFileInstalled(ModelManifest.LayoutHeronInt8),
+        LayoutGpu: LayoutFileInstalled(ModelManifest.LayoutHeron),
+        Formula: File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
+            && File.Exists(_services.CurrentSettings.FormulaModelConfigPath ?? _services.Models.PathFor(ModelManifest.FormulaModelConfig)),
+        PhononRuntime: File.Exists(ServiceRegistry.PhononPaths(_services.CurrentSettings).Library),
+        Phonon: PhononModel.IsInstalled(PhononModelDirectory));
 
-    private bool LayoutModelGpuInstalled => LayoutFileInstalled(ModelManifest.LayoutHeron);
+    private bool KokoroModelInstalled => InstalledModels.Kokoro;
+
+    private bool KokoroTimedModelInstalled => InstalledModels.KokoroTimed;
+
+    private bool LayoutModelInstalled => InstalledModels.Layout;
+
+    private bool LayoutModelGpuInstalled => InstalledModels.LayoutGpu;
 
     /// <summary>The layout resolver also reads RailReader2's models directory (ADR-0008).</summary>
     private bool LayoutFileInstalled(ModelAsset asset)
         => File.Exists(_services.Models.PathFor(asset)) || File.Exists(Path.Combine(XdgPaths.RailReader2Models, asset.FileName));
 
-    private bool FormulaModelInstalled
-        => File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
-        && File.Exists(_services.CurrentSettings.FormulaModelConfigPath ?? _services.Models.PathFor(ModelManifest.FormulaModelConfig));
+    private bool FormulaModelInstalled => InstalledModels.Formula;
 
-    private bool PhononRuntimePresent => File.Exists(ServiceRegistry.PhononPaths(_services.CurrentSettings).Library);
+    private bool PhononRuntimePresent => InstalledModels.PhononRuntime;
 
     private string PhononModelDirectory => ServiceRegistry.PhononPaths(_services.CurrentSettings).Model;
 
-    private bool PhononModelInstalled => PhononModel.IsInstalled(PhononModelDirectory);
+    private bool PhononModelInstalled => InstalledModels.Phonon;
 
     private static string ModelMenuHeader(bool installed, string download, string name)
         => installed ? $"{name}: installed" : download;
@@ -2219,7 +2234,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         // Only on a change: a header notified while the menu opens is laid out again after the popup
         // has taken its width, and comes out clipped.
-        var installed = (KokoroModelInstalled, KokoroTimedModelInstalled, LayoutModelInstalled, LayoutModelGpuInstalled, FormulaModelInstalled, PhononModelInstalled);
+        var installed = ProbeModels();
         if (installed == _modelsInstalled) return;
         _modelsInstalled = installed;
         OnPropertyChanged(nameof(DownloadKokoroModelHeader));
@@ -3046,10 +3061,39 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 _lastSavedSegmentId = segmentId;
                 RunObserved(SavePositionAsync(), "Could not save the reading position");
             }
-            RefreshCommands();
+            // Only when something a command's CanExecute reads has changed: a snapshot arrives many
+            // times a second while reading, and each refresh re-evaluates some forty commands and
+            // their bound controls (and the downloads' predicates used to look at the disk).
+            var inputs = CommandInputs();
+            if (inputs != _commandInputs)
+            {
+                _commandInputs = inputs;
+                RefreshCommands();
+            }
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply(); else Dispatcher.UIThread.Post(Apply);
     }
+
+    /// <summary>
+    /// Everything the commands refreshed by <see cref="RefreshCommands"/> decide by, as of now. The
+    /// snapshot's part is what Pause, Resume following and the region commands read; the rest is
+    /// state those commands read that some paths change without refreshing them, and which a
+    /// refresh on every snapshot used to pick up within a frame. A snapshot refreshes the commands
+    /// when any of it differs from the last refresh a snapshot made.
+    /// </summary>
+    private CommandInputState CommandInputs() => new(
+        _playback.State, _playback.IsAudible, _playback.ActiveCue is not null, _playback.FollowSuspended,
+        _playback.SegmentIndex, _playback.SegmentCount, FollowSuspended,
+        Busy, IsLoading, HasDocument, Plan, _snapshot, _session, _review, _review?.BroughtFrom.Count ?? 0, ReviewNotes.Count,
+        _carrying, _narration, _exporting, HasSavedNarrationFile, PlaysSavedNarration, _readFromPagesPath, MathsReview);
+
+    private readonly record struct CommandInputState(
+        PlaybackState State, bool Audible, bool HasCue, bool SnapshotFollowSuspended, int SegmentIndex, int SegmentCount,
+        bool FollowSuspended, bool Busy, bool Loading, bool HasDocument, object? Plan, object? Snapshot, object? Session,
+        object? Review, int BroughtFrom, int Notes, bool Carrying, object? Narration, bool Exporting, bool HasSavedNarrationFile,
+        bool PlaysSavedNarration, string? ReadFromPagesPath, object? MathsReview);
+
+    private CommandInputState? _commandInputs;
 
     private readonly HashSet<string> _noticedMathsProblems = new(StringComparer.Ordinal);
 

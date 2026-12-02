@@ -74,7 +74,9 @@ public sealed class PageRasterSource : IDisposable
     private readonly object _gate = new();
     private readonly Thread _worker;
     private List<PageRasterKey> _wanted = [];
+    private List<PageRasterKey> _prefetch = [];
     private PageRasterKey? _inFlight;
+    private bool _inFlightIsPrefetch;
     private CancellationTokenSource? _inFlightCancel;
     private ColourEffectShaders? _shaders;
     private bool _disposed;
@@ -161,17 +163,36 @@ public sealed class PageRasterSource : IDisposable
     /// delivered once. A render in progress carries on if it is still in the list and is cancelled
     /// if it is not.
     /// </summary>
-    public void Request(IReadOnlyList<PageRasterKey> wanted)
+    public void Request(IReadOnlyList<PageRasterKey> wanted) => Request(wanted, []);
+
+    /// <summary>
+    /// As <see cref="Request(IReadOnlyList{PageRasterKey})"/>, with rasters fetched ahead
+    /// (<paramref name="prefetch"/>: the next page, sharp, before the reader reaches it). Those are
+    /// rendered only once everything in <paramref name="wanted"/> has been, and a prefetch in
+    /// progress is cancelled the moment a request wants anything else: a page fetched ahead must
+    /// never keep the page on screen waiting. A cancelled prefetch still in the list is started
+    /// again once the rest is done.
+    /// </summary>
+    public void Request(IReadOnlyList<PageRasterKey> wanted, IReadOnlyList<PageRasterKey> prefetch)
     {
         ArgumentNullException.ThrowIfNull(wanted);
+        ArgumentNullException.ThrowIfNull(prefetch);
         lock (_gate)
         {
             if (_disposed) return;
-            _wanted = wanted.Where(k => k.PageIndex >= 0 && k.PageIndex < _pageSizes.Length && k.Dpi > 0).Distinct().ToList();
-            if (_inFlight is { } rendering && !_wanted.Contains(rendering)) _inFlightCancel?.Cancel();
+            _wanted = wanted.Where(Valid).Distinct().ToList();
+            _prefetch = prefetch.Where(Valid).Distinct().Where(k => !_wanted.Contains(k)).ToList();
+            if (_inFlight is { } rendering)
+            {
+                bool stillAsked = _wanted.Contains(rendering) || _prefetch.Contains(rendering);
+                bool preempted = _inFlightIsPrefetch && !_wanted.Contains(rendering) && _wanted.Count > 0;
+                if (!stillAsked || preempted) _inFlightCancel?.Cancel();
+            }
             Monitor.PulseAll(_gate);
         }
     }
+
+    private bool Valid(PageRasterKey k) => k.PageIndex >= 0 && k.PageIndex < _pageSizes.Length && k.Dpi > 0;
 
     private void Work()
     {
@@ -187,9 +208,10 @@ public sealed class PageRasterSource : IDisposable
             CancellationToken ct;
             lock (_gate)
             {
-                while (!_disposed && _wanted.Count == 0) Monitor.Wait(_gate);
+                while (!_disposed && _wanted.Count == 0 && _prefetch.Count == 0) Monitor.Wait(_gate);
                 if (_disposed) return;
-                key = _wanted[0];
+                _inFlightIsPrefetch = _wanted.Count == 0;
+                key = _inFlightIsPrefetch ? _prefetch[0] : _wanted[0];
                 _inFlight = key;
                 _inFlightCancel = new CancellationTokenSource();
                 ct = _inFlightCancel.Token;
@@ -207,9 +229,10 @@ public sealed class PageRasterSource : IDisposable
                 _inFlightCancel?.Dispose();
                 _inFlightCancel = null;
                 _inFlight = null;
+                _inFlightIsPrefetch = false;
                 // Rendered or failed, it is done with: only a new request asks for it again. A
                 // cancelled render stays in the list if a later request put it back.
-                stillWanted = (raster is not null || failure is not null) && _wanted.Remove(key);
+                stillWanted = (raster is not null || failure is not null) && (_wanted.Remove(key) | _prefetch.Remove(key));
                 disposed = _disposed;
             }
 
@@ -312,10 +335,89 @@ public sealed class PageRasterSource : IDisposable
             if (_disposed) return;
             _disposed = true;
             _wanted = [];
+            _prefetch = [];
             _inFlightCancel?.Cancel();
             Monitor.PulseAll(_gate);
         }
         // Not joined: the worker may be inside a render, and the caller is the UI thread. It ends
         // after the band it is on and disposes what it rendered.
+    }
+}
+
+/// <summary>A raster the reading surface holds: what it is, its size in memory, and when it was last drawn.</summary>
+/// <param name="LastShown">A counter the host advances; larger is more recent. Zero for never shown.</param>
+public readonly record struct HeldRaster(PageRasterKey Key, long Bytes, long LastShown);
+
+/// <summary>How many rasters the reading surface keeps besides the one it is drawing.</summary>
+/// <param name="PreviewDpi">Resolution of the low-resolution previews kept for nearby pages.</param>
+/// <param name="PreviewKeepRadius">Previews further than this many pages from the page shown are dropped.</param>
+/// <param name="RecentSharp">
+/// Sharp rasters of pages shown before, at the present resolution, kept so turning back to them
+/// (or on to a page fetched ahead) is sharp at once instead of blurred until a render arrives.
+/// </param>
+/// <param name="ExtraSharpBytes">
+/// Memory those, and a page fetched ahead, may take together. The page shown is always kept; at
+/// 460 % a letter page is some 45 MB, at the highest zoom over 200 MB, where none is kept.
+/// </param>
+public sealed record RasterRetentionLimits(int PreviewDpi, int PreviewKeepRadius, int RecentSharp, long ExtraSharpBytes)
+{
+    public static RasterRetentionLimits Default { get; } = new(72, 4, 2, 192L * 1024 * 1024);
+}
+
+/// <summary>
+/// Which rasters the reading surface lets go of. Kept: the page shown at its present resolution;
+/// a stand-in for it until that arrives; previews of nearby pages; and, within a memory budget,
+/// the next page fetched ahead and the pages most recently shown at the same resolution. A raster
+/// at another resolution is no use once the sharp one is there, so a zoom lets those go.
+/// </summary>
+public static class PageRasterRetention
+{
+    public static IReadOnlyList<PageRasterKey> ToDrop(IEnumerable<HeldRaster> held, PageRasterKey sharp,
+        PageRasterKey? standIn, PageRasterKey? prefetch, RasterRetentionLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(limits);
+        var drop = new List<PageRasterKey>();
+        var extras = new List<HeldRaster>();
+        foreach (var raster in held)
+        {
+            var key = raster.Key;
+            if (key == sharp || key == standIn) continue;
+            if (key.Dpi == limits.PreviewDpi && Math.Abs(key.PageIndex - sharp.PageIndex) <= limits.PreviewKeepRadius) continue;
+            bool sameResolution = key.Dpi == sharp.Dpi && key.Effect == sharp.Effect && key.Intensity == sharp.Intensity;
+            if (sameResolution) extras.Add(raster);
+            else drop.Add(key);
+        }
+
+        // The page fetched ahead first (it is about to be needed), then the most recently shown.
+        long budget = limits.ExtraSharpBytes;
+        int recentLeft = limits.RecentSharp;
+        foreach (var raster in extras.OrderByDescending(r => r.Key == prefetch).ThenByDescending(r => r.LastShown))
+        {
+            bool isPrefetch = raster.Key == prefetch;
+            if (raster.Bytes <= budget && (isPrefetch || recentLeft > 0))
+            {
+                budget -= raster.Bytes;
+                if (!isPrefetch) recentLeft--;
+            }
+            else drop.Add(raster.Key);
+        }
+        return drop;
+    }
+
+    /// <summary>
+    /// Whether to fetch the next page's sharp raster ahead: the view has reached the lower part of
+    /// the page, or the passage being read has. Fetched then, the next page is sharp when reading
+    /// turns to it rather than a blurred stand-in for the length of a render.
+    /// </summary>
+    /// <param name="pageHeight">The page's height in points.</param>
+    /// <param name="visibleBottom">The bottom of the region in view, in page points.</param>
+    /// <param name="readingBottom">The bottom of what is being read on this page, in page points; null when nothing is.</param>
+    /// <param name="fraction">How far down the page counts as near its end.</param>
+    public static bool NearPageEnd(double pageHeight, double visibleBottom, double? readingBottom, double fraction = 0.6)
+    {
+        if (pageHeight <= 0) return false;
+        double threshold = pageHeight * fraction;
+        return visibleBottom >= threshold || readingBottom is { } r && r >= threshold;
     }
 }

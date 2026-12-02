@@ -221,6 +221,116 @@ public sealed class PageRasterSourceTests
         source.Dispose();   // twice is harmless
     }
 
+    [Fact]
+    public async Task APageFetchedAhead_IsRenderedOnlyAfterEverythingWanted()
+    {
+        string path = SyntheticPdf.WriteSingleColumn(SyntheticPdf.TempPath("raster-prefetch"), Lines, pageCount: 4);
+        var factory = new GatedFactory();
+        using var source = await PageRasterSource.OpenAsync(path, factory: factory);
+        using var receiver = new Receiver(source);
+        factory.Service!.Release.Set();
+
+        source.Request([Key(0), Key(1)], [Key(2), Key(1)]);
+        receiver.WaitFor(3);
+        await Task.Delay(150);   // a key asked for in both lists would arrive twice now
+
+        Assert.Equal([Key(0), Key(1), Key(2)], receiver.Delivered);
+    }
+
+    [Fact]
+    public async Task APageFetchedAhead_GivesWayAtOnce_ToThePageTheReaderTurnedTo()
+    {
+        // The next page is being fetched ahead when the reader jumps elsewhere: the jump's page is
+        // rendered first, then the fetch ahead starts again. Without that the page on screen
+        // waited behind a page nobody was looking at.
+        string path = SyntheticPdf.WriteSingleColumn(SyntheticPdf.TempPath("raster-preempt"), Lines, pageCount: 6);
+        var factory = new GatedFactory { Tiled = true, GatePage = 2 };
+        using var source = await PageRasterSource.OpenAsync(path, factory: factory);
+        using var receiver = new Receiver(source);
+
+        source.Request([], [Key(2)]);
+        Assert.True(factory.Service!.Entered.Wait(10000), "the fetch ahead never started");
+        source.Request([Key(5)], [Key(2)]);
+        receiver.WaitFor(1);
+        // Page 5 arrived although page 2 never got past the gate.
+        Assert.Equal([Key(5)], receiver.Delivered);
+
+        factory.Service.Release.Set();
+        receiver.WaitFor(2);
+        Assert.Equal([Key(5), Key(2)], receiver.Delivered);
+        Assert.Equal([2, 5, 2], factory.Service.Rendered);
+    }
+
+    [Fact]
+    public async Task APageFetchedAhead_CarriesOn_WhenNothingElseIsWanted()
+    {
+        string path = SyntheticPdf.WriteSingleColumn(SyntheticPdf.TempPath("raster-prefetch-keep"), Lines, pageCount: 4);
+        var factory = new GatedFactory { Tiled = true };
+        using var source = await PageRasterSource.OpenAsync(path, factory: factory);
+        using var receiver = new Receiver(source);
+
+        source.Request([], [Key(2)]);
+        Assert.True(factory.Service!.Entered.Wait(10000), "the fetch ahead never started");
+        source.Request([], [Key(2), Key(3)]);
+        factory.Service.Release.Set();
+        receiver.WaitFor(2);
+
+        Assert.Equal([Key(2), Key(3)], receiver.Delivered);
+        Assert.Equal([2, 3], factory.Service.Rendered);
+    }
+
+    private static readonly RasterRetentionLimits Limits = new(PreviewDpi: 72, PreviewKeepRadius: 4, RecentSharp: 2, ExtraSharpBytes: 100);
+
+    private static PageRasterKey Sharp(int page, int dpi = 340) => Key(page, dpi, intensity: 0f);
+
+    private static HeldRaster Held(int page, int dpi, long bytes = 10, long shown = 0) => new(Sharp(page, dpi), bytes, shown);
+
+    [Fact]
+    public void Retention_KeepsThePageShown_ItsStandIn_NearbyPreviews_AndTheMostRecentPagesAtTheSameResolution()
+    {
+        HeldRaster[] held =
+        [
+            Held(5, 340), Held(5, 200), Held(4, 72), Held(9, 72), Held(10, 72),
+            Held(4, 340, shown: 7), Held(3, 340, shown: 5), Held(2, 340, shown: 6), Held(6, 200, shown: 9),
+        ];
+
+        var drop = PageRasterRetention.ToDrop(held, Sharp(5), standIn: Sharp(5, 200), prefetch: null, Limits);
+
+        // Page 10's preview is out of reach; page 3 is the least recently shown of three; page 6 at
+        // another resolution is no stand-in for anything.
+        Assert.Equal(new HashSet<PageRasterKey> { Sharp(10, 72), Sharp(3), Sharp(6, 200) }, drop.ToHashSet());
+        Assert.Equal(3, drop.Count);
+    }
+
+    [Fact]
+    public void Retention_KeepsThePageFetchedAhead_BeforeThePagesShownEarlier()
+    {
+        HeldRaster[] held = [Held(5, 340), Held(6, 340, bytes: 60), Held(4, 340, bytes: 30, shown: 9), Held(3, 340, bytes: 30, shown: 8)];
+
+        var drop = PageRasterRetention.ToDrop(held, Sharp(5), standIn: null, prefetch: Sharp(6), Limits);
+
+        // 60 for the page ahead and 30 for the latest page shown: another 30 would exceed 100.
+        Assert.Equal([Sharp(3)], drop);
+    }
+
+    [Fact]
+    public void Retention_NeverDropsThePageShown_HoweverLarge()
+    {
+        HeldRaster[] held = [Held(5, 340, bytes: 1_000), Held(4, 340, bytes: 1_000, shown: 3)];
+
+        var drop = PageRasterRetention.ToDrop(held, Sharp(5), standIn: null, prefetch: null, Limits);
+
+        Assert.Equal([Sharp(4)], drop);
+    }
+
+    [Theory]
+    [InlineData(500, null, false)]
+    [InlineData(650, null, true)]   // the view has reached the lower part of the page
+    [InlineData(300, 650.0, true)]   // the reading has, though the view is higher up
+    [InlineData(300, 400.0, false)]
+    public void TheNextPage_IsFetchedAhead_NearThePagesEnd(double visibleBottom, double? readingBottom, bool expected)
+        => Assert.Equal(expected, PageRasterRetention.NearPageEnd(1000, visibleBottom, readingBottom));
+
     /// <summary>
     /// Wraps the real renderer so a test can hold a render in progress and see which pages were
     /// rendered. It does not offer the tiled renderer, so a render in progress cannot be cancelled:
@@ -234,16 +344,26 @@ public sealed class PageRasterSourceTests
 
         public int? FailPage { get; init; }
 
+        /// <summary>Offer the tiled renderer, so a render held at the gate can be cancelled.</summary>
+        public bool Tiled { get; init; }
+
+        /// <summary>With the tiled renderer, only this page waits at the gate; null for every page.</summary>
+        public int? GatePage { get; init; }
+
         public IPdfService CreatePdfService(string filePath, string? password = null)
-            => Service = new GatedService(_inner.CreatePdfService(filePath, password), FailPage);
+            => Service = Tiled
+                ? new TiledGatedService(_inner.CreatePdfService(filePath, password), FailPage, GatePage)
+                : new GatedService(_inner.CreatePdfService(filePath, password), FailPage);
 
         public IPdfTextService CreatePdfTextService() => _inner.CreatePdfTextService();
 
         public IPdfLinkService CreatePdfLinkService() => _inner.CreatePdfLinkService();
     }
 
-    private sealed class GatedService(IPdfService inner, int? failPage) : IPdfService
+    private class GatedService(IPdfService inner, int? failPage) : IPdfService
     {
+        protected IPdfService Inner => inner;
+
         private readonly List<int> _rendered = [];
 
         /// <summary>Set when the first render has started.</summary>
@@ -261,13 +381,34 @@ public sealed class PageRasterSourceTests
         public IRenderedPage RenderThumbnail(int pageIndex) => inner.RenderThumbnail(pageIndex);
         public (byte[] RgbBytes, int Width, int Height) RenderPagePixmap(int pageIndex, int targetSize) => inner.RenderPagePixmap(pageIndex, targetSize);
 
+        protected void Record(int pageIndex) { lock (_rendered) _rendered.Add(pageIndex); }
+
         public IRenderedPage RenderPage(int pageIndex, int dpi = 200)
         {
-            lock (_rendered) _rendered.Add(pageIndex);
+            Record(pageIndex);
             Entered.Set();
             Assert.True(Release.Wait(10000), "the test never released the renderer");
             if (pageIndex == failPage) throw new InvalidOperationException("This page is damaged.");
             return inner.RenderPage(pageIndex, dpi);
+        }
+    }
+
+    /// <summary>
+    /// A gated renderer offering the tiled render: a render held at the gate ends when it is
+    /// cancelled, as Core's does between bands.
+    /// </summary>
+    private sealed class TiledGatedService(IPdfService inner, int? failPage, int? gatePage)
+        : GatedService(inner, failPage), IPdfTiledRenderService
+    {
+        public IRenderedPage RenderPageTiled(int pageIndex, int dpi, int viewRotation, CancellationToken ct)
+        {
+            Record(pageIndex);
+            if (gatePage is null || gatePage == pageIndex)
+            {
+                Entered.Set();
+                Assert.True(Release.Wait(10000, ct), "the test never released the renderer");
+            }
+            return Inner.RenderPage(pageIndex, dpi);
         }
     }
 }
