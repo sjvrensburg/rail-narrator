@@ -253,6 +253,40 @@ public sealed class ClaudeTests
     }
 
     [Fact]
+    public async Task AServerErrorEndsThePassage_WithoutASecondRequest()
+    {
+        // The SDK has retried it already; another answer attempt held the passage for another
+        // round of timeouts and retries.
+        var stub = new Stub(() => Error(HttpStatusCode.InternalServerError, "api_error", "Internal server error"), () => Answer(Good));
+        var result = await Make(stub).InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Single(stub.Messages);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task AnUnansweredProbe_StandsForAWhile_ARefusedOneForGood()
+    {
+        int gets = 0;
+        var stub = new Stub(() => Answer(Good)) { OnGet = _ => { gets++; throw new HttpRequestException("connection refused"); } };
+        var interpreter = Make(stub);
+
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.Equal(1, gets);
+        Assert.Contains("Could not reach", interpreter.UnavailableReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDefaultsHoldAPassageForMinutes_NotAQuarterOfAnHour()
+    {
+        var settings = new ClaudeEndpointSettings();
+        Assert.Equal(TimeSpan.FromMinutes(2), settings.Timeout);
+        Assert.Equal(1, settings.TransportRetries);
+    }
+
+    [Fact]
     public async Task WithNoKeyAnywhere_TheClientsAreStillBuilt_AndThePassageSaysWhy()
     {
         // Claude can be chosen in Settings before a key exists; that must not stop start-up.

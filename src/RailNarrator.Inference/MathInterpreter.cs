@@ -530,6 +530,7 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
             UnavailableReason = "OpenAI needs an API key, and none is set (nor OPENAI_API_KEY).";
             return (bool)(_available = false);
         }
+        if (Environment.TickCount64 < Volatile.Read(ref _probeAgainAfter)) return false;
         try
         {
             using var response = await _http.GetAsync("models", ct).ConfigureAwait(false);
@@ -540,9 +541,17 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
         catch
         {
             UnavailableReason = EndpointRefusal.Describe(Host, null);
-            return false;   // not cached: a server that is starting up may answer later
+            // Not cached for good: a server that is starting up may answer later. For a while,
+            // though, so a hung server is not probed (and waited for) once per passage.
+            Volatile.Write(ref _probeAgainAfter, Environment.TickCount64 + (long)ProbeRetryDelay.TotalMilliseconds);
+            return false;
         }
     }
+
+    /// <summary>How long a probe that got no answer stands before the endpoint is probed again.</summary>
+    internal static readonly TimeSpan ProbeRetryDelay = TimeSpan.FromSeconds(30);
+
+    private long _probeAgainAfter;
 
     public string? UnavailableReason { get; private set; }
 
@@ -608,7 +617,16 @@ public sealed partial class OpenAiCompatibleMathInterpreter : IMathInterpreter, 
                 problems.Add(error);
                 // The endpoint's failure, as opposed to an answer that did not pass: no status at
                 // all (no connection), or a refusal that another passage will meet as well.
-                if (status is null || EndpointRefusal.IsEndpoints(status.Value)) endpointProblem = EndpointRefusal.Describe(Host, status);
+                if (status is null || EndpointRefusal.IsEndpoints(status.Value))
+                {
+                    endpointProblem = EndpointRefusal.Describe(Host, status);
+                    // No answer (no connection, or the timeout ran out) and a refused key, model or
+                    // quota are not asked again: that would wait out the same timeout or meet the
+                    // same refusal with the passage held, and the resolver reads it another way. A
+                    // server error that came back is asked once more (this client has no transport
+                    // retry of its own): a busy local server often answers the next request.
+                    if (status is null || (int)status.Value < 500) break;
+                }
                 continue;
             }
             endpointProblem = null;
