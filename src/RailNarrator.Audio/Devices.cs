@@ -177,6 +177,19 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
     private static bool _initialised;
     private static string? _initError;
     private readonly object _gate = new();
+    /// <summary>
+    /// Opening, starting, pausing, flushing and closing the stream, one at a time. Taken before
+    /// <see cref="_gate"/>, so an abort, which waits for the callback to return, can run outside
+    /// <see cref="_gate"/>: the engine reads the presented count under its own lock every frame the
+    /// window draws, and waited out each abort there.
+    /// </summary>
+    private readonly object _streamLock = new();
+    /// <summary>
+    /// While an abort runs outside <see cref="_gate"/>, the presented count as it was when the abort
+    /// began, which readers are given; otherwise -1. The count a pause keeps, so readers never see
+    /// it run on and step back.
+    /// </summary>
+    private long _heldPresented = -1;
     private readonly PortAudioNative.Callback _callback;
     private readonly PresentationClock _clock = new();
     private IntPtr _stream;
@@ -234,6 +247,7 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (Initialise() is { } error) throw new InvalidOperationException(error);
         if (!format.IsValid) throw new ArgumentException("Invalid output format.");
+        lock (_streamLock)
         lock (_gate)
         {
             CloseCore();
@@ -301,13 +315,15 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
     public double? ReportedLatencySeconds { get { lock (_gate) return _outputLatency; } }
     public bool IsRunning { get { lock (_gate) return _running; } }
     public long PresentedFrames { get { lock (_gate) return PresentedCore(); } }
-    private long PresentedCore() => _stream == IntPtr.Zero ? 0
+    private long PresentedCore() => _heldPresented >= 0 ? _heldPresented
+        : _stream == IntPtr.Zero ? 0
         : Math.Min(Interlocked.Read(ref _written), _clock.PresentedAt(PortAudioNative.Pa_GetStreamTime(_stream)));
     public long QueuedFrames { get { lock (_gate) return Math.Max(0, _written - PresentedCore()); } }
     public bool HasDrained { get { lock (_gate) return PresentedCore() >= _written; } }
 
     public void Start()
     {
+        lock (_streamLock)
         lock (_gate)
         {
             if (_stream == IntPtr.Zero) throw new InvalidOperationException("The audio device is closed.");
@@ -319,29 +335,54 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
     }
     public void Pause()
     {
-        lock (_gate)
+        lock (_streamLock)
         {
-            if (!_running || _stream == IntPtr.Zero) return;
-            long presented = PresentedCore();
-            PortAudioNative.Pa_AbortStream(_stream);
-            _running = false;
-            // The ring retains unpresented samples, even if they were already copied to a callback.
-            // Rewind the consumer so aborting does not skip those samples on resume.
-            _consumed = presented;
-            _clock.Reset(presented);
+            if (AbortOutsideGate() is not { } presented) return;
+            lock (_gate)
+            {
+                _running = false;
+                // The ring retains unpresented samples, even if they were already copied to a callback.
+                // Rewind the consumer so aborting does not skip those samples on resume.
+                _consumed = presented;
+                _clock.Reset(presented);
+                _heldPresented = -1;
+            }
         }
     }
     public void Flush()
     {
-        lock (_gate)
+        lock (_streamLock)
         {
-            if (_stream != IntPtr.Zero && _running) PortAudioNative.Pa_AbortStream(_stream);
-            _running = false;
-            _written = _consumed = 0;
-            _clock.Reset();
+            AbortOutsideGate();
+            lock (_gate)
+            {
+                _running = false;
+                _written = _consumed = 0;
+                _clock.Reset();
+                _heldPresented = -1;
+            }
         }
     }
-    public void Close() { lock (_gate) CloseCore(); }
+    /// <summary>
+    /// Aborts a running stream with <see cref="_gate"/> free, readers given the presented count as
+    /// it was when the abort began. Returns that count, or null when the stream was not running.
+    /// The caller holds <see cref="_streamLock"/> and, under <see cref="_gate"/>, ends the hold.
+    /// </summary>
+    private long? AbortOutsideGate()
+    {
+        IntPtr stream;
+        long presented;
+        lock (_gate)
+        {
+            if (!_running || _stream == IntPtr.Zero) return null;
+            presented = PresentedCore();
+            _heldPresented = presented;
+            stream = _stream;
+        }
+        PortAudioNative.Pa_AbortStream(stream);
+        return presented;
+    }
+    public void Close() { lock (_streamLock) lock (_gate) CloseCore(); }
     private void CloseCore()
     {
         if (_stream != IntPtr.Zero)
@@ -355,17 +396,28 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
         _outputLatency = null;
         _clock.Reset();
     }
+    /// <remarks>
+    /// Waits until a useful amount fits, two callback periods or the whole write if it is smaller,
+    /// sleeping about as long as the device takes to present what is missing. Returning as soon as
+    /// one frame fitted woke the writer a thousand times a second in steady state to write a few
+    /// dozen frames, each time after converting a whole chunk.
+    /// </remarks>
     public int Write(ReadOnlySpan<byte> pcm, int frames)
     {
         if (frames <= 0) return 0;
         long deadline = Environment.TickCount64 + 5000;
         while (true)
         {
+            int sleepMilliseconds;
             lock (_gate)
             {
                 if (!_running || _stream == IntPtr.Zero) return 0;
+                int offered = Math.Min(frames, pcm.Length / _bytesPerFrame);
+                if (offered <= 0) return 0;
                 int available = (int)Math.Max(0, _capacityFrames - (_written - PresentedCore()));
-                int count = Math.Min(Math.Min(frames, pcm.Length / _bytesPerFrame), available);
+                int wanted = Math.Min(offered, FramesPerBuffer * 2);
+                int count = available >= wanted ? Math.Min(offered, available) : 0;
+                sleepMilliseconds = Math.Clamp((int)Math.Ceiling((wanted - available) * 1000.0 / Math.Max(1, _sampleRate)), 1, 20);
                 if (count > 0)
                 {
                     int first = (int)(_written % _capacityFrames);
@@ -383,7 +435,7 @@ public sealed class PortAudioOutputDevice : IAudioOutputDevice
                 DeviceFailed?.Invoke(detail);
                 throw new IOException(detail);
             }
-            Thread.Sleep(1);
+            Thread.Sleep(sleepMilliseconds);
         }
     }
     private unsafe int Render(IntPtr input, IntPtr output, CULong frames, ref PortAudioNative.CallbackTimes times, CULong flags, IntPtr userData)
@@ -476,15 +528,26 @@ public sealed class FakeAudioOutputDevice : IAudioOutputDevice
     /// <summary>Times <see cref="Flush"/> was called — a seek must flush, and a stale generation must too.</summary>
     public int FlushCount { get; private set; }
 
+    /// <summary>Times <see cref="Open"/> was called: a load in the format already open must not open again.</summary>
+    public int OpenCount { get; private set; }
+
+    /// <summary>Times <see cref="Enumerate"/> was called.</summary>
+    public int EnumerateCount { get; private set; }
+
     public event Action<string>? DeviceFailed;
 
-    public IReadOnlyList<AudioDeviceInfo> Enumerate() => Devices;
+    public IReadOnlyList<AudioDeviceInfo> Enumerate()
+    {
+        lock (_gate) EnumerateCount++;
+        return Devices;
+    }
 
     public void Open(string deviceId, AudioFormat format)
     {
         if (FailOpenWith is { } reason) throw new InvalidOperationException(reason);
         lock (_gate)
         {
+            OpenCount++;
             _format = format;
             _opened = true;
             _buffer.Clear();
@@ -510,7 +573,17 @@ public sealed class FakeAudioOutputDevice : IAudioOutputDevice
         }
     }
 
-    public void Pause() { lock (_gate) { _running = false; SettleAutoAdvance(); } }
+    /// <summary>
+    /// How long <see cref="Pause"/> takes after the clock has stopped, as a real stream's abort
+    /// waits for its callback to return. The presented count can be read meanwhile.
+    /// </summary>
+    public TimeSpan PauseLatency { get; set; }
+
+    public void Pause()
+    {
+        lock (_gate) { _running = false; SettleAutoAdvance(); }
+        if (PauseLatency > TimeSpan.Zero) Thread.Sleep(PauseLatency);
+    }
 
     public void Flush()
     {
