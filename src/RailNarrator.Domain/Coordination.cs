@@ -592,7 +592,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         if (_plan is null) return;
         int index = _plan.Segments.ToList().FindIndex(s => s.Id == segmentId);
         if (index < 0) return;
-        long gen = AdvanceGeneration();
+        long gen = AdvanceGeneration(cancelUnwanted: false);
         MarkStartPending(gen);
         try
         {
@@ -600,6 +600,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             // a pause in following from browsing ends here rather than leaving the view where it was
             // while the reading starts somewhere else.
             lock (_gate) { _seekIndex = index; _seekGeneration = gen; _followSuspended = false; }
+            // With the target recorded, what is in flight is judged by where the reading is going:
+            // the target and the passage after it go on; overtaken seeks' work stops now.
+            CancelUnwantedPreparations();
             Publish(PlaybackState.Seeking, "Seeking");
             await _audio.StopAsync(ct).ConfigureAwait(false);
             lock (_gate)
@@ -1423,10 +1426,13 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     private bool IsWantedCore(InflightPreparation entry, int behind, int ahead, out NarrationSegment? current)
     {
         current = null;
-        if (_plan is not { } plan || _segmentIndex < 0 || plan.SegmentCount == 0) return false;
+        // A seek in flight reads from its target: judged by the passage being left, a click on a
+        // passage the lookahead is synthesising threw that synthesis away and began it again.
+        int position = StepOriginCore();
+        if (_plan is not { } plan || position < 0 || plan.SegmentCount == 0) return false;
         if (!string.Equals(_options.VoiceId, entry.Voice, StringComparison.Ordinal)) return false;
-        int first = Math.Max(0, _segmentIndex - behind);
-        int last = Math.Min(plan.SegmentCount - 1, _segmentIndex + ahead);
+        int first = Math.Max(0, position - behind);
+        int last = Math.Min(plan.SegmentCount - 1, position + ahead);
         var wanted = entry.Segment;
         for (int i = first; i <= last; i++)
         {
@@ -2347,7 +2353,11 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         SnapshotChanged?.Invoke(snap);
     }
 
-    private long AdvanceGeneration()
+    /// <param name="cancelUnwanted">
+    /// False for a seek, which cancels what it does not want itself once its target is recorded
+    /// (<see cref="StepOriginCore"/>): judged before, "wanted" meant near the passage being left.
+    /// </param>
+    private long AdvanceGeneration(bool cancelUnwanted = true)
     {
         CancellationTokenSource overtaken;
         long generation;
@@ -2365,7 +2375,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         overtaken.Cancel();
         // Preparations in flight are not all thrown away: one for the passage being read, or the
         // next, in the same words and voice, is what the new generation will ask for first.
-        CancelUnwantedPreparations();
+        if (cancelUnwanted) CancelUnwantedPreparations();
         return generation;
     }
 

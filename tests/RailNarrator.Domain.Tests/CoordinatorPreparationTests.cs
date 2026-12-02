@@ -224,6 +224,30 @@ public sealed class CoordinatorPreparationTests
         Assert.Equal(1, tts.RequestsFor(second));
     }
 
+    [Fact]
+    public async Task ASeekToAPassageTheLookaheadIsSynthesising_JoinsThatSynthesis()
+    {
+        // "Wanted" was judged at the passage being left (the one read and the next), so a click on
+        // a passage further ahead cancelled its synthesis and began it again.
+        var plan = PlanWith(6);
+        string fourth = plan.Segments[3].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, fourth);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 4, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing && tts.RequestsFor(fourth) >= 1, "reading, and the fourth passage under way");
+
+        var seek = coordinator.GoToSegmentAsync(plan.Segments[3].Id);
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await seek.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(plan.Segments[3].Id, transport.Loaded[^1].SegmentId);
+        Assert.Equal(1, tts.RequestsFor(fourth));
+    }
+
     // ---- maths interpreted ahead, several at a time -------------------------------------
 
     /// <summary>Interprets every pending passage after the test releases it, counting how many it holds at once.</summary>
