@@ -315,6 +315,57 @@ public sealed class WordHighlightTests
         Assert.True(aligner.WarmedBeforeFirstCall);
     }
 
+    private sealed class MemoryStore : ISpeechAssetStore
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (SpeechAsset Asset, byte[] Pcm)> _items = new(StringComparer.Ordinal);
+        public IReadOnlyList<SpeechAsset> Assets => _items.Values.Select(v => v.Asset).ToList();
+        public Task<SpeechAsset?> TryGetAsync(string assetId, CancellationToken ct = default)
+            => Task.FromResult(_items.TryGetValue(assetId, out var v) ? v.Asset : null);
+        public Task StoreAsync(SpeechAsset asset, ReadOnlyMemory<byte> pcm, CancellationToken ct = default)
+        {
+            _items[asset.Id] = (asset, pcm.ToArray());
+            return Task.CompletedTask;
+        }
+        public Task<ReadOnlyMemory<byte>?> TryLoadPcmAsync(string assetId, CancellationToken ct = default)
+            => Task.FromResult(_items.TryGetValue(assetId, out var v) ? (ReadOnlyMemory<byte>?)v.Pcm : null);
+        public Task InvalidateAsync(string documentContentHash, CancellationToken ct = default) { _items.Clear(); return Task.CompletedTask; }
+    }
+
+    /// <summary>
+    /// A cached passage already timed by this aligner on this audio is not aligned again, and does
+    /// not start the aligner to find that out: the start-up (half a minute for the real worker) was
+    /// awaited before the check that it was not needed.
+    /// </summary>
+    [Fact]
+    public async Task ACachedPassageAlreadyAligned_DoesNotStartTheAligner()
+    {
+        var plan = await Plan("The small dog saw the small dog today.");
+        var store = new MemoryStore();
+        // Long enough for every word the test aligner places, twelve thousand frames apart.
+        var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true, TimingFactory: EngineWords, FixedFrameCount: 240_000));
+
+        // A first session aligns the passage and stores the timing with it.
+        var first = new TestAligner();
+        await using (var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(), store, aligner: first))
+        {
+            await coordinator.LoadPlanAsync(plan);
+            await WaitUntil(() => store.Assets.Any(a => a.TimingProvenance == TimingProvenance.ForcedAlignment), "the aligned passage to be stored");
+        }
+
+        // A second session prefers the engine's timing, so nothing starts the aligner at load.
+        var second = new TestAligner();
+        var transport = new FakeAudioTransport();
+        await using var again = new NarrationCoordinator(tts, transport, store,
+            options: NarrationCoordinatorOptions.Default with { WordTiming = WordTimingSource.Engine }, aligner: second);
+        await again.LoadPlanAsync(plan);
+        await again.PlayAsync();
+        Assert.Equal(TimingProvenance.ForcedAlignment, Assert.Single(transport.Loaded).Asset.TimingProvenance);
+        await Task.Delay(200);
+
+        Assert.Equal(0, second.WarmUps);
+        Assert.Equal(0, second.Calls);
+    }
+
     [Fact]
     public void EngineWordCues_TakeTheScriptsWords_AndTwoNamesOfOneLetterBecomeOneCue()
     {
