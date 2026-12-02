@@ -68,7 +68,15 @@ public sealed class PdfSurface : Control
     // they are drawn (FilteredPageDraw). Touched on the UI thread only.
     private readonly Dictionary<PageRasterKey, Shared<SkiaSharp.SKImage>> _rasters = [];
     private readonly Dictionary<PageRasterKey, string> _failed = [];
+    // For each raster held, its size in memory and when it was last drawn (a counter, larger is
+    // later): what PageRasterRetention keeps recent pages by.
+    private readonly Dictionary<PageRasterKey, (long Bytes, long Shown)> _rasterUse = [];
+    private long _drawCounter;
     private PageRasterKey[] _requested = [];
+    private PageRasterKey[] _requestedAhead = [];
+    // The bottom of the passage last followed, in page points, and its page: when reading nears the
+    // end of the page, the next page's sharp raster is fetched ahead.
+    private (int Page, double Bottom)? _readingBottom;
     // When the page shown was turned to, for the opt-in log of how long it took to become sharp.
     private long _pageShownAt;
     private ViewZoom _magnification = new();
@@ -140,11 +148,44 @@ public sealed class PdfSurface : Control
                 if (viewModel.FitWidth) FitToWidth();
                 else _magnification.Pin();
             }
-            InvalidateVisual();
+            // A new snapshot: reading may have started (the frame loop runs while it plays), and the
+            // outline of a passage being prepared may have come or gone. Every snapshot during
+            // playback comes through here, so the page is repainted only when that outline changed.
+            if (e.PropertyName == nameof(MainViewModel.Playback))
+            {
+                RequestFrame();
+                string? preparing = viewModel.Playback.Preparation?.SegmentId;
+                if (preparing != _paintedPreparingSegmentId) InvalidateVisual();
+            }
+            // Only what the paint reads from the view model repaints the page. Any property used
+            // to, and the playback snapshot changes every frame while reading. The rest of what is
+            // drawn arrives by method (highlights, colour filter, highlight style), by
+            // InvalidateSurface (annotations, selection) or by the theme (ActualThemeVariantChanged).
+            if (e.PropertyName is { } name && PaintedProperties.Contains(name)) InvalidateVisual();
         };
         _magnification = new ViewZoom(viewModel.FitWidth, viewModel.Zoom);
         RequestFrame();
     }
+
+    /// <summary>
+    /// The view model's properties the paint reads (Render and the Draw methods), so a change to
+    /// one repaints the page. Add to it when the paint reads another, or the page shows it stale.
+    /// </summary>
+    private static readonly HashSet<string> PaintedProperties =
+    [
+        nameof(MainViewModel.Zoom),
+        nameof(MainViewModel.FitWidth),
+        nameof(MainViewModel.AnnotateMode),
+        nameof(MainViewModel.ActiveTool),
+        nameof(MainViewModel.ShowAnnotations),
+        nameof(MainViewModel.ExpandAllNotes),
+        nameof(MainViewModel.AnnotationLayer),
+        nameof(MainViewModel.ReviewSession),
+        nameof(MainViewModel.NoteTarget),
+        nameof(MainViewModel.MarkupPreview),
+        nameof(MainViewModel.MarkupPreviewPage),
+        nameof(MainViewModel.Plan),   // the source map DrawPreparing reads comes with the plan
+    ];
 
     public void Detach()
     {
@@ -156,6 +197,12 @@ public sealed class PdfSurface : Control
         _viewModel = null;
     }
 
+    /// <summary>
+    /// Asks for the next frame, if one is not already asked for. The loop runs only while there is
+    /// something to animate (<see cref="NeedsFrames"/>); anything that starts something does call
+    /// this: a snapshot (reading started, a passage is being prepared), a camera request (a glide)
+    /// and attaching the view model. Idle, it used to run at the display's rate for nothing.
+    /// </summary>
     private void RequestFrame()
     {
         if (_frameRequested || _viewModel is null || TopLevel.GetTopLevel(this) is not { } top) return;
@@ -163,7 +210,7 @@ public sealed class PdfSurface : Control
         top.RequestAnimationFrame(time =>
         {
             _frameRequested = false;
-            if (_viewModel is null) return;
+            if (_viewModel is null) { _lastFrameTime = null; return; }
             _viewModel.Coordinator.Tick();
             // The compositor's frame time, not a clock read here: see CameraGlide.
             double dt = _lastFrameTime is { } last ? (time - last).TotalSeconds : 0;
@@ -183,8 +230,31 @@ public sealed class PdfSurface : Control
             StepGlide(dt);
             ShowPreparingPassage();
             if (_viewModel.IsPreparing) InvalidateVisual();   // the preparing outline pulses
-            RequestFrame();
+            if (NeedsFrames()) RequestFrame();
+            else
+            {
+                // Stopped: the next frame, whenever it comes, is not a glide step over the idle time
+                // (CameraGlide clamps it, but it is still not the frame interval) nor a stall to log.
+                _lastFrameTime = null;
+                _lastFrameCounters = null;
+            }
         });
+    }
+
+    /// <summary>
+    /// Whether the frame loop must keep running: audio is playing (the coordinator's clock is read
+    /// and the camera follows it each frame), a start is being prepared (the outline pulses and the
+    /// passage is brought into view) or the camera is gliding. The coordinator's own snapshot is
+    /// read, not the view model's copy, which is posted to this thread after it.
+    /// </summary>
+    private bool NeedsFrames()
+    {
+        if (_viewModel is not { } vm) return false;
+        if (_glideTarget is not null) return true;
+        var snapshot = vm.Coordinator.Snapshot;
+        return snapshot.IsAudible || snapshot.Preparation is not null || vm.IsPreparing
+            // One more frame after a preparation ends, so ShowPreparingPassage forgets it.
+            || _shownPreparingSegmentId is not null;
     }
 
     private void OnInvalidate()
@@ -235,8 +305,11 @@ public sealed class PdfSurface : Control
         _source = null;
         foreach (var image in _rasters.Values) image.Release();
         _rasters.Clear();
+        _rasterUse.Clear();
         _failed.Clear();
         _requested = [];
+        _requestedAhead = [];
+        _readingBottom = null;
         _previewRenderTime = TimeSpan.Zero;
     }
 
@@ -406,6 +479,7 @@ public sealed class PdfSurface : Control
     private void OnCameraRequested(FollowTarget target)
     {
         if (target.CueRects.Count == 0 || _source is null) return;
+        _readingBottom = (target.PageIndex, target.CueRects.Max(r => r.Bottom));
         // Reading moved to another page: show it, then place the cue on it at once. There is nothing
         // to glide from: the old page's position means nothing on the new one.
         bool newPage = target.PageIndex != CurrentPage;
@@ -445,12 +519,17 @@ public sealed class PdfSurface : Control
                 // than restarting it, which is what turns word-by-word targets into one steady pan.
                 _glideTarget = destination;
                 _glideSeconds = decision.GlideSeconds;
+                RequestFrame();   // the glide moves frame by frame
             }
         }
         FollowLog.Write(target.PageIndex, target.CueRects, visible, decision, Bounds, Zoom, (beforeX, beforeY), (_offsetX, _offsetY));
     }
 
     private string? _shownPreparingSegmentId;
+
+    // The passage whose preparing outline the last paint drew (null for none), so a snapshot
+    // repaints the page only when that changes.
+    private string? _paintedPreparingSegmentId;
 
     /// <summary>
     /// When a start has to wait for a passage (Next or Previous across a page, a click after
@@ -569,29 +648,54 @@ public sealed class PdfSurface : Control
         return best;
     }
 
+    /// <summary>What is kept besides the page shown: previews near it, and a few sharp pages within a memory budget.</summary>
+    private static readonly RasterRetentionLimits Retention = RasterRetentionLimits.Default with
+    {
+        PreviewDpi = PreviewDpi,
+        PreviewKeepRadius = PreviewKeepRadius,
+    };
+
+    /// <summary>
+    /// The next page's sharp raster, when it is worth fetching ahead: the view or the reading has
+    /// reached the lower part of the page shown. Null otherwise, or on the last page.
+    /// </summary>
+    private PageRasterKey? AheadKey(PageRasterSource source)
+    {
+        int next = CurrentPage + 1;
+        if (next >= source.PageCount || Zoom <= 0) return null;
+        var (_, pageH) = source.PageSize(CurrentPage);
+        double visibleBottom = (Bounds.Height - _offsetY) / Zoom;
+        double? readingBottom = _readingBottom is { } r && r.Page == CurrentPage ? r.Bottom : null;
+        return PageRasterRetention.NearPageEnd(pageH, visibleBottom, readingBottom) ? SharpKey(next) : null;
+    }
+
     /// <summary>
     /// Drops the rasters that are no longer worth their memory and tells the rasteriser what is
-    /// missing: the page shown first, then previews of its neighbours. Called from the paint, which
-    /// is where the page, zoom, filter and what has arrived are all known; it is a few dictionary
-    /// lookups, and it only talks to the rasteriser when the list changes.
+    /// missing: the page shown first, then previews of its neighbours, and last, when reading is
+    /// near the page's end, the next page sharp. Called from the paint, which is where the page,
+    /// zoom, filter and what has arrived are all known; it is a few dictionary lookups, and it only
+    /// talks to the rasteriser when the list changes.
     /// </summary>
+    /// <remarks>
+    /// The page turned from is kept sharp, with one more before it, while they fit the memory budget
+    /// (<see cref="PageRasterRetention"/>), and the next page is fetched ahead at the same resolution
+    /// before reading reaches it. A page turn used to drop the sharp page at once and show the new
+    /// one from its 72 dpi preview, blurred, for the length of a render.
+    /// </remarks>
     private void PrepareRasters()
     {
         if (_source is not { } source) return;
         var sharp = SharpKey(CurrentPage);
+        var ahead = AheadKey(source);
 
-        // Kept: the sharp page; a stand-in for it until it arrives; previews near the page shown.
         PageRasterKey? standIn = _rasters.ContainsKey(sharp) ? null : BestRaster()?.Key;
-        List<PageRasterKey>? drop = null;
-        foreach (var key in _rasters.Keys)
+        var held = _rasters.Keys.Select(k => _rasterUse.TryGetValue(k, out var use)
+            ? new HeldRaster(k, use.Bytes, use.Shown) : new HeldRaster(k, 0, 0));
+        foreach (var key in PageRasterRetention.ToDrop(held.ToList(), sharp, standIn, ahead, Retention))
         {
-            if (key == sharp || key == standIn) continue;
-            bool nearbyPreview = key.Dpi == PreviewDpi && Math.Abs(key.PageIndex - CurrentPage) <= PreviewKeepRadius;
-            if (!nearbyPreview) (drop ??= []).Add(key);
+            if (_rasters.Remove(key, out var image)) image.Release();
+            _rasterUse.Remove(key);
         }
-        if (drop is not null)
-            foreach (var key in drop)
-                if (_rasters.Remove(key, out var image)) image.Release();
 
         var wanted = new List<PageRasterKey>(2 + PreviewOffsets.Length);
         if (!_rasters.ContainsKey(sharp) && !_failed.ContainsKey(sharp))
@@ -610,9 +714,11 @@ public sealed class PdfSurface : Control
             var preview = PreviewKey(page);
             if (!_rasters.ContainsKey(preview) && !_failed.ContainsKey(preview)) wanted.Add(preview);
         }
-        if (wanted.SequenceEqual(_requested)) return;
+        PageRasterKey[] fetchAhead = ahead is { } next && !_rasters.ContainsKey(next) && !_failed.ContainsKey(next) ? [next] : [];
+        if (wanted.SequenceEqual(_requested) && fetchAhead.SequenceEqual(_requestedAhead)) return;
         _requested = [.. wanted];
-        source.Request(_requested);
+        _requestedAhead = fetchAhead;
+        source.Request(_requested, _requestedAhead);
     }
 
     /// <summary>
@@ -656,6 +762,7 @@ public sealed class PdfSurface : Control
             }
             if (_rasters.Remove(key, out var previous)) previous.Release();
             _rasters[key] = bitmap;
+            _rasterUse[key] = ((long)bitmap.Value.Width * bitmap.Value.Height * 4, 0);
             InvalidateVisual();
         });
     }
@@ -683,7 +790,12 @@ public sealed class PdfSurface : Control
             {
                 var destination = new Rect(_offsetX, _offsetY, pageW * Zoom, pageH * Zoom);
                 if (BestRaster() is { } raster)
-                    context.Custom(new FilteredPageDraw(bounds, raster.Image.AddReference(), _pageFilter?.AddReference(), destination));
+                {
+                    if (_rasterUse.TryGetValue(raster.Key, out var use)) _rasterUse[raster.Key] = (use.Bytes, ++_drawCounter);
+                    // The raster made for this zoom is drawn near one to one: no mipmaps to build or sample.
+                    bool exact = raster.Key == SharpKey(CurrentPage);
+                    context.Custom(new FilteredPageDraw(bounds, raster.Image.AddReference(), _pageFilter?.AddReference(), destination, exact));
+                }
                 else
                 {
                     // Nothing of this page has been rendered yet: blank paper in the filter's
@@ -834,6 +946,7 @@ public sealed class PdfSurface : Control
     /// </summary>
     private void DrawPreparing(DrawingContext context)
     {
+        _paintedPreparingSegmentId = _viewModel?.Playback.Preparation?.SegmentId;
         if (_viewModel?.Playback.Preparation is not { } preparation) return;
         if (_viewModel.Coordinator.Scheduler?.SourceMap is not { } map) return;
         if (map.Segment(preparation.SegmentId) is not { } segment) return;
