@@ -386,7 +386,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
                 PlaybackRate: settings.PlaybackRate,
                 FollowMode: settings.FollowMode,
                 RequestTimings: settings.WordHighlighting,
-                WordTiming: settings.WordTiming),
+                WordTiming: settings.WordTiming,
+                // A hosted service answers several passages at once; a local model serving one
+                // request at a time would only queue them, and slow the passage being waited for.
+                InterpretConcurrency: settings.MathLlmProvider is LlmProvider.Anthropic or LlmProvider.OpenAi ? 3 : 1),
             aligner: aligner,
             resolver: segmentResolver);
 
