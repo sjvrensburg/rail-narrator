@@ -46,6 +46,43 @@ public static class CacheKey
             options.AnalyzerId, ((int)options.Ocr).ToString(), options.AnalysisRenderSize.ToString(),
             options.DeskewLines.ToString(), options.ExtractorVersion, FilterBits(filters));
 
+    /// <summary>
+    /// The reading units a builder makes from an extraction, without making them: the extraction's own
+    /// key (<paramref name="extractionKey"/>, which names the document's bytes, the analyser, OCR,
+    /// filters and the backend), the builder's options, region overrides included, and the code
+    /// (<see cref="NarrationVersions.ProsePipeline"/>, which covers unit building, and this assembly's
+    /// version as a backstop). Stamped into a plan's header (<see cref="NarrationPlanHeader.UnitsKey"/>)
+    /// so a reopen finds its plan before the pages are read.
+    /// </summary>
+    public static string ForReadingUnits(string extractionKey, ReadingUnitBuilderOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var sb = new StringBuilder();
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            // A record's text lists every scalar option, so a new one is keyed without anyone
+            // remembering to; collections print as their type and are written out below.
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            sb.Append((options with { PronunciationDictionary = null, Overrides = null }).ToString());
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        foreach (var (word, spoken) in (options.PronunciationDictionary ?? new Dictionary<string, string>())
+                     .OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            sb.Append("␟pron=").Append(word).Append('=').Append(spoken);
+        foreach (var o in options.Overrides ?? [])
+            sb.Append("␟override=").Append(o.PageIndex).Append(',')
+              .Append(o.Region.Left.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(o.Region.Top.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(o.Region.Right.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(o.Region.Bottom.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(o.TreatAsMaths ? 'm' : 'p');
+        string code = typeof(CacheKey).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+        return Compose("units", extractionKey, NarrationVersions.ProsePipeline, code, Sha256Hex(sb.ToString()));
+    }
+
     /// <summary>A maths transcription: the crop, its source anchor, and the prompt/model that read it.</summary>
     public static string ForMathTranscription(
         string documentContentHash, ExtractionIdentity extraction, string anchorId, string cropHash,

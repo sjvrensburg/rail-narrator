@@ -249,6 +249,14 @@ public sealed record NarrationSegment(
 /// <see cref="NarrationPlanHeader.ModelRevision"/> is deliberately not an input: it records which
 /// model produced the segments, it does not choose one.
 /// </param>
+/// <param name="UnitsKey">
+/// The key of the inputs the plan's reading units were built from (<see cref="CacheKey.ForReadingUnits"/>:
+/// the extraction's cache key, the unit builder's options and the code), so a reopen can take the plan
+/// and its units without reading the pages or building the units again. Empty when not known — a plan
+/// from before it existed, one built from a snapshot that was not cached (a degraded extraction), or
+/// one rebuilt by a maths regeneration — and an empty key never matches: the plan is then checked the
+/// old way, against units built from the pages, and stamped once it passes.
+/// </param>
 public sealed record NarrationPlanHeader(
     string PlanId,
     ExtractionIdentity Extraction,
@@ -257,7 +265,8 @@ public sealed record NarrationPlanHeader(
     string PromptVersion,
     string? ModelRevision,
     NarrationFilterSettings FilterSettings,
-    string InputFingerprint = "");
+    string InputFingerprint = "",
+    string UnitsKey = "");
 
 /// <summary>
 /// Which content classes are narrated. Every exclusion is an inspectable rule, never a silent
@@ -342,6 +351,19 @@ public sealed record NarrationPlan(
     public bool Matches(ExtractionIdentity extraction, string? inputFingerprint = null)
         => Header.Extraction == extraction
            && (inputFingerprint is null || string.Equals(Header.InputFingerprint, inputFingerprint, StringComparison.Ordinal));
+
+    /// <summary>
+    /// True when this plan, units and all, can be used before the pages are read: its units were
+    /// built from the inputs <paramref name="unitsKey"/> names (<see cref="CacheKey.ForReadingUnits"/>),
+    /// and the planner's options and filters in force now give the fingerprint it was built with.
+    /// The same test as <see cref="Matches"/> with units built afresh, except that the units are taken
+    /// on the key's word instead of being built to be compared.
+    /// </summary>
+    public bool MatchesWithoutPages(string documentContentHash, string unitsKey, NarrationPlannerOptions options, NarrationFilterSettings filters)
+        => Header.UnitsKey.Length > 0
+           && string.Equals(Header.UnitsKey, unitsKey, StringComparison.Ordinal)
+           && string.Equals(Header.Extraction.DocumentContentHash, documentContentHash, StringComparison.Ordinal)
+           && string.Equals(Header.InputFingerprint, NarrationPlanner.ComputeInputFingerprint(options, filters, Units), StringComparison.Ordinal);
 
     /// <summary>Total spoken characters — a cheap progress denominator for the UI.</summary>
     public int TotalSpokenChars => Segments.Sum(s => s.SpokenText.Length);

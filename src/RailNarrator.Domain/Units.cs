@@ -715,6 +715,9 @@ public sealed class ReadingUnitBuilder
     public ReadingUnitBuilder(ReadingUnitBuilderOptions? options = null)
         => _options = options ?? ReadingUnitBuilderOptions.Default;
 
+    /// <summary>The options this builder builds with, for <see cref="CacheKey.ForReadingUnits"/>.</summary>
+    public ReadingUnitBuilderOptions Options => _options;
+
     /// <summary>Builds units for every page in <paramref name="snapshot"/>, in reading order.</summary>
     public IReadOnlyList<ReadingUnit> Build(ExtractionSnapshot snapshot)
         => Build(snapshot, out _);

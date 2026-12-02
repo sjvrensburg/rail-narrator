@@ -2370,17 +2370,33 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
             await Task.Run(() => _services.Extraction.AttachDocument(path));
             var request = _services.CreateExtractionRequest(path);
-            // A saved narration brings its plan, so reading does not wait for the pages to be read
-            // (layout model and all, minutes on a cold cache): they are read after the document
-            // opens, for what still needs them (notes, bringing notes over), by ExtractBehindAsync.
+            // Region corrections belong to the document they were made in; reloading it applies them.
+            var overrides = hash == _overridesHash ? _overrides : [];
+            var builder = _services.CreateUnitBuilder(overrides);
+            var planner = _services.CreatePlanner();
+            var filters = _services.CurrentSettings.Filters;
+            // What the reading units would be built from, named without reading the pages. A plan
+            // stored with the same key is taken, units and all, as a saved narration's plan is:
+            // reading the snapshot back and building every unit only to compare them with the plan's
+            // took seconds on every reopen of a long document.
+            string unitsKey = CacheKey.ForReadingUnits(_services.CachedExtraction.EntryKey(request, hash), builder.Options);
+            var planBeforePages = saved is null && cachedPlan is { } candidate
+                && await Task.Run(() => candidate.MatchesWithoutPages(hash, unitsKey, planner.Options, filters))
+                ? cachedPlan
+                : null;
+            // A saved narration, or a plan that matches, brings its units, so reading does not wait for
+            // the pages to be read (layout model and all, minutes on a cold cache): they are read after
+            // the document opens, for what still needs them (notes, bringing notes over), by
+            // ExtractBehindAsync.
             ExtractionSnapshot? snapshot = null;
-            if (saved is null)
+            bool snapshotCached = false;
+            if (saved is null && planBeforePages is null)
             {
                 ReportLoading("Reading the pages");
                 // Progress is posted, so a report can land after extraction has returned — with a cache
                 // hit, after "Ready" — and overwrite the status. Reports are ignored once it is done.
                 bool extracting = true;
-                snapshot = await _services.CachedExtraction.ExtractAsync(request,
+                (snapshot, snapshotCached) = await _services.CachedExtraction.ExtractCachedAsync(request, hash,
                     new Progress<ExtractionProgress>(p => Dispatcher.UIThread.Post(() =>
                     {
                         if (extracting) ReportLoading(ExtractionStage(p.Stage), p.PagesDone, p.PagesTotal);
@@ -2398,12 +2414,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
 
             ReportLoading("Finding the reading order");
-            // Region corrections belong to the document they were made in; reloading it applies them.
-            var overrides = hash == _overridesHash ? _overrides : [];
-            var builder = _services.CreateUnitBuilder(overrides);
-            // A saved narration brings its plan, units and all: nothing is built to be thrown away.
-            var (units, diagnostics) = saved is not null
-                ? (saved.Plan.Units, (IReadOnlyList<string>)[])
+            // A saved narration or a matching plan brings its units: nothing is built to be thrown away.
+            var (units, diagnostics) = saved is not null ? (saved.Plan.Units, (IReadOnlyList<string>)[])
+                : planBeforePages is not null ? (planBeforePages.Units, (IReadOnlyList<string>)[])
                 : await Task.Run(() =>
                 {
                     var built = builder.Build(snapshot!, out var notes);
@@ -2422,27 +2435,34 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 : "Preparing narration";
             ReportLoading(planning);
 
-            var planner = _services.CreatePlanner();
-            var filters = _services.CurrentSettings.Filters;
             bool planningNow = true;
             var planProgress = new Progress<PlanningProgress>(p =>
             {
                 if (planningNow) ReportLoading(planning, p.UnitsDone, p.UnitsTotal, "passage");
             });
-            var (plan, reuseCached) = await Task.Run(async () =>
+            var (plan, storePlan) = await Task.Run(async () =>
             {
                 // A cached plan is reusable only if it was built from the inputs in force now, not
                 // merely from the same file: changed filters, maths mode or region overrides rebuild.
-                if (saved is not null) return (saved.Plan, true);
+                if (saved is not null) return (saved.Plan, false);
+                if (planBeforePages is not null) return (planBeforePages, false);
+                // Stamped with the units' key only when the snapshot is the one the extraction cache
+                // holds under it: units from a degraded extraction (OCR or the GPU unavailable) must
+                // be built again from the pages once it is not.
+                string key = snapshotCached ? unitsKey : "";
                 string fingerprint = NarrationPlanner.ComputeInputFingerprint(planner.Options, filters, units);
-                if (cachedPlan is { } c && c.Matches(snapshot!.Identity, fingerprint)) return (c, true);
+                if (cachedPlan is { } c && c.Matches(snapshot!.Identity, fingerprint))
+                    return c.Header.UnitsKey == key ? (c, false) : (c with { Header = c.Header with { UnitsKey = key } }, true);
                 var built = await planner.BuildPlanAsync(snapshot!, units, filters, progress: planProgress).ConfigureAwait(false);
-                return (built, false);
+                return (built with { Header = built.Header with { UnitsKey = key } }, true);
             });
             planningNow = false;
 
-            if (!reuseCached)
-                await _services.PlanStore.StorePlanAsync(plan);
+            // Not waited for: writing tens of megabytes held "Ready" back, and a plan not written is
+            // only planned again on the next open. The store writes plans in the order given, so a
+            // correction saved soon after is not overwritten by this one finishing late.
+            if (storePlan)
+                RunObserved(_services.PlanStore.StorePlanAsync(plan), "The narration plan could not be kept for the next open");
 
             ReportLoading("Starting the voice");
             var position = await _services.PlanStore.TryGetPositionAsync(hash);
@@ -2553,10 +2573,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     // ---- a narration saved with the document, and an audiobook from it ----------------------
 
-    /// <summary>The pages of a document opened with a saved narration, being read after it opened.</summary>
+    /// <summary>The pages of a document opened with a saved narration or a stored plan that matched, being read after it opened.</summary>
     private CancellationTokenSource? _extractingBehind;
 
-    /// <summary>True while a document opened with a saved narration has not had its pages read yet.</summary>
+    /// <summary>True while a document opened with a saved narration or a matching stored plan has not had its pages read yet.</summary>
     private bool PagesStillBeingRead => Plan is not null && _snapshot is null && _extractingBehind is not null;
 
     private const string PagesStillBeingReadMessage = "The pages are still being read; notes can be made in a moment.";
@@ -2569,13 +2589,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the pages of a document opened with its saved narration, after it opened: playing needs
+    /// Reads the pages of a document opened with its saved narration or a stored plan, after it opened: playing needs
     /// only the narration's plan, but notes need the page text. Cancelled by the next open or a close.
     /// </summary>
     private async Task ExtractBehindAsync(string path, string hash, ExtractionRequest request, CancellationToken ct)
     {
         ExtractionSnapshot snapshot;
-        try { snapshot = await _services.CachedExtraction.ExtractAsync(request, ct: ct); }
+        try { snapshot = (await _services.CachedExtraction.ExtractCachedAsync(request, hash, ct: ct)).Snapshot; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
