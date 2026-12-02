@@ -835,6 +835,178 @@ public sealed class PlaybackEngineTests
         }
     }
 
+    // ---- the device kept open, and rate changes --------------------------------------------
+
+    /// <summary>
+    /// Every seek, Next and Play from a stop loads a clip. Each load closed the stream, opened a new
+    /// one, allocated a new two-second ring and enumerated every device twice. A load in the format
+    /// already open flushes instead, which resets the clock as an open does.
+    /// </summary>
+    [Fact]
+    public async Task ALoadInTheFormatAlreadyOpen_FlushesTheDevice_RatherThanOpeningItAgain()
+    {
+        var (engine, device, _) = Load(frames: 48000);
+        await using (engine)
+        {
+            Assert.Equal(1, device.OpenCount);
+            int enumerated = device.EnumerateCount;
+            await engine.PlayAsync();
+            await WaitForQueuedAsync(engine, device, 22050);
+            device.AdvanceBySeconds(0.5);
+            int flushes = device.FlushCount;
+
+            await engine.LoadAsync("s1", SyntheticNarration.Clip("s1", 24000, 24000), SyntheticNarration.TonePcm(24000, 24000));
+
+            Assert.Equal(1, device.OpenCount);
+            Assert.True(device.FlushCount > flushes, "the old clip's audio must be flushed");
+            Assert.Equal(enumerated, device.EnumerateCount);
+            Assert.Equal(0, device.TotalWritten);
+            Assert.Equal(0.0, engine.PositionSeconds, 3);
+
+            await engine.PlayAsync();
+            await WaitForQueuedAsync(engine, device, 22050);
+            device.AdvanceBySeconds(0.25);
+            Assert.Equal("s1", engine.CurrentSegmentId);
+            Assert.Equal(0.25, engine.PositionSeconds, 2);
+        }
+    }
+
+    /// <summary>A device that failed is opened afresh at the next load, not reused.</summary>
+    [Fact]
+    public async Task AfterADeviceFailure_TheNextLoadOpensTheDeviceAgain()
+    {
+        var (engine, device, _) = Load();
+        await using (engine)
+        {
+            device.FailStartWith = "the sink went away";
+            await Assert.ThrowsAsync<InvalidOperationException>(() => engine.PlayAsync());
+            device.FailStartWith = null;
+
+            await engine.LoadAsync("s1", SyntheticNarration.Clip("s1", 24000, 24000), SyntheticNarration.TonePcm(24000, 24000));
+
+            Assert.Equal(2, device.OpenCount);
+            await engine.PlayAsync();
+            Assert.Equal(PlaybackState.Playing, engine.State);
+        }
+    }
+
+    /// <summary>
+    /// The device rate does not change with the speed, so a rate change stretches the clips kept at
+    /// the device rate and does not resample them from their source again.
+    /// </summary>
+    [Fact]
+    public async Task ARateChange_DoesNotResampleTheClipsAgain()
+    {
+        var (engine, _, _) = Load(frames: 48000, sourceRate: 24000, deviceRate: 44100);
+        await using (engine)
+        {
+            Assert.True(await engine.QueueNextAsync("s1", SyntheticNarration.Clip("s1", 24000, 24000), SyntheticNarration.TonePcm(24000, 24000)));
+            Assert.Equal(2, engine.ResampleCount);
+
+            await engine.SetPlaybackRateAsync(1.5);
+            await engine.SetPlaybackRateAsync(0.75);
+
+            Assert.Equal(2, engine.ResampleCount);
+            Assert.Equal(0.75, engine.PlaybackRate, 6);
+            Assert.Equal(2.0, engine.ClipDurationSeconds, 3);
+            Assert.Equal("s1", engine.QueuedSegmentId);
+        }
+    }
+
+    /// <summary>
+    /// Pausing a real device aborts its stream and waits for the callback to return. A rate change
+    /// did that inside the engine lock, which the window takes every frame to read the position, so
+    /// every change of speed held the window for the length of the abort. The position read
+    /// meanwhile is the one the change keeps.
+    /// </summary>
+    [Fact]
+    public async Task ARateChange_DoesNotHoldTheEngineLockWhileTheDevicePauses()
+    {
+        var (engine, device, _) = Load(frames: 48000);
+        await using (engine)
+        {
+            await engine.PlayAsync();
+            await WaitForQueuedAsync(engine, device, 22050);
+            device.AdvanceBySeconds(0.5);
+            device.PauseLatency = TimeSpan.FromMilliseconds(400);
+
+            var readings = new List<double>();
+            long slowest = 0;
+            using var stop = new CancellationTokenSource();
+            var reader = new Thread(() =>
+            {
+                var watch = new System.Diagnostics.Stopwatch();
+                while (!stop.IsCancellationRequested)
+                {
+                    watch.Restart();
+                    double position = engine.PositionSeconds;
+                    slowest = Math.Max(slowest, watch.ElapsedMilliseconds);
+                    lock (readings) readings.Add(position);
+                    Thread.Sleep(2);
+                }
+            }) { IsBackground = true };
+            reader.Start();
+
+            await engine.SetPlaybackRateAsync(1.5);
+            stop.Cancel();
+            reader.Join();
+
+            Assert.True(slowest < 200, $"a position read waited {slowest} ms for the device to pause");
+            lock (readings)
+            {
+                Assert.NotEmpty(readings);
+                Assert.All(readings, p => Assert.Equal(0.5, p, 2));
+            }
+            Assert.Equal(0.5, engine.PositionSeconds, 2);
+        }
+    }
+
+    /// <summary>
+    /// With the device presenting in real time, the position read across a rate change never steps
+    /// back: the change pauses the device before it reads the position it keeps.
+    /// </summary>
+    [Fact]
+    public async Task ThePositionNeverStepsBack_AcrossARateChange()
+    {
+        var (engine, device, _) = Load(frames: 24000 * 4);
+        await using (engine)
+        {
+            await engine.PlayAsync();
+            await WaitForQueuedAsync(engine, device, 22050);
+            device.AdvanceBySeconds(0.5);
+            device.AutoAdvance = true;
+
+            var readings = new List<double>();
+            using var stop = new CancellationTokenSource();
+            var reader = new Thread(() =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    double position = engine.PositionSeconds;
+                    lock (readings) readings.Add(position);
+                    Thread.Sleep(1);
+                }
+            }) { IsBackground = true };
+            reader.Start();
+
+            await Task.Delay(100);
+            await engine.SetPlaybackRateAsync(1.5);
+            await Task.Delay(100);
+            await engine.SetPlaybackRateAsync(0.75);
+            await Task.Delay(100);
+            stop.Cancel();
+            reader.Join();
+
+            lock (readings)
+            {
+                for (int i = 1; i < readings.Count; i++)
+                    Assert.True(readings[i] >= readings[i - 1] - 0.005,
+                        $"the position stepped back from {readings[i - 1]:F4} s to {readings[i]:F4} s");
+                Assert.True(readings[^1] > 0.5, "the position did not move on after the changes");
+            }
+        }
+    }
+
     /// <summary>
     /// Waits until the engine's writer thread has queued enough frames for the test to consume. The
     /// fake device only advances frames that have actually been written, so advancing first would

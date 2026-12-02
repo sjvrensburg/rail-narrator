@@ -118,6 +118,11 @@ public interface IAudioTransport
 /// interpreted before reading begins, not one stall at a time. Zero turns it off.
 /// </param>
 /// <param name="PreRollTimeoutSeconds">The longest Play waits for that before starting anyway.</param>
+/// <param name="InterpretConcurrency">
+/// Pending maths passages interpreted at once ahead of the reading position, nearest first. One
+/// for a model served on this machine, which answers one request at a time anyway; a hosted
+/// endpoint answers several at once, and one at a time a run of equations stalled playback.
+/// </param>
 public sealed record NarrationCoordinatorOptions(
     int LookaheadSegments = 4,
     int MaxConcurrentSynthesis = 1,
@@ -131,7 +136,8 @@ public sealed record NarrationCoordinatorOptions(
     double PreRollTimeoutSeconds = 20,
     double LookaheadSeconds = 60,
     int MaxLookaheadSegments = 40,
-    WordTimingSource WordTiming = WordTimingSource.Aligner)
+    WordTimingSource WordTiming = WordTimingSource.Aligner,
+    int InterpretConcurrency = 1)
 {
     /// <summary>Speaking rate used to estimate how long a passage takes, from its length (Kokoro at 1×).</summary>
     public const double EstimatedCharactersPerSecond = 15;
@@ -238,11 +244,16 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     private ActiveCue? _pendingFollow;
     private double _lastFollowAt = double.NegativeInfinity;
     private readonly Dictionary<string, PreparedClip> _prepared = [];
-    // In-flight preparations, keyed by generation + content-addressed asset id. The lookahead loop
-    // and the playback path both prepare the current segment; without this they synthesise and store
-    // it twice concurrently. Entries are removed on completion and the map is cleared whenever the
-    // generation advances, so a voice switch or script edit never waits on a stale preparation.
-    private readonly ConcurrentDictionary<string, Lazy<Task>> _inflight = new();
+    // In-flight preparations, keyed by content-addressed asset id alone (it carries the segment, its
+    // revision and words, the voice and the format). The lookahead loop and the playback path both
+    // prepare the current segment; without this they synthesise and store it twice concurrently.
+    // Not keyed by generation: a Play, a seek or a resume that still wants the passage being
+    // synthesised joins that synthesis instead of throwing it away and starting it again. Work no
+    // longer wanted (another voice, another document, a passage the reading has moved away from)
+    // is cancelled when the generation advances (CancelUnwantedPreparations). Guarded by
+    // _inflightGate; entries remove themselves when their work ends.
+    private readonly Dictionary<string, InflightPreparation> _inflight = new(StringComparer.Ordinal);
+    private readonly object _inflightGate = new();
     private readonly object _prepareGate = new();
     // Interpretations in flight, keyed by generation + segment id + revision, shared by the
     // interpret-ahead loop and the synthesis path so a passage is never sent to the model twice.
@@ -557,7 +568,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // has said what is happening since.
         if (gen != Generation) return;
         Publish(PlaybackState.Playing, null);
-        StartPreparation(gen);
+        // The generation is unchanged: the passage being synthesised is still wanted, so the
+        // lookahead is extended, not restarted (which cancelled that synthesis at every Resume).
+        ExtendPreparation(gen);
     }
 
     public async Task StopAsync(CancellationToken ct = default)
@@ -579,7 +592,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         if (_plan is null) return;
         int index = _plan.Segments.ToList().FindIndex(s => s.Id == segmentId);
         if (index < 0) return;
-        long gen = AdvanceGeneration();
+        long gen = AdvanceGeneration(cancelUnwanted: false);
         MarkStartPending(gen);
         try
         {
@@ -587,6 +600,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             // a pause in following from browsing ends here rather than leaving the view where it was
             // while the reading starts somewhere else.
             lock (_gate) { _seekIndex = index; _seekGeneration = gen; _followSuspended = false; }
+            // With the target recorded, what is in flight is judged by where the reading is going:
+            // the target and the passage after it go on; overtaken seeks' work stops now.
+            CancelUnwantedPreparations();
             Publish(PlaybackState.Seeking, "Seeking");
             await _audio.StopAsync(ct).ConfigureAwait(false);
             lock (_gate)
@@ -894,6 +910,10 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // must not start preparing: a loop for an older generation prepares nothing, and starting
         // it cancels the lookahead of whatever overtook it.
         if (generation != Generation) return;
+        // The reading position of this generation is known now: what is being prepared for other
+        // passages stops, and what it still wants (the passage at the position, or the next) goes on
+        // and is joined by the new lookahead rather than synthesised again.
+        CancelUnwantedPreparations();
         lock (_prepareGate)
         {
             _prepareCts?.Cancel();
@@ -940,8 +960,10 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Synthesises ahead of playback within the lookahead bound. Results from a superseded
-    /// generation are dropped rather than stored, so they cannot be played later.
+    /// Synthesises ahead of playback within the lookahead bound. A result that finishes after its
+    /// generation was superseded is stored but held for playback only if it is what the reading
+    /// wants now (same passage, words and voice: <see cref="AcceptPrepared"/>), so a stale voice or
+    /// wording cannot be played.
     /// </summary>
     private async Task PrepareLoopAsync(long generation, CancellationToken ct)
     {
@@ -1195,7 +1217,8 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Interprets pending passages ahead of the reading position, one at a time, so they are ready
+    /// Interprets pending passages ahead of the reading position, nearest first and up to
+    /// <see cref="NarrationCoordinatorOptions.InterpretConcurrency"/> at once, so they are ready
     /// before synthesis reaches them. Restarted when the generation or the position moves on.
     /// </summary>
     private void InterpretAhead(long generation)
@@ -1214,22 +1237,33 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             var ct = _interpretCts.Token;
             _interpretGeneration = generation;
             _interpretFrom = from;
+            int workers = Math.Max(1, _options.InterpretConcurrency);
             _interpretLoop = Task.Run(async () =>
             {
-                try
+                var plan = _plan;
+                if (plan is null) return;
+                int end = Math.Min(plan.SegmentCount, from + Math.Max(1, _options.InterpretAheadSegments));
+                // Workers take the passages in order from one counter, so the nearest pending passage
+                // is always the next asked for, and no more than `workers` requests are out at once.
+                int next = from;
+                async Task WorkAsync()
                 {
-                    var plan = _plan;
-                    if (plan is null) return;
-                    int end = Math.Min(plan.SegmentCount, from + Math.Max(1, _options.InterpretAheadSegments));
-                    for (int i = from; i < end && !ct.IsCancellationRequested && ReferenceEquals(_plan?.Header, plan.Header); i++)
+                    try
                     {
-                        var segment = _plan?.Segments[i];
-                        if (segment is { Provenance: ScriptProvenance.PendingInterpretation })
-                            await ResolveSegmentAsync(segment, ct).ConfigureAwait(false);
+                        while (!ct.IsCancellationRequested && ReferenceEquals(_plan?.Header, plan.Header))
+                        {
+                            int i = Interlocked.Increment(ref next) - 1;
+                            if (i >= end) return;
+                            var segments = _plan?.Segments;
+                            if (segments is null || i >= segments.Count) return;
+                            if (segments[i] is { Provenance: ScriptProvenance.PendingInterpretation } segment)
+                                await ResolveSegmentAsync(segment, ct).ConfigureAwait(false);
+                        }
                     }
+                    catch (OperationCanceledException) { }
+                    catch (Exception) { /* each passage falls back on its own; nothing to publish here */ }
                 }
-                catch (OperationCanceledException) { }
-                catch (Exception) { /* each passage falls back on its own; nothing to publish here */ }
+                await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => WorkAsync())).ConfigureAwait(false);
             });
         }
     }
@@ -1242,32 +1276,205 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             segment = await ResolveSegmentAsync(segment, ct).ConfigureAwait(false);
             if (generation != Generation) return;
         }
-        // Dedupe concurrent preparations of the same asset (lookahead loop vs. playback path):
-        // both callers await the one synthesis instead of each synthesising and storing it.
+        // Dedupe concurrent preparations of the same asset (lookahead loop vs. playback path, and a
+        // newer generation that still wants what an older one began): every caller awaits the one
+        // preparation instead of each synthesising and storing it.
         string assetId = CacheKey.ForSpeechAsset(
             segment.Id, segment.ScriptRevision, segment.SpokenText, segment.Language,
             caps.ProviderId, caps.ModelRevision, voice, SynthesisOptionsToken(format), format);
-        string key = $"{generation}:{assetId}";
-        var lazy = _inflight.GetOrAdd(key, _ => new Lazy<Task>(
-            () => PrepareSegmentCoreAsync(segment, caps, format, voice, generation, ct)));
-        try
+        for (int attempt = 0; ; attempt++)
         {
-            await lazy.Value.ConfigureAwait(false);
+            var entry = JoinPreparation(assetId, segment, voice, generation, caps, format);
+            try
+            {
+                // This caller stops waiting when its own token says so; the shared work goes on for
+                // as long as it is wanted by someone (CancelUnwantedPreparations decides).
+                await entry.Work.WaitAsync(ct).ConfigureAwait(false);
+                break;
+            }
+            catch (OperationCanceledException) when (attempt == 0 && !ct.IsCancellationRequested
+                                                     && entry.Cts.IsCancellationRequested && !_lifetime.IsCancellationRequested
+                                                     && generation == Generation)
+            {
+                // The shared work was cancelled as unwanted by a change this caller has outlived
+                // (not expected: a cancelling change advances the generation). Asked for again,
+                // rather than left with nothing.
+            }
         }
-        finally
+        // The passage after the one being read may be this one: hand it to the transport to follow
+        // without a gap. Idempotent, and nothing when the generation has moved on.
+        await TryQueueNextAsync(generation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A passage's preparation (from the store or the engine) shared by every caller that asks for
+    /// the same asset, whatever generation it asks in.
+    /// </summary>
+    private sealed class InflightPreparation(string assetId, NarrationSegment segment, string voice, long generation, CancellationTokenSource cts)
+    {
+        public string AssetId { get; } = assetId;
+        public NarrationSegment Segment { get; } = segment;
+        public string Voice { get; } = voice;
+        public CancellationTokenSource Cts { get; } = cts;
+        /// <summary>The newest generation that asked for this asset. Read and written with Interlocked.</summary>
+        public long Generation = generation;
+        public Task Work { get; set; } = Task.CompletedTask;
+    }
+
+    /// <summary>The preparation of <paramref name="assetId"/> in flight, joined, or a new one started.</summary>
+    private InflightPreparation JoinPreparation(string assetId, NarrationSegment segment, string voice, long generation,
+        TtsCapabilities caps, AudioFormat format)
+    {
+        lock (_inflightGate)
         {
-            ((ICollection<KeyValuePair<string, Lazy<Task>>>)_inflight)
-                .Remove(new KeyValuePair<string, Lazy<Task>>(key, lazy));
-            _stages.TryRemove(segment.Id, out _);
+            if (_inflight.TryGetValue(assetId, out var running) && !running.Cts.IsCancellationRequested)
+            {
+                long seen;
+                while ((seen = Interlocked.Read(ref running.Generation)) < generation
+                       && Interlocked.CompareExchange(ref running.Generation, generation, seen) != seen) { }
+                return running;
+            }
+            // Not the caller's token: a caller that stops waiting (a seek overtaken, the lookahead
+            // restarted) must not take the synthesis with it while another still wants it.
+            var entry = new InflightPreparation(assetId, segment, voice, generation,
+                CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
+            _inflight[assetId] = entry;
+            entry.Work = Task.Run(() => RunPreparationAsync(entry, caps, format));
+            return entry;
         }
     }
 
-    private async Task PrepareSegmentCoreAsync(
-        NarrationSegment segment, TtsCapabilities caps, AudioFormat format, string voice, long generation, CancellationToken ct)
+    private async Task RunPreparationAsync(InflightPreparation entry, TtsCapabilities caps, AudioFormat format)
     {
-        string assetId = CacheKey.ForSpeechAsset(
-            segment.Id, segment.ScriptRevision, segment.SpokenText, segment.Language,
-            caps.ProviderId, caps.ModelRevision, voice, SynthesisOptionsToken(format), format);
+        try
+        {
+            await PrepareSegmentCoreAsync(entry, caps, format, entry.Cts.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_inflightGate)
+            {
+                if (_inflight.TryGetValue(entry.AssetId, out var current) && ReferenceEquals(current, entry))
+                    _inflight.Remove(entry.AssetId);
+            }
+            _stages.TryRemove(entry.Segment.Id, out _);
+            // Its registration on the lifetime token goes with it. A cancellation racing this is
+            // harmless (CancelUnwantedPreparations tolerates a disposed source).
+            entry.Cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// How many passages from the reading position keep a synthesis begun for them when the
+    /// generation advances: the passage being read and the one after it. A Play, a resume after an
+    /// underflow, a Replay or a Next to the passage being synthesised all want one of these. Kept
+    /// small on purpose: a run of quick Previous presses would otherwise leave a synthesis queued at
+    /// an engine that speaks one passage at a time for every press.
+    /// </summary>
+    private const int KeptAcrossGenerations = 2;
+
+    /// <summary>
+    /// Cancels preparations the reading no longer wants: in another voice, of other words or another
+    /// document, or for a passage outside the first <see cref="KeptAcrossGenerations"/> at the reading
+    /// position. Called when the generation advances and when a new generation starts preparing (its
+    /// position is known by then). Never with <see cref="_gate"/> held.
+    /// </summary>
+    private void CancelUnwantedPreparations()
+    {
+        // A caller holding the lock (a plan being installed) leaves this to its StartPreparation,
+        // which knows the new position: cancelling here would run callbacks under the lock.
+        if (Monitor.IsEntered(_gate)) return;
+        List<InflightPreparation> entries;
+        lock (_inflightGate)
+        {
+            if (_inflight.Count == 0) return;
+            entries = [.. _inflight.Values];
+        }
+        var unwanted = new List<InflightPreparation>();
+        lock (_gate)
+        {
+            long now = Generation;
+            foreach (var entry in entries)
+            {
+                // Asked for in this generation: it is this generation's own work.
+                if (Interlocked.Read(ref entry.Generation) == now) continue;
+                if (!IsWantedCore(entry, behind: 0, ahead: KeptAcrossGenerations - 1, out _)) unwanted.Add(entry);
+            }
+        }
+        if (unwanted.Count == 0) return;
+        lock (_inflightGate)
+        {
+            // Removed first, so that a caller asking again starts afresh rather than joining work
+            // about to be cancelled.
+            foreach (var entry in unwanted)
+                if (_inflight.TryGetValue(entry.AssetId, out var current) && ReferenceEquals(current, entry))
+                    _inflight.Remove(entry.AssetId);
+        }
+        // Outside every lock: cancellation runs the callbacks registered on the token.
+        foreach (var entry in unwanted)
+        {
+            try { entry.Cts.Cancel(); }
+            catch (ObjectDisposedException) { /* finished meanwhile */ }
+        }
+    }
+
+    /// <summary>
+    /// True when the loaded plan, from <paramref name="behind"/> passages before the reading position
+    /// to <paramref name="ahead"/> after it, holds the passage this preparation speaks in the same
+    /// words and revision, and the voice is still the one chosen. Call with the lock held.
+    /// </summary>
+    private bool IsWantedCore(InflightPreparation entry, int behind, int ahead, out NarrationSegment? current)
+    {
+        current = null;
+        // A seek in flight reads from its target: judged by the passage being left, a click on a
+        // passage the lookahead is synthesising threw that synthesis away and began it again.
+        int position = StepOriginCore();
+        if (_plan is not { } plan || position < 0 || plan.SegmentCount == 0) return false;
+        if (!string.Equals(_options.VoiceId, entry.Voice, StringComparison.Ordinal)) return false;
+        int first = Math.Max(0, position - behind);
+        int last = Math.Min(plan.SegmentCount - 1, position + ahead);
+        var wanted = entry.Segment;
+        for (int i = first; i <= last; i++)
+        {
+            var segment = plan.Segments[i];
+            if (!string.Equals(segment.Id, wanted.Id, StringComparison.Ordinal)) continue;
+            if (segment.ScriptRevision != wanted.ScriptRevision
+                || !string.Equals(segment.SpokenText, wanted.SpokenText, StringComparison.Ordinal)
+                || !string.Equals(segment.Language, wanted.Language, StringComparison.Ordinal)) return false;
+            current = segment;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Holds a prepared clip for playback if the reading still wants it: asked for in the current
+    /// generation, or (a late result from an earlier one) the same passage, words and voice that the
+    /// loaded plan has near the reading position. The asset id carries the script revision, the words
+    /// and the voice, so such a clip is exactly what the current generation would prepare. Returns
+    /// the segment it was attached to, or null when it is not wanted. Call without the lock.
+    /// </summary>
+    private NarrationSegment? AcceptPrepared(InflightPreparation entry, SpeechAsset asset, byte[] pcm, IReadOnlyList<string>? warnings)
+    {
+        lock (_gate)
+        {
+            NarrationSegment? current;
+            if (Interlocked.Read(ref entry.Generation) == Generation) current = entry.Segment;
+            else if (!IsWantedCore(entry, behind: RetainedPassagesBehind, ahead: LookaheadCap, out current)) return null;
+            _prepared[current!.Id] = new PreparedClip(asset, pcm);
+            AttachTimings(current, asset, warnings);
+            return current;
+        }
+    }
+
+    private async Task PrepareSegmentCoreAsync(InflightPreparation entry, TtsCapabilities caps, AudioFormat format, CancellationToken ct)
+    {
+        var segment = entry.Segment;
+        string voice = entry.Voice;
+        string assetId = entry.AssetId;
+        // The anchors of the document this work began in: a late result is validated against them,
+        // not against a document loaded since.
+        var scheduler = _scheduler;
 
         lock (_gate) if (_prepared.ContainsKey(segment.Id)) return;
 
@@ -1278,21 +1485,15 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             if (cached is not null)
             {
                 var cachedPcm = await _assetStore.TryLoadPcmAsync(assetId, ct).ConfigureAwait(false);
-                if (cachedPcm is { } pcm && generation == Generation)
+                if (cachedPcm is { } pcm)
                 {
                     // Word timing from another aligner revision is not used while it is measured
                     // again: the passage is highlighted whole until the new timing arrives.
                     if (cached.HasTimings && cached.TimingProvenance == TimingProvenance.ForcedAlignment
                         && !IsCurrentAlignment(segment, cached, pcm))
                         cached = cached with { Timings = [], TimingProvenance = TimingProvenance.ClipBoundary };
-                    lock (_gate)
-                    {
-                        if (generation != Generation) return;
-                        _prepared[segment.Id] = new PreparedClip(cached, pcm.ToArray());
-                        AttachTimings(segment, cached);
-                    }
-                    await TryQueueNextAsync(generation).ConfigureAwait(false);
-                    AlignInBackground(segment, cached, pcm, extra: null);
+                    if (AcceptPrepared(entry, cached, pcm.ToArray(), null) is { } heldCached)
+                        AlignInBackground(heldCached, cached, pcm, extra: null);
                     return;
                 }
             }
@@ -1315,12 +1516,15 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            if (generation != Generation) return;
+            if (Interlocked.Read(ref entry.Generation) != Generation) return;
             Publish(PlaybackState.Error, null, NarrationError.SpeechSynthesisFailed(ex.Message, segment.Id));
             return;
         }
 
-        if (generation != Generation) return;   // a late result from a superseded plan
+        // A result that arrives after the generation moved on is still kept: its asset id names the
+        // words, revision and voice it speaks, so it is stored for whoever asks for that asset next,
+        // and held for playback below if the reading still wants it. Dropped before the store, it
+        // was synthesised all over again by the generation that overtook it.
         if (result.Timings is { Count: > 0 } native)
         {
             // A provider's own timings point into the text it was given, which names lone letters.
@@ -1335,13 +1539,14 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             // Frame count alone cannot detect a silent decoder: it returns a correctly sized,
             // correctly formatted buffer of zeros. See AudioSamples for why this is verified here
             // rather than trusted from the provider's own self-test.
+            if (Interlocked.Read(ref entry.Generation) != Generation) return;
             warnings.Add("The provider returned audio that is effectively silent.");
             Publish(PlaybackState.Error, null, NarrationError.SpeechSynthesisFailed(
                 "The speech provider produced silence for this segment.", segment.Id));
             return;
         }
 
-        var knownAnchors = (_scheduler?.SourceMap.KnownAnchorIds ?? new HashSet<string>());
+        var knownAnchors = (scheduler?.SourceMap.KnownAnchorIds ?? new HashSet<string>());
         var timings = BindTimings(segment, result.Timings ?? []);
         // Native timings are evidence, not truth: they only become cues after range, monotonicity,
         // coverage and confidence checks. Otherwise a dropped word shifts every later highlight.
@@ -1367,21 +1572,16 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             TimingWarnings = result.Warnings.Concat(validated.Rejected.Select(r => r.Reason)).ToArray(),
         };
 
+        // On the coordinator's lifetime, not this work's token: the audio exists, and a cancellation
+        // that arrived as it was finished must not throw it away.
         if (_assetStore is not null)
-            await _assetStore.StoreAsync(asset, result.Pcm, ct).ConfigureAwait(false);
+            await _assetStore.StoreAsync(asset, result.Pcm, _lifetime.Token).ConfigureAwait(false);
 
-        if (generation != Generation) return;
         // The clip is held in memory as well as in the store. Playback must not depend on a cache
         // being configured, and re-reading from disk to play what was just synthesised is waste.
         // The lookahead bound is what keeps this from growing: only prepared segments are retained.
-        lock (_gate)
-        {
-            if (generation != Generation) return;
-            _prepared[segment.Id] = new PreparedClip(asset, result.Pcm.ToArray());
-            AttachTimings(segment, asset, warnings);
-        }
-        await TryQueueNextAsync(generation).ConfigureAwait(false);
-        AlignInBackground(segment, asset, result.Pcm, warnings);
+        if (AcceptPrepared(entry, asset, result.Pcm.ToArray(), warnings) is { } held)
+            AlignInBackground(held, asset, result.Pcm, warnings);
     }
 
     /// <summary>
@@ -1614,6 +1814,10 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // The initial bundled dictionary/acoustic model is English. Never apply it to other languages.
         if (!segment.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return asset;
         string hash = CacheKey.Sha256Hex(pcm.Span);
+        // Already measured by this aligner on this audio and script (a cached passage): nothing to
+        // do, and no reason to start the aligner or wait for its start-up.
+        string revision = CacheKey.ForAlignment(hash, "forced", _aligner.Revision, CacheKey.Sha256Hex(segment.SpokenText));
+        if (asset.AlignmentRevision == revision && asset.PcmHash == hash && asset.HasTimings) return asset;
         try
         {
             _stages[segment.Id] = PreparationStage.Aligning;
@@ -1621,8 +1825,6 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                 return asset with { TimingWarnings = asset.TimingWarnings.Append("Local word aligner is unavailable.").Distinct().ToArray() };
             // The start-up first, under its own limit: an alignment's time limit is for aligning.
             await EnsureAlignerStarting().WaitAsync(ct).ConfigureAwait(false);
-            string revision = CacheKey.ForAlignment(hash, "forced", _aligner.Revision, CacheKey.Sha256Hex(segment.SpokenText));
-            if (asset.AlignmentRevision == revision && asset.PcmHash == hash && asset.HasTimings) return asset;
             var aligned = await _aligner.AlignAsync(pcm, asset.Format, segment.SpokenText, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             var cues = BindTimings(segment, aligned.Words.Select(w => new TimedCue(w.StartSample, w.EndSample,
@@ -1924,7 +2126,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     {
         // An underflow freezes the reading position: the media clock stops, so cues stop with it.
         Publish(PlaybackState.Buffering, "Buffering");
-        StartPreparation(Generation);
+        // Not a new generation: restarting the lookahead would cancel the very passage being
+        // synthesised, which is what the transport is waiting for.
+        ExtendPreparation(Generation);
     }
 
     private void OnDeviceFailed(string detail)
@@ -1937,31 +2141,75 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     /// resolution is pure, so calling it while the clock is stationary cannot advance the reading
     /// position.
     /// </summary>
+    /// <remarks>
+    /// The host calls this every frame (60 to 144 times a second), and the position changes every
+    /// frame. A snapshot is published at once when anything other than the position changed (the
+    /// cue, the passage, the transport, following); the position alone at most every
+    /// <see cref="PositionPublishSeconds"/>. Every frame, each snapshot was taken through the whole
+    /// window's view model. The highlight and the camera do not wait for this: the cue is raised
+    /// as it changes, and the camera reads <see cref="CurrentFollowTarget"/> each frame.
+    /// </remarks>
     public void Tick()
     {
         if (_plan is null || _scheduler is null) return;
         if (_audio.State is not PlaybackState.Playing) return;
-        RaiseCueForCurrentPosition();
+        bool cueChanged = RaiseCueForCurrentPosition();
         if (_pendingFollow is { } follow && _clock.NowSeconds - _lastFollowAt >= 0.12) RaiseFollow(follow);
-        PublishSnapshotOnly();
+        if (cueChanged || SnapshotOutOfDate() || _clock.NowSeconds - Volatile.Read(ref _lastPublishedAt) >= PositionPublishSeconds)
+            PublishSnapshotOnly();
     }
 
-    private void RaiseCueForCurrentPosition()
+    /// <summary>The longest a playing position goes unpublished when nothing else changes; a progress bar's pace.</summary>
+    public const double PositionPublishSeconds = 0.2;
+
+    // When a snapshot was last published, on the injected clock.
+    private double _lastPublishedAt = double.NegativeInfinity;
+
+    /// <summary>
+    /// True when the published snapshot differs from the coordinator's state in something other
+    /// than the position: a change that was not published by the operation that made it.
+    /// </summary>
+    private bool SnapshotOutOfDate()
+    {
+        // The transport first, outside the lock (lock order).
+        bool transportPlaying = _audio.State == PlaybackState.Playing;
+        var plan = _plan;
+        lock (_gate)
+        {
+            int index = _segmentIndex;
+            string? segmentId = plan is not null && index >= 0 && index < plan.SegmentCount ? plan.Segments[index].Id : null;
+            var s = _snapshot;
+            return s.TransportPlaying != transportPlaying
+                || s.Generation != Generation
+                || s.SegmentId != segmentId
+                || s.SegmentCount != (plan?.SegmentCount ?? 0)
+                || s.ActiveCue?.StartSample != _lastCue?.Cue?.StartSample
+                || s.ActiveCue?.EndSample != _lastCue?.Cue?.EndSample
+                || (s.ActiveCue is null) != (_lastCue?.Cue is null)
+                || s.CueGranularity != (_lastCue?.Granularity ?? CueGranularity.Sentence)
+                || s.FollowSuspended != _followSuspended
+                || s.FollowMode != _options.FollowMode
+                || s.PlaybackRate != _options.PlaybackRate;
+        }
+    }
+
+    /// <summary>Raises the cue the media clock implies if it changed; true when it did.</summary>
+    private bool RaiseCueForCurrentPosition()
     {
         long generation = Generation;
         var scheduler = _scheduler;
         var plan = _plan;
-        if (scheduler is null || plan is null) return;
+        if (scheduler is null || plan is null) return false;
 
         string segmentId;
         PreparedClip? prepared;
         lock (_gate)
         {
-            if (_segmentIndex < 0 || _segmentIndex >= plan.SegmentCount) return;
+            if (_segmentIndex < 0 || _segmentIndex >= plan.SegmentCount) return false;
             segmentId = plan.Segments[_segmentIndex].Id;
             prepared = _prepared.GetValueOrDefault(segmentId);
         }
-        if (prepared is null) return;
+        if (prepared is null) return false;
         var asset = prepared.Asset;
 
         long sample = asset.Format.ToFrames(_audio.PositionSeconds);
@@ -1969,7 +2217,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         bool changed;
         lock (_gate)
         {
-            if (generation != Generation) return;
+            if (generation != Generation) return false;
             changed = _lastCue is null
                 || _lastCue.Generation != cue.Generation
                 || _lastCue.SegmentId != cue.SegmentId
@@ -1977,10 +2225,11 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                 || _lastCue.Granularity != cue.Granularity;
             _lastCue = cue;
         }
-        if (!changed) return;
+        if (!changed) return false;
 
         ActiveCueChanged?.Invoke(cue);
         RaiseFollow(cue);
+        return true;
     }
 
     private void RaiseFollowForCurrentCue()
@@ -2100,16 +2349,20 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             };
             _snapshot = snap;
         }
+        Volatile.Write(ref _lastPublishedAt, _clock.NowSeconds);
         SnapshotChanged?.Invoke(snap);
     }
 
-    private long AdvanceGeneration()
+    /// <param name="cancelUnwanted">
+    /// False for a seek, which cancels what it does not want itself once its target is recorded
+    /// (<see cref="StepOriginCore"/>): judged before, "wanted" meant near the passage being left.
+    /// </param>
+    private long AdvanceGeneration(bool cancelUnwanted = true)
     {
         CancellationTokenSource overtaken;
         long generation;
         lock (_gate)
         {
-            _inflight.Clear();
             _lastCue = null;
             _pendingFollow = null;
             _queuedSegmentId = null;
@@ -2120,6 +2373,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         }
         // Outside the lock: cancellation runs the callbacks registered on the token.
         overtaken.Cancel();
+        // Preparations in flight are not all thrown away: one for the passage being read, or the
+        // next, in the same words and voice, is what the new generation will ask for first.
+        if (cancelUnwanted) CancelUnwantedPreparations();
         return generation;
     }
 

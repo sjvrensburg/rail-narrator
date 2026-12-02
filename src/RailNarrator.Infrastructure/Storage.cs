@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RailNarrator.Domain;
@@ -582,11 +583,7 @@ public sealed class SettingsStore
 /// </remarks>
 public sealed class DiskSpeechAssetStore : ISpeechAssetStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        Converters = { new FollowModeJsonConverter(), new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions JsonOptions = CacheJson.Options(new FollowModeJsonConverter(), new JsonStringEnumConverter());
 
     private readonly string _root;
 
@@ -710,11 +707,7 @@ public sealed class DiskSpeechAssetStore : ISpeechAssetStore
 /// <summary>Plans and reading positions on disk, keyed by document content hash.</summary>
 public sealed class DiskPlanStore : IPlanStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        Converters = { new FollowModeJsonConverter(), new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions JsonOptions = CacheJson.Options(new FollowModeJsonConverter(), new JsonStringEnumConverter());
 
     private readonly string _root;
 
@@ -729,8 +722,41 @@ public sealed class DiskPlanStore : IPlanStore
     public Task<NarrationPlan?> TryGetPlanAsync(string documentContentHash, CancellationToken ct = default)
         => Task.Run(() => Read<NarrationPlan>(Path.Combine(Dir(documentContentHash), "plan.json")), ct);
 
+    /// <remarks>
+    /// <para>
+    /// Written gzipped, under the same name: a plan is tens of megabytes of JSON for a long document
+    /// and a small part of that compressed. <see cref="Read{T}"/> tells the two apart by gzip's magic
+    /// bytes, so a plan written plain by an earlier version is still read; an earlier version reading
+    /// a gzipped plan fails to parse it, which it treats as a miss, and plans again.
+    /// </para>
+    /// <para>
+    /// Plans are written in the order they were given: an open stores its plan without waiting for
+    /// the write, and a correction made soon after must not be overwritten by it finishing later.
+    /// </para>
+    /// </remarks>
     public Task StorePlanAsync(NarrationPlan plan, CancellationToken ct = default)
-        => Task.Run(() => Write(Path.Combine(Dir(plan.Header.Extraction.DocumentContentHash), "plan.json"), plan), ct);
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        string path = Path.Combine(Dir(plan.Header.Extraction.DocumentContentHash), "plan.json");
+        lock (_planWriteGate)
+        {
+            var previous = _planWrites;
+            // Not given the token: a write cancelled before it started would let the next one run
+            // beside the write still in progress before it.
+            var write = Task.Run(async () =>
+            {
+                try { await previous.ConfigureAwait(false); }
+                catch { /* the earlier write's failure was its caller's to see */ }
+                ct.ThrowIfCancellationRequested();
+                Write(path, plan, gzip: true);
+            }, CancellationToken.None);
+            _planWrites = write;
+            return write;
+        }
+    }
+
+    private readonly object _planWriteGate = new();
+    private Task _planWrites = Task.CompletedTask;
 
     public Task<ReaderPosition?> TryGetPositionAsync(string documentContentHash, CancellationToken ct = default)
         => Task.Run(() => Read<ReaderPosition>(Path.Combine(Dir(documentContentHash), "position.json")), ct);
@@ -738,24 +764,45 @@ public sealed class DiskPlanStore : IPlanStore
     public Task SavePositionAsync(ReaderPosition position, CancellationToken ct = default)
         => Task.Run(() => Write(Path.Combine(Dir(position.DocumentContentHash), "position.json"), position), ct);
 
-    private T? Read<T>(string path) where T : class
+    private static T? Read<T>(string path) where T : class
     {
         try
         {
             if (!File.Exists(path)) return null;
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), JsonOptions);
+            // Streamed rather than read into one string: a long document's plan is tens of megabytes.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            Span<byte> magic = stackalloc byte[2];
+            int read = file.ReadAtLeast(magic, 2, throwOnEndOfStream: false);
+            file.Position = 0;
+            if (read == 2 && magic[0] == 0x1F && magic[1] == 0x8B)
+            {
+                using var gzip = new GZipStream(file, CompressionMode.Decompress);
+                return JsonSerializer.Deserialize<T>(gzip, JsonOptions);
+            }
+            return JsonSerializer.Deserialize<T>(file, JsonOptions);
         }
         catch { return null; }   // a corrupt plan is a cache miss, not a startup failure
     }
 
-    private void Write<T>(string path, T value)
+    private static void Write<T>(string path, T value, bool gzip = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // Unique temp: concurrent plan/position writes must not collide on a shared temp name.
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, JsonSerializer.Serialize(value, JsonOptions));
+            using (var file = File.Create(temp))
+            {
+                if (gzip)
+                {
+                    using var compressed = new GZipStream(file, CompressionLevel.Fastest);
+                    JsonSerializer.Serialize(compressed, value, JsonOptions);
+                }
+                else
+                {
+                    JsonSerializer.Serialize(file, value, JsonOptions);
+                }
+            }
             File.Move(temp, path, overwrite: true);
         }
         finally

@@ -22,9 +22,13 @@ namespace RailNarrator.Inference;
 /// cap cuts the answer itself; only tokens generated are billed.
 /// </param>
 /// <param name="MaxRetries">Bounded retries for an answer that cannot be spoken, as for the other endpoint.</param>
-/// <param name="RequestTimeout">Per-request timeout; a passage being read cannot wait the SDK's ten minutes.</param>
+/// <param name="RequestTimeout">
+/// Per-request timeout; a passage being read cannot wait the SDK's ten minutes. Two minutes by
+/// default: long enough for an answer at medium effort, short enough that a hung endpoint, with the
+/// one transport retry, holds a passage for minutes rather than a quarter of an hour.
+/// </param>
 /// <param name="ContextCharLimit">Bound on the surrounding document text sent with an expression to verbalise.</param>
-/// <param name="TransportRetries">The SDK's own retries of a rate limit, a server error or a dropped connection.</param>
+/// <param name="TransportRetries">The SDK's own retries of a rate limit, a server error, a dropped connection or a timeout; one, since each waits the whole timeout.</param>
 public sealed record ClaudeEndpointSettings(
     string? Model = null,
     string? ApiKey = null,
@@ -33,7 +37,7 @@ public sealed record ClaudeEndpointSettings(
     int MaxRetries = 1,
     TimeSpan? RequestTimeout = null,
     int ContextCharLimit = 400,
-    int TransportRetries = 2)
+    int TransportRetries = 1)
 {
     /// <summary>The model used when none is named.</summary>
     public const string DefaultModel = "claude-opus-5-5";
@@ -61,7 +65,7 @@ public sealed record ClaudeEndpointSettings(
 
     public string EffectiveModel => string.IsNullOrWhiteSpace(Model) ? DefaultModel : Model.Trim();
 
-    public TimeSpan Timeout => RequestTimeout ?? TimeSpan.FromMinutes(3);
+    public TimeSpan Timeout => RequestTimeout ?? TimeSpan.FromMinutes(2);
 
     /// <summary>True when requests go to Anthropic's own API rather than a gateway.</summary>
     public bool IsAnthropicsOwnApi => string.IsNullOrWhiteSpace(BaseUrl);
@@ -89,6 +93,9 @@ internal sealed record ClaudeReply(string? Text, bool Refused, bool CutOff, stri
 {
     /// <summary>The failure was the endpoint's (key, quota, server, connection), not this request's.</summary>
     public bool Endpoint { get; init; }
+
+    /// <summary>A rate limit (429) or overload (529) the SDK's own retry did not outlast.</summary>
+    public bool RateLimited { get; init; }
 
     public static ClaudeReply Failed(string error, bool final) => new(null, false, false, error, final);
 }
@@ -175,6 +182,7 @@ internal sealed class ClaudeMessages
     {
         if (_available is { } cached) return cached;
         if (!_settings.IsAnthropicsOwnApi) return (bool)(_available = true);
+        if (Environment.TickCount64 < Volatile.Read(ref _probeAgainAfter)) return false;
         try
         {
             await _client.Models.Retrieve(_model, cancellationToken: ct).ConfigureAwait(false);
@@ -190,9 +198,17 @@ internal sealed class ClaudeMessages
         catch (Exception ex)
         {
             UnavailableReason = Describe(ex, _settings);
-            return false;   // not cached: the network may come back
+            // Not cached for good: the network may come back. For a while, though, so a passage
+            // after passage does not each wait for the same unanswered probe.
+            Volatile.Write(ref _probeAgainAfter, Environment.TickCount64 + (long)ProbeRetryDelay.TotalMilliseconds);
+            return false;
         }
     }
+
+    /// <summary>How long a probe that failed for want of an answer stands before the endpoint is probed again.</summary>
+    internal static readonly TimeSpan ProbeRetryDelay = TimeSpan.FromSeconds(30);
+
+    private long _probeAgainAfter;
 
     /// <summary>Why the model could not be asked when <see cref="IsAvailableAsync"/> last said no.</summary>
     public string? UnavailableReason { get; private set; }
@@ -230,7 +246,8 @@ internal sealed class ClaudeMessages
             catch (Exception ex)
             {
                 return ClaudeReply.Failed(Describe(ex, _settings),
-                    final: ex is AnthropicUnauthorizedException or AnthropicForbiddenException or AnthropicNotFoundException) with { Endpoint = true };
+                    final: ex is AnthropicUnauthorizedException or AnthropicForbiddenException or AnthropicNotFoundException)
+                    with { Endpoint = true, RateLimited = ex is AnthropicRateLimitException or AnthropicOverloadedException };
             }
         }
         return ClaudeReply.Failed("Claude rejected the request however it was put.", final: true);
@@ -394,6 +411,9 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
 
     public string? UnavailableReason => _messages.UnavailableReason;
 
+    /// <summary>How long a rate-limited or overloaded request waits before it is asked once more.</summary>
+    internal TimeSpan RateLimitPause { get; set; } = TimeSpan.FromSeconds(5);
+
     public async Task<MathInterpretationResult> InterpretAsync(MathInterpretationRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -410,6 +430,7 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
         string? endpointProblem = null;
         // The first answer refused for style alone: spoken if no repair is accepted (issue #109).
         MathAnswerVerdict? kept = null;
+        bool rateLimitRetried = false;
 
         for (int answers = 0; answers <= Math.Max(1, _messages.Settings.MaxRetries); answers++)
         {
@@ -420,7 +441,17 @@ public sealed class ClaudeMathInterpreter : IMathInterpreter, IMathReader
             {
                 problems.Add(reply.Error);
                 endpointProblem = reply.Endpoint ? reply.Error : null;
-                if (reply.Final) break;
+                // A rate limit or overload is asked once more after a pause: passages are
+                // interpreted several at once, so a short one is likely, and it costs no timeout.
+                if (reply.RateLimited && !rateLimitRetried)
+                {
+                    rateLimitRetried = true;
+                    await Task.Delay(RateLimitPause, ct).ConfigureAwait(false);
+                    continue;
+                }
+                // Asking again cannot help, or would hold the passage for another timeout: the SDK
+                // has already retried a server error or a dropped connection.
+                if (reply.Final || reply.Endpoint) break;
                 continue;
             }
             if (reply.Refused)

@@ -242,6 +242,118 @@ public sealed class InterpretationTests
         Assert.Equal(0, reader.Calls);
     }
 
+    // ---- an endpoint that cannot be asked, with answers already given ---------------------
+
+    private sealed class PageCrops : IExtractionSource
+    {
+        public Task<ExtractionSnapshot> ExtractAsync(ExtractionRequest request, IProgress<ExtractionProgress>? progress = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public Task<ReadOnlyMemory<byte>?> RenderCropPngAsync(ExtractionIdentity extraction, int pageIndex, PageRect region, int targetPixelWidth, CancellationToken ct = default)
+            => Task.FromResult<ReadOnlyMemory<byte>?>(new byte[] { 0x89, 0x50, 0x4E, 0x47, (byte)pageIndex });
+    }
+
+    /// <summary>An interpreter whose endpoint is up or down, counting probes and requests.</summary>
+    private sealed class ProbedInterpreter(bool available, Func<MathInterpretationRequest, MathInterpretationResult> answer) : IMathInterpreter
+    {
+        public int Probes, Requests;
+        public string Revision => "fake/1";
+        public string? UnavailableReason => "No answer from maths.example.";
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) { Interlocked.Increment(ref Probes); return Task.FromResult(available); }
+        public Task<MathInterpretationResult> InterpretAsync(MathInterpretationRequest request, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Requests);
+            return Task.FromResult(available ? answer(request) : throw new InvalidOperationException("an unavailable interpreter must not be asked"));
+        }
+    }
+
+    [Fact]
+    public async Task ACachedAnswer_IsSpoken_WhenTheEndpointCannotBeAsked()
+    {
+        // The request without the endpoint was built without its page image, so its key never
+        // found the answer given with it, and a passage heard before fell to the rule reading.
+        var plan = await PlanAsync(Interpret);
+        var cache = new MemoryCache();
+        const string words = "The conditional variance is the product of its short-run and long-run components.";
+        var up = new ProbedInterpreter(true, _ => new MathInterpretationResult(words, [], []));
+        await new MathInterpretationResolver(up, crops: new PageCrops(), cache: cache, options: Interpret).ResolveAsync(plan, plan.Segments[2]);
+
+        var down = new ProbedInterpreter(false, _ => throw new InvalidOperationException());
+        var resolver = new MathInterpretationResolver(down, crops: new PageCrops(), cache: cache, options: Interpret, reader: new FakeReader("x sub t"));
+        var reported = new List<string>();
+        resolver.EndpointProblem += reported.Add;
+        var resolved = await resolver.ResolveAsync(plan, plan.Segments[2]);
+
+        Assert.Equal(ScriptProvenance.ModelGenerated, resolved.Provenance);
+        Assert.Equal(words, resolved.SpokenText);
+        Assert.Empty(reported);
+        Assert.Equal(0, down.Probes);   // nothing to ask, so nothing probed
+    }
+
+    [Fact]
+    public async Task ACacheHit_DoesNotProbeTheEndpoint_AndAMissDoes()
+    {
+        var plan = await PlanAsync(Interpret);
+        var cache = new MemoryCache();
+        var interpreter = new ProbedInterpreter(true, _ => new MathInterpretationResult("The variance splits in two.", [], []));
+        var resolver = new MathInterpretationResolver(interpreter, crops: new PageCrops(), cache: cache, options: Interpret);
+
+        await resolver.ResolveAsync(plan, plan.Segments[2]);
+        Assert.Equal((1, 1), (interpreter.Probes, interpreter.Requests));
+        await resolver.ResolveAsync(plan, plan.Segments[2]);
+        Assert.Equal((1, 1), (interpreter.Probes, interpreter.Requests));
+    }
+
+    [Fact]
+    public async Task AnEndpointThatCannotBeAsked_WithNothingCached_IsReportedAndFallsBack()
+    {
+        var plan = await PlanAsync(Interpret);
+        var down = new ProbedInterpreter(false, _ => throw new InvalidOperationException());
+        var resolver = new MathInterpretationResolver(down, crops: new PageCrops(), cache: new MemoryCache(), options: Interpret);
+        var reported = new List<string>();
+        resolver.EndpointProblem += reported.Add;
+
+        var resolved = await resolver.ResolveAsync(plan, plan.Segments[2]);
+
+        Assert.Equal(ScriptProvenance.FailureAnnouncement, resolved.Provenance);
+        Assert.Equal(["No answer from maths.example."], reported);
+        Assert.Equal((1, 0), (down.Probes, down.Requests));
+    }
+
+    [Fact]
+    public async Task ARequestTheEndpointFailed_DoesNotAskTheSameEndpointForATranscription()
+    {
+        // The mechanical reader is the same endpoint: asking it again held a passage for another timeout.
+        var plan = await PlanAsync(Interpret);
+        var interpreter = new FakeInterpreter(_ => MathInterpretationResult.Reject("No answer from maths.example.") with { EndpointProblem = "No answer from maths.example." });
+        var reader = new FakeReader("sigma sub t squared equals h sub t g sub t");
+        var resolver = new MathInterpretationResolver(interpreter, crops: new PageCrops(), options: Interpret, reader: reader);
+
+        var equation = await resolver.ResolveAsync(plan, plan.Segments[2]);
+        var sentence = await resolver.ResolveAsync(plan, plan.Segments[1]);
+
+        Assert.Equal(0, reader.Calls);
+        Assert.Equal(ScriptProvenance.FailureAnnouncement, equation.Provenance);
+        Assert.Equal(ScriptProvenance.SourceVerbatim, sentence.Provenance);
+    }
+
+    [Fact]
+    public async Task ARequestTheEndpointFailed_StillUsesATranscriptionAlreadyRead()
+    {
+        var plan = await PlanAsync(Interpret);
+        var cache = new MemoryCache();
+        var reader = new FakeReader("sigma sub t squared equals h sub t g sub t");
+        await new MathInterpretationResolver(new FakeInterpreter(_ => MathInterpretationResult.Reject("It still contains notation.")),
+            crops: new PageCrops(), cache: cache, options: Interpret, reader: reader).ResolveAsync(plan, plan.Segments[2]);
+
+        var failing = new FakeInterpreter(_ => MathInterpretationResult.Reject("No answer.") with { EndpointProblem = "No answer from maths.example." });
+        var equation = await new MathInterpretationResolver(failing, crops: new PageCrops(), cache: cache, options: Interpret, reader: reader)
+            .ResolveAsync(plan, plan.Segments[2]);
+
+        Assert.Equal(1, reader.Calls);
+        Assert.Equal(ScriptProvenance.LocalRule, equation.Provenance);
+        Assert.Equal("sigma sub t squared equals h sub t g sub t", equation.SpokenText);
+    }
+
     private sealed class BrokenCrops : IExtractionSource
     {
         public Task<ExtractionSnapshot> ExtractAsync(ExtractionRequest request, IProgress<ExtractionProgress>? progress = null, CancellationToken ct = default)

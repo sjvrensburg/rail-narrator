@@ -253,6 +253,71 @@ public sealed class ClaudeTests
     }
 
     [Fact]
+    public async Task AServerErrorEndsThePassage_WithoutASecondRequest()
+    {
+        // The SDK has retried it already; another answer attempt held the passage for another
+        // round of timeouts and retries.
+        var stub = new Stub(() => Error(HttpStatusCode.InternalServerError, "api_error", "Internal server error"), () => Answer(Good));
+        var result = await Make(stub).InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Single(stub.Messages);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_error")]
+    [InlineData((HttpStatusCode)529, "overloaded_error")]
+    public async Task ARateLimitOrOverload_IsAskedOnceMore_AfterAPause(HttpStatusCode status, string type)
+    {
+        // Passages are interpreted several at once, so a short rate limit is likely.
+        var stub = new Stub(() => Error(status, type, "Slow down"), () => Answer(Good));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, stub.Messages.Count);
+        Assert.Null(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task ARateLimitThatHolds_EndsThePassage_AfterOneMoreRequest()
+    {
+        var stub = new Stub(() => Error(HttpStatusCode.TooManyRequests, "rate_limit_error", "Slow down"));
+        var interpreter = Make(stub);
+        interpreter.RateLimitPause = TimeSpan.Zero;
+
+        var result = await interpreter.InterpretAsync(Request());
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(2, stub.Messages.Count);
+        Assert.NotNull(result.EndpointProblem);
+    }
+
+    [Fact]
+    public async Task AnUnansweredProbe_StandsForAWhile_ARefusedOneForGood()
+    {
+        int gets = 0;
+        var stub = new Stub(() => Answer(Good)) { OnGet = _ => { gets++; throw new HttpRequestException("connection refused"); } };
+        var interpreter = Make(stub);
+
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.False(await interpreter.IsAvailableAsync());
+        Assert.Equal(1, gets);
+        Assert.Contains("Could not reach", interpreter.UnavailableReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDefaultsHoldAPassageForMinutes_NotAQuarterOfAnHour()
+    {
+        var settings = new ClaudeEndpointSettings();
+        Assert.Equal(TimeSpan.FromMinutes(2), settings.Timeout);
+        Assert.Equal(1, settings.TransportRetries);
+    }
+
+    [Fact]
     public async Task WithNoKeyAnywhere_TheClientsAreStillBuilt_AndThePassageSaysWhy()
     {
         // Claude can be chosen in Settings before a key exists; that must not stop start-up.

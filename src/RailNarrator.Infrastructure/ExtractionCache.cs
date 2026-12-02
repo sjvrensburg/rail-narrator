@@ -24,11 +24,7 @@ namespace RailNarrator.Infrastructure;
 /// </remarks>
 public sealed class CachingExtractionSource : IExtractionSource
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        Converters = { new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions JsonOptions = CacheJson.Options(new JsonStringEnumConverter());
 
     private readonly IExtractionSource _inner;
     private readonly string _root;
@@ -53,29 +49,59 @@ public sealed class CachingExtractionSource : IExtractionSource
 
     public async Task<ExtractionSnapshot> ExtractAsync(
         ExtractionRequest request, IProgress<ExtractionProgress>? progress = null, CancellationToken ct = default)
+        => (await ExtractCachedAsync(request, null, progress, ct).ConfigureAwait(false)).Snapshot;
+
+    /// <summary>
+    /// <see cref="ExtractAsync"/>, given the document's hash when the caller has it (hashing a large
+    /// PDF again costs a read of the whole file), and saying whether the snapshot is the one this
+    /// cache holds under <see cref="EntryKey"/>: false for an encrypted document, a degraded run, or
+    /// an entry that could not be written.
+    /// </summary>
+    public async Task<(ExtractionSnapshot Snapshot, bool Cached)> ExtractCachedAsync(
+        ExtractionRequest request, string? documentHash, IProgress<ExtractionProgress>? progress = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         LastWasCacheHit = false;
 
         // An encrypted document's snapshot is its decrypted text: do not write it to disk.
         if (request.Password is not null)
-            return await _inner.ExtractAsync(request, progress, ct).ConfigureAwait(false);
+            return (await _inner.ExtractAsync(request, progress, ct).ConfigureAwait(false), false);
 
-        string path = await Task.Run(() => EntryPath(request), ct).ConfigureAwait(false);
+        string path = await Task.Run(() => Path.Combine(_root, EntryKey(request, documentHash) + ".json.gz"), ct).ConfigureAwait(false);
         if (await Task.Run(() => TryRead(path), ct).ConfigureAwait(false) is { } cached)
         {
             LastWasCacheHit = true;
             progress?.Report(new ExtractionProgress(cached.PageCount, cached.PageCount, "Loaded from cache"));
-            return cached;
+            return (cached, true);
         }
 
         var snapshot = await _inner.ExtractAsync(request, progress, ct).ConfigureAwait(false);
+        bool stored = false;
         if (!_isDegraded())
         {
-            try { await Task.Run(() => Write(path, snapshot), ct).ConfigureAwait(false); }
+            try
+            {
+                await Task.Run(() => Write(path, snapshot), ct).ConfigureAwait(false);
+                stored = true;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a cache that cannot be written is a miss next time, not a failure now */ }
         }
-        return snapshot;
+        return (snapshot, stored);
+    }
+
+    /// <summary>
+    /// The key a request's snapshot is cached under: <see cref="CacheKey.ForExtraction"/> with the
+    /// page selection, rotation, revision and backend fingerprint. Reads the whole file to hash it
+    /// unless <paramref name="documentHash"/> is given.
+    /// </summary>
+    public string EntryKey(ExtractionRequest request, string? documentHash = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        documentHash ??= CacheKey.Sha256HexOfFile(request.FilePath);
+        string pages = request.Pages is null ? "all" : string.Join(",", request.Pages);
+        return CacheKey.Sha256Hex(string.Join("␟",
+            CacheKey.ForExtraction(documentHash, request.Options, request.Filters),
+            pages, request.ViewRotation.ToString(), request.Revision.ToString(), _backendFingerprint));
     }
 
     public Task<ReadOnlyMemory<byte>?> RenderCropPngAsync(
@@ -87,16 +113,6 @@ public sealed class CachingExtractionSource : IExtractionSource
     {
         try { return Directory.EnumerateFiles(_root, "*.json.gz").Sum(f => new FileInfo(f).Length); }
         catch { return 0; }
-    }
-
-    private string EntryPath(ExtractionRequest request)
-    {
-        string documentHash = CacheKey.Sha256HexOfFile(request.FilePath);
-        string pages = request.Pages is null ? "all" : string.Join(",", request.Pages);
-        string key = CacheKey.Sha256Hex(string.Join("␟",
-            CacheKey.ForExtraction(documentHash, request.Options, request.Filters),
-            pages, request.ViewRotation.ToString(), request.Revision.ToString(), _backendFingerprint));
-        return Path.Combine(_root, key + ".json.gz");
     }
 
     private static ExtractionSnapshot? TryRead(string path)

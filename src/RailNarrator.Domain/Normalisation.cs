@@ -50,11 +50,7 @@ public sealed record TransformedText(string Text, IReadOnlyList<TextMapping> Map
     {
         var result = new List<TextRange>();
         foreach (var m in Mappings)
-        {
-            if (!m.Output.Overlaps(outputRange)) continue;
-            if (result.Count > 0 && result[^1].End == m.Input.Start) result[^1] = TextRange.FromBounds(result[^1].Start, m.Input.End);
-            else result.Add(m.Input);
-        }
+            OutputRangeIndex.Add(result, m, outputRange);
         return result;
     }
 
@@ -86,6 +82,73 @@ public sealed record TransformedText(string Text, IReadOnlyList<TextMapping> Map
     /// <see cref="SourceText"/>.
     /// </summary>
     public TransformedText Then(Func<TransformedText, TransformedText> next) => next(this);
+}
+
+/// <summary>
+/// <see cref="TransformedText.ToSourceRanges"/> for many ranges over the same mappings, without
+/// scanning every mapping for each one.
+/// </summary>
+/// <remarks>
+/// Every transform writes its mappings in output order, so the starts never decrease; the ends may
+/// (a mapping can be longer than the one after it, and an output range can be empty), so the search
+/// runs over the running maximum of the ends. A mapping before the first whose running maximum
+/// passes the range's start ends at or before it, and one starting at or after the range's end
+/// cannot overlap it, nor can any after it. Mappings not in output order are scanned in full, as
+/// before. The result is exactly <see cref="TransformedText.ToSourceRanges"/>'s: the same mappings
+/// are visited in the same order, only those that cannot overlap are skipped.
+/// </remarks>
+internal sealed class OutputRangeIndex
+{
+    private readonly IReadOnlyList<TextMapping> _mappings;
+    private readonly int[]? _runningMaxEnd;
+
+    public OutputRangeIndex(IReadOnlyList<TextMapping> mappings)
+    {
+        _mappings = mappings;
+        var runningMaxEnd = new int[mappings.Count];
+        int previousStart = int.MinValue, maxEnd = int.MinValue;
+        for (int i = 0; i < mappings.Count; i++)
+        {
+            var output = mappings[i].Output;
+            if (output.Start < previousStart) return;   // not in output order: scan everything
+            previousStart = output.Start;
+            maxEnd = Math.Max(maxEnd, output.End);
+            runningMaxEnd[i] = maxEnd;
+        }
+        _runningMaxEnd = runningMaxEnd;
+    }
+
+    /// <summary>Appends the input ranges contributing to <paramref name="outputRange"/>, merged as <see cref="TransformedText.ToSourceRanges"/> merges them.</summary>
+    public void SourceRanges(TextRange outputRange, List<TextRange> result)
+    {
+        if (_runningMaxEnd is null)
+        {
+            foreach (var m in _mappings) Add(result, m, outputRange);
+            return;
+        }
+
+        // The first mapping whose running maximum end passes the range's start.
+        int lo = 0, hi = _runningMaxEnd.Length;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (_runningMaxEnd[mid] > outputRange.Start) hi = mid;
+            else lo = mid + 1;
+        }
+        for (int i = lo; i < _mappings.Count; i++)
+        {
+            var m = _mappings[i];
+            if (m.Output.Start >= outputRange.End) break;
+            Add(result, m, outputRange);
+        }
+    }
+
+    internal static void Add(List<TextRange> result, TextMapping m, TextRange outputRange)
+    {
+        if (!m.Output.Overlaps(outputRange)) return;
+        if (result.Count > 0 && result[^1].End == m.Input.Start) result[^1] = TextRange.FromBounds(result[^1].Start, m.Input.End);
+        else result.Add(m.Input);
+    }
 }
 
 /// <summary>
@@ -461,18 +524,28 @@ public static class TextNormaliser
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
 
+        // One lookup per mapping of the second transform; scanning every mapping of the first for
+        // each made composition quadratic in the unit's length, most of the planning time.
+        var index = new OutputRangeIndex(first.Mappings);
+        var sourceRanges = new List<TextRange>();
         var composed = new List<TextMapping>(second.Mappings.Count);
         foreach (var m2 in second.Mappings)
         {
             // Find what the second transform's input range corresponds to in the original.
-            var sourceRanges = first.ToSourceRanges(m2.Input);
+            sourceRanges.Clear();
+            index.SourceRanges(m2.Input, sourceRanges);
             if (sourceRanges.Count == 0)
             {
                 composed.Add(new TextMapping(m2.Output, TextRange.Empty));
                 continue;
             }
-            int start = sourceRanges.Min(r => r.Start);
-            int end = Math.Max(sourceRanges.Max(r => r.End), start);
+            int start = int.MaxValue, maxEnd = int.MinValue;
+            foreach (var r in sourceRanges)
+            {
+                start = Math.Min(start, r.Start);
+                maxEnd = Math.Max(maxEnd, r.End);
+            }
+            int end = Math.Max(maxEnd, start);
             composed.Add(new TextMapping(m2.Output, TextRange.FromBounds(start, end)));
         }
         return new TransformedText(second.Text, composed, first.SourceText);

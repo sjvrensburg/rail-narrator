@@ -1,0 +1,397 @@
+using System.Collections.Concurrent;
+using RailNarrator.Domain;
+using RailNarrator.Speech;
+using RailNarrator.TestFixtures;
+using Xunit;
+
+namespace RailNarrator.Domain.Tests;
+
+/// <summary>
+/// Work the coordinator has under way is not thrown away by a change that still wants it, maths
+/// ahead is interpreted several passages at a time when asked to be, and the window is not handed
+/// a snapshot every frame for a position that only a progress bar shows.
+/// </summary>
+public sealed class CoordinatorPreparationTests
+{
+    private static NarrationPlan PlanWith(int segments)
+    {
+        var units = new List<ReadingUnit>();
+        for (int i = 0; i < segments; i++)
+        {
+            var anchor = SyntheticNarration.Anchor($"a{i}", 0, new PageRect(72, 100 + i * 16, 300, 112 + i * 16));
+            units.Add(SyntheticNarration.ProseUnit($"u{i}", $"Sentence number {i} of the document.", anchor));
+        }
+        return SyntheticNarration.Plan(units);
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, string what, int timeoutMs = 5000)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition())
+        {
+            Assert.True(Environment.TickCount64 < deadline, $"Timed out waiting for {what}.");
+            await Task.Delay(10);
+        }
+    }
+
+    /// <summary>
+    /// Speaks as the fake does, but holds the passages named until released. Counts the requests
+    /// for each text. Like a native engine mid-call, it may ignore cancellation while it holds.
+    /// </summary>
+    private sealed class HeldTts(bool honoursCancellation = true, params string[] held) : ITtsProvider
+    {
+        private readonly FakeTtsProvider _inner = new();
+        private readonly HashSet<string> _held = new(held, StringComparer.Ordinal);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConcurrentDictionary<string, int> Requests { get; } = new(StringComparer.Ordinal);
+        public int RequestsFor(string text) => Requests.GetValueOrDefault(text);
+        public string ProviderId => _inner.ProviderId;
+        public Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default) => _inner.GetCapabilitiesAsync(ct);
+        public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default) => _inner.ListVoicesAsync(ct);
+        public Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default) => _inner.SelfTestAsync(voiceId, ct);
+        public ValueTask DisposeAsync() => _inner.DisposeAsync();
+
+        public async Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
+        {
+            Requests.AddOrUpdate(request.Text, 1, (_, n) => n + 1);
+            if (_held.Contains(request.Text))
+            {
+                if (honoursCancellation) await Release.Task.WaitAsync(ct);
+                else await Release.Task;
+            }
+            return await _inner.SynthesizeAsync(request, honoursCancellation ? ct : CancellationToken.None);
+        }
+    }
+
+    private sealed class MemoryStore : ISpeechAssetStore
+    {
+        private readonly ConcurrentDictionary<string, (SpeechAsset Asset, byte[] Pcm)> _items = new(StringComparer.Ordinal);
+        public IReadOnlyList<SpeechAsset> Assets => _items.Values.Select(v => v.Asset).ToList();
+        public Task<SpeechAsset?> TryGetAsync(string assetId, CancellationToken ct = default)
+            => Task.FromResult(_items.TryGetValue(assetId, out var v) ? v.Asset : null);
+        public Task StoreAsync(SpeechAsset asset, ReadOnlyMemory<byte> pcm, CancellationToken ct = default)
+        {
+            _items[asset.Id] = (asset, pcm.ToArray());
+            return Task.CompletedTask;
+        }
+        public Task<ReadOnlyMemory<byte>?> TryLoadPcmAsync(string assetId, CancellationToken ct = default)
+            => Task.FromResult(_items.TryGetValue(assetId, out var v) ? (ReadOnlyMemory<byte>?)v.Pcm : null);
+        public Task InvalidateAsync(string documentContentHash, CancellationToken ct = default)
+        {
+            _items.Clear();
+            return Task.CompletedTask;
+        }
+    }
+
+    // ---- synthesis under way is kept -----------------------------------------------------
+
+    /// <summary>
+    /// Play pressed while the first passage is being synthesised for the lookahead started at load.
+    /// Play advanced the generation, which cancelled that synthesis and began it again: the reader
+    /// waited for the passage twice.
+    /// </summary>
+    [Fact]
+    public async Task PlayWhileThePassageIsSynthesised_JoinsThatSynthesis()
+    {
+        var plan = PlanWith(3);
+        string first = plan.Segments[0].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, first);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await WaitUntil(() => tts.RequestsFor(first) == 1, "the lookahead to begin the first passage");
+
+        var play = coordinator.PlayAsync();
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await play.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(1, transport.PlayCount);
+        Assert.Equal(plan.Segments[0].Id, transport.Loaded.Single().SegmentId);
+        Assert.Equal(1, tts.RequestsFor(first));
+    }
+
+    /// <summary>
+    /// Stop, then Play again, while the passage is still being synthesised: the second Play is
+    /// given the synthesis the first began, not a second one.
+    /// </summary>
+    [Fact]
+    public async Task StopAndPlayAgainWhileThePassageIsSynthesised_SynthesiseItOnce()
+    {
+        var plan = PlanWith(3);
+        string first = plan.Segments[0].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, first);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        var play = coordinator.PlayAsync();
+        await WaitUntil(() => tts.RequestsFor(first) == 1, "the first passage to be under way");
+
+        await coordinator.StopAsync();
+        await play.WaitAsync(TimeSpan.FromSeconds(5));   // overtaken: it gives up quietly
+        var again = coordinator.PlayAsync();
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await again.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(1, transport.PlayCount);
+        Assert.Equal(1, tts.RequestsFor(first));
+    }
+
+    /// <summary>
+    /// Pause and Resume while the next passage is being synthesised. Resume restarted the
+    /// lookahead, which cancelled that synthesis though the generation had not changed.
+    /// </summary>
+    [Fact]
+    public async Task PauseAndResume_DoNotRestartTheNextPassagesSynthesis()
+    {
+        var plan = PlanWith(3);
+        string second = plan.Segments[1].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, second);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 2, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing && tts.RequestsFor(second) >= 1, "reading, and the next passage under way");
+        Assert.Equal(1, tts.RequestsFor(second));
+
+        await coordinator.PauseAsync();
+        await coordinator.ResumeAsync();
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await WaitUntil(() => transport.QueuedSegmentId == plan.Segments[1].Id, "the next passage to be queued behind the first");
+
+        Assert.Equal(1, tts.RequestsFor(second));
+    }
+
+    /// <summary>
+    /// A synthesis that finishes after the generation moved on is stored. It was dropped before the
+    /// store, so the work was lost whenever an engine (a native call, which cannot be interrupted)
+    /// finished a passage after a seek or a voice change; its asset id names its words and voice,
+    /// so it is safe to keep. Not played: the reader chose another voice.
+    /// </summary>
+    [Fact]
+    public async Task ASynthesisFinishedAfterAVoiceChange_IsStored_ButNotPlayed()
+    {
+        var plan = PlanWith(2);
+        string first = plan.Segments[0].SpokenText;
+        var tts = new HeldTts(honoursCancellation: false, first);
+        var store = new MemoryStore();
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport, store,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0, VoiceId: "fake-default"));
+        await coordinator.LoadPlanAsync(plan);
+        await WaitUntil(() => tts.RequestsFor(first) == 1, "the first passage to be under way");
+
+        await coordinator.SetVoiceAsync("fake-alternate");
+        tts.Release.SetResult();
+
+        await WaitUntil(() => store.Assets.Any(a => a.SegmentId == plan.Segments[0].Id && a.VoiceId == "fake-default"),
+            "the old voice's passage to be stored");
+        await WaitUntil(() => store.Assets.Any(a => a.SegmentId == plan.Segments[0].Id && a.VoiceId == "fake-alternate"),
+            "the new voice's passage to be stored");
+
+        await coordinator.PlayAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("fake-alternate", transport.Loaded.Single().Asset.VoiceId);
+    }
+
+    /// <summary>
+    /// Next pressed while the next passage is being synthesised for the lookahead: the seek is
+    /// given that synthesis instead of cancelling it and asking for the passage again.
+    /// </summary>
+    [Fact]
+    public async Task NextWhileTheNextPassageIsSynthesised_JoinsThatSynthesis()
+    {
+        var plan = PlanWith(4);
+        string second = plan.Segments[1].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, second);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 2, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing && tts.RequestsFor(second) >= 1, "reading, and the next passage under way");
+
+        var next = coordinator.NextSegmentAsync();
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await next.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(plan.Segments[1].Id, transport.Loaded[^1].SegmentId);
+        Assert.Equal(1, tts.RequestsFor(second));
+    }
+
+    [Fact]
+    public async Task ASeekToAPassageTheLookaheadIsSynthesising_JoinsThatSynthesis()
+    {
+        // "Wanted" was judged at the passage being left (the one read and the next), so a click on
+        // a passage further ahead cancelled its synthesis and began it again.
+        var plan = PlanWith(6);
+        string fourth = plan.Segments[3].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, fourth);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 4, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing && tts.RequestsFor(fourth) >= 1, "reading, and the fourth passage under way");
+
+        var seek = coordinator.GoToSegmentAsync(plan.Segments[3].Id);
+        await Task.Delay(100);
+        tts.Release.SetResult();
+        await seek.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(plan.Segments[3].Id, transport.Loaded[^1].SegmentId);
+        Assert.Equal(1, tts.RequestsFor(fourth));
+    }
+
+    // ---- maths interpreted ahead, several at a time -------------------------------------
+
+    /// <summary>Interprets every pending passage after the test releases it, counting how many it holds at once.</summary>
+    private sealed class CountingResolver : ISegmentResolver
+    {
+        private int _running;
+        public int MostAtOnce;
+        public ConcurrentQueue<string> Started { get; } = new();
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<NarrationSegment> ResolveAsync(NarrationPlan plan, NarrationSegment segment, CancellationToken ct = default)
+        {
+            if (segment.Provenance != ScriptProvenance.PendingInterpretation) return segment;
+            Started.Enqueue(segment.Id);
+            int now = Interlocked.Increment(ref _running);
+            int seen;
+            while ((seen = Volatile.Read(ref MostAtOnce)) < now && Interlocked.CompareExchange(ref MostAtOnce, now, seen) != seen) { }
+            try { await Release.Task.WaitAsync(ct); }
+            finally { Interlocked.Decrement(ref _running); }
+            string words = $"Interpreted passage {segment.Id}.";
+            return segment with { SpokenText = words, Provenance = ScriptProvenance.ModelGenerated, ScriptRevision = segment.ScriptRevision + 1,
+                SourceLinks = [new SourceLink(new TextRange(0, words.Length), segment.AnchorIds)] };
+        }
+
+        public Task<NarrationSegment> RefreshAsync(NarrationPlan plan, NarrationSegment segment, CancellationToken ct = default)
+            => ResolveAsync(plan, segment, ct);
+    }
+
+    private static NarrationPlan PendingPlan(int segments)
+    {
+        var plan = PlanWith(segments);
+        return plan with { Segments = plan.Segments.Select(s => s with { Provenance = ScriptProvenance.PendingInterpretation }).ToList() };
+    }
+
+    [Fact]
+    public async Task InterpretAhead_AsksForSeveralPassagesAtOnce_NearestFirst()
+    {
+        var plan = PendingPlan(8);
+        var resolver = new CountingResolver();
+        await using var coordinator = new NarrationCoordinator(new FakeTtsProvider(), new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0, PreRollSeconds: 0, InterpretConcurrency: 3),
+            resolver: resolver);
+        await coordinator.LoadPlanAsync(plan);
+
+        await WaitUntil(() => resolver.Started.Count >= 3, "three interpretations to be asked for");
+        await Task.Delay(150);
+        Assert.Equal(3, resolver.MostAtOnce);
+        Assert.Equal(plan.Segments.Take(3).Select(s => s.Id).Order(), resolver.Started.Take(3).Order());
+
+        resolver.Release.SetResult();
+        await WaitUntil(() => coordinator.Plan!.Segments.All(s => s.Provenance == ScriptProvenance.ModelGenerated), "every passage to be interpreted");
+        Assert.Equal(plan.SegmentCount, resolver.Started.Count);   // each asked for once
+        Assert.Equal(3, resolver.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task InterpretAhead_AsksForOnePassageAtATime_ByDefault()
+    {
+        var plan = PendingPlan(5);
+        var resolver = new CountingResolver();
+        await using var coordinator = new NarrationCoordinator(new FakeTtsProvider(), new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0, PreRollSeconds: 0),
+            resolver: resolver);
+        await coordinator.LoadPlanAsync(plan);
+
+        await WaitUntil(() => !resolver.Started.IsEmpty, "an interpretation to be asked for");
+        await Task.Delay(150);
+        Assert.Equal(1, resolver.MostAtOnce);
+        resolver.Release.SetResult();
+        await WaitUntil(() => coordinator.Plan!.Segments.All(s => s.Provenance == ScriptProvenance.ModelGenerated), "every passage to be interpreted");
+        Assert.Equal(1, resolver.MostAtOnce);
+    }
+
+    // ---- what the frame loop publishes ----------------------------------------------------
+
+    private sealed class ManualClock : IMonotonicClock
+    {
+        public double NowSeconds { get; set; } = 100;
+    }
+
+    private const int ClipFrames = FakeTtsProvider.DefaultSampleRate * 4;   // four seconds
+
+    /// <summary>A word cue for every word of the text, spread over the clip.</summary>
+    private static IReadOnlyList<TimedCue> SpreadWords(string text, long frames)
+    {
+        var words = SpokenWord.Tokenize(text);
+        long step = frames / words.Count;
+        return words.Select((w, i) => new TimedCue(i * step, (i + 1) * step - 1, w.Range, [], CueGranularity.Word, null, [])).ToArray();
+    }
+
+    /// <summary>
+    /// The window calls Tick every frame and the position moves every frame, so every frame was a
+    /// snapshot through the whole view model (60 to 144 a second). The position alone is now
+    /// published five times a second; a new word is published in the frame it begins.
+    /// </summary>
+    [Fact]
+    public async Task Tick_PublishesThePositionAFewTimesASecond_AndANewWordAtOnce()
+    {
+        var clock = new ManualClock();
+        var transport = new FakeAudioTransport();
+        var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true, TimingFactory: SpreadWords, FixedFrameCount: ClipFrames));
+        await using var coordinator = new NarrationCoordinator(tts, transport, clock: clock,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0) with { WordTiming = WordTimingSource.Engine });
+        var plan = PlanWith(2);
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        Assert.Equal(PlaybackState.Playing, transport.State);
+        await Task.Delay(200);   // let the lookahead settle
+
+        var published = new List<PlaybackSnapshot>();
+        var cues = new List<ActiveCue>();
+        coordinator.SnapshotChanged += s => { lock (published) published.Add(s); };
+        coordinator.ActiveCueChanged += c => { lock (cues) cues.Add(c); };
+
+        const int frames = 120;   // one second at 120 Hz
+        for (int f = 1; f <= frames; f++)
+        {
+            clock.NowSeconds += 1.0 / frames;
+            transport.PositionSeconds = 3.0 * f / frames;   // three of the clip's four seconds
+            int cuesBefore, publishedBefore;
+            lock (cues) cuesBefore = cues.Count;
+            lock (published) publishedBefore = published.Count;
+            coordinator.Tick();
+            lock (cues)
+            lock (published)
+            {
+                if (cues.Count > cuesBefore)
+                {
+                    // A new word: published in this frame, with that word.
+                    Assert.True(published.Count > publishedBefore, $"Frame {f}: the new word was not published.");
+                    Assert.Equal(cues[^1].Cue?.StartSample, published[^1].ActiveCue?.StartSample);
+                }
+            }
+        }
+
+        int words;
+        lock (cues) words = cues.Count;
+        Assert.True(words >= 3, $"Only {words} words were reached.");
+        int count;
+        lock (published) count = published.Count;
+        // Five position updates in the second, plus one for each new word, at most.
+        Assert.InRange(count, 5, 5 + words + 1);
+        // The position shown is never more than a fifth of a second (of the clock) behind: here the
+        // position moves three times as fast as the clock.
+        lock (published) Assert.InRange(published[^1].PositionSeconds, 3.0 - 3 * NarrationCoordinator.PositionPublishSeconds - 0.03, 3.0);
+    }
+}
