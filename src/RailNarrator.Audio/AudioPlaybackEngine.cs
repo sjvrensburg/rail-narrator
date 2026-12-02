@@ -51,7 +51,11 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
     private readonly object _gate = new();
 
     private float[] _output = [];
-    private float[] _sourceFloat = [];
+    // The current clip's length in source frames (its duration in the cues' timebase).
+    private long _sourceFrames;
+    // The current clip at the device rate, before the time stretch: a rate change stretches this
+    // again rather than resampling the source again, since the device rate has not changed.
+    private float[] _atDeviceRate = [];
     private AudioFormat _outputFormat;
     private int _sourceRate;
     private long _writeCursor;
@@ -94,6 +98,20 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
     private readonly SemaphoreSlim _operations = new(1, 1);
     private bool _disposed;
     private bool _clipCompletedRaised;
+    /// <summary>
+    /// The device chosen and its rate, found once: enumerating every device at every load (each
+    /// seek, Next, Play from a stop) cost a pass over PortAudio's device list for an answer that
+    /// does not change while the device works. Forgotten when the device fails. Guarded by
+    /// <see cref="_gate"/>.
+    /// </summary>
+    private (string Id, int Rate)? _resolvedDevice;
+    /// <summary>
+    /// The device and format the device was last opened with. A load in the same format flushes
+    /// the open stream instead of closing it, opening a new one and allocating a new ring.
+    /// Forgotten when the device fails, so the next load opens it afresh. Guarded by <see cref="_gate"/>.
+    /// </summary>
+    private (string Id, AudioFormat Format)? _openedAs;
+    private int _resampleCount;
     private readonly ManualResetEventSlim _writerGate = new(false);
 
     public AudioPlaybackEngine(IAudioOutputDevice device, AudioEngineOptions? options = null)
@@ -133,7 +151,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             lock (_gate)
             {
                 if (_outputFormat.SampleRate <= 0) return 0;
-                return _sourceRate > 0 ? _sourceFloat.Length / (double)_sourceRate : 0;
+                return _sourceRate > 0 ? _sourceFrames / (double)_sourceRate : 0;
             }
         }
     }
@@ -172,6 +190,9 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
     public event Action<string>? Underflow;
     public event Action<string>? DeviceFailed;
 
+    /// <summary>Clips resampled to the device rate so far: at a load or a queueing, never at a rate change.</summary>
+    internal int ResampleCount => Volatile.Read(ref _resampleCount);
+
     public async Task LoadAsync(string segmentId, SpeechAsset asset, ReadOnlyMemory<byte> pcm, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(asset);
@@ -192,23 +213,47 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
         // Decode to mono float at the clip's own rate. Conversion is exact; resampling is separate so
         // the two mappings never get conflated.
         float[] source = DecodeToMonoFloat(pcm.Span, asset.Format);
-        int deviceRate = ResolveDeviceRate();
+        var (deviceId, deviceRate) = ResolveDevice();
         var deviceFormat = new AudioFormat(deviceRate, 1, SampleFormat.Float32LittleEndian);
 
-        float[] atDeviceRate = Resampler.Resample(source, asset.Format.SampleRate, deviceRate);
+        float[] atDeviceRate = ResampleToDevice(source, asset.Format.SampleRate, deviceRate);
         // Outside the lock, which the window takes every frame to read the position. The rate
         // cannot change meanwhile: a rate change waits for this operation.
         double rate;
         lock (_gate) rate = _rate;
         var render = ApplyRate(atDeviceRate, deviceRate, rate);
 
-        lock (_gate)
+        bool reuse;
+        lock (_gate) reuse = _openedAs == (deviceId, deviceFormat);
+        try
+        {
+            // The device is already open in this format: it is flushed rather than opened again
+            // (EnsureDeviceOpen). Paused first, outside the lock, as a rate change does, so the flush
+            // under the lock aborts nothing and the presented count goes to zero together with the
+            // clock's base, with no moment in which the window reads one without the other.
+            if (reuse) _device.Pause();
+            lock (_gate)
+            {
+                if (reuse) _device.Flush();
+                SetLoadedClip();
+            }
+        }
+        catch (Exception ex)
+        {
+            ReportDeviceFailure(ex.Message);
+            throw;
+        }
+        if (!reuse) EnsureDeviceOpen(deviceId, deviceFormat);
+        SetState(PlaybackState.Buffering);
+
+        void SetLoadedClip()
         {
             _segmentId = segmentId;
             _asset = asset;
             _sourceRate = asset.Format.SampleRate;
             _outputFormat = deviceFormat;
-            _sourceFloat = source;
+            _sourceFrames = source.Length;
+            _atDeviceRate = atDeviceRate;
             _render = render;
             _output = _render.Samples;
             _writeCursor = 0;
@@ -217,18 +262,16 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             _next = null;
             _clipCompletedRaised = false;
         }
-
-        EnsureDeviceOpen(deviceFormat);
-        SetState(PlaybackState.Buffering);
     }
 
     /// <summary>
     /// Changes the playback rate, preserving pitch and the reading position.
     /// </summary>
     /// <remarks>
-    /// The clip is re-rendered from the stored source samples rather than stretched twice: compounding
-    /// WSOLA passes add artifacts, and re-rendering keeps one monotonic source-to-output map
-    /// that the media clock can invert. The position is preserved in <i>source</i>
+    /// The clip is re-rendered from the stored samples at the device rate rather than stretched twice:
+    /// compounding WSOLA passes add artifacts, and re-rendering keeps one monotonic source-to-output
+    /// map that the media clock can invert. The device rate does not change with the speed, so the
+    /// clips are not resampled again. The position is preserved in <i>source</i>
     /// seconds, which is the quantity a cue is expressed in, so the highlight stays on the same words
     /// across the change.
     /// <para>
@@ -256,34 +299,38 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
         // Stop the producer before swapping buffers or flushing. A stale write after a flush would
         // otherwise queue old-rate samples into the new session even when its cursor is discarded.
         await StopWriterAsync().ConfigureAwait(false);
+        bool playing = State == PlaybackState.Playing;
+        // Paused first, outside the engine lock: pausing a real device aborts its stream and waits
+        // for the callback to return, and the window takes the engine lock every frame to read the
+        // position. From here the presented count holds still, so the position read below is the one
+        // the window goes on reading until the new render takes over at that same position. Read
+        // before the pause, the window could see the device run on past it and then step back.
+        _device.Pause();
         // The device may have presented the queued clip's first frames before the writer, now
         // stopped, saw it: that clip is current. Left queued, it would be written again from its
-        // start below, and the part already heard heard twice.
+        // start below, and the part already heard heard twice. Checked after the pause, so the
+        // boundary cannot be crossed between this check and the position read.
         if (TryPromoteQueued() is { } advanced) ClipAdvanced?.Invoke(advanced.Completed, advanced.Started);
-        bool playing = State == PlaybackState.Playing;
         double sourceSeconds;
-        float[] source;
-        int sourceRate, outputRate;
+        float[] atDeviceRate;
+        int outputRate;
         QueuedClip? queued;
         lock (_gate)
         {
             sourceSeconds = PositionSeconds;
-            // Paused while the clips render, so the presented count, and with it the position the
-            // window reads, holds still until the new render takes over.
-            _device.Pause();
-            source = _sourceFloat;
-            sourceRate = _sourceRate;
+            atDeviceRate = _atDeviceRate;
             outputRate = _outputFormat.SampleRate;
             queued = _next;
         }
         // Nothing else changes the clips meanwhile: loading, stopping, seeking and queueing wait for
-        // this operation, and the writer is stopped.
-        var render = source.Length > 0 && outputRate > 0
-            ? ApplyRate(Resampler.Resample(source, sourceRate, outputRate), outputRate, rate) : null;
-        var nextRender = queued is not null && outputRate > 0
-            ? ApplyRate(Resampler.Resample(queued.Source, queued.SourceRate, outputRate), outputRate, rate) : null;
+        // this operation, and the writer is stopped. The device rate has not changed, so only the
+        // time stretch is applied again, to the clips already at the device rate.
+        var render = atDeviceRate.Length > 0 && outputRate > 0 ? ApplyRate(atDeviceRate, outputRate, rate) : null;
+        var nextRender = queued is not null && outputRate > 0 ? ApplyRate(queued.AtDeviceRate, outputRate, rate) : null;
         lock (_gate)
         {
+            // The device is paused, so the flush aborts nothing and is quick. It stays under the lock
+            // because it zeroes the presented count, which must change together with the clock's base.
             _device.Flush();
             _rate = rate;
             if (render is not null)
@@ -340,28 +387,68 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             _ => 0f,
         };
 
-    private int ResolveDeviceRate()
+    private float[] ResampleToDevice(float[] source, int sourceRate, int deviceRate)
     {
-        if (_options.PreferredDeviceRate is { } forced) return forced;
-        var devices = _device.Enumerate();
-        var chosen = _options.DeviceId is { } id ? devices.FirstOrDefault(d => d.Id == id) : devices.FirstOrDefault(d => d.IsDefault);
-        chosen ??= devices.FirstOrDefault();
-        // A device that reports no preferred rate still needs one; 44.1 kHz is what the reference
-        // machine's devices report and what the speech providers natively produce or convert to.
-        return chosen is { PreferredSampleRate: > 0 } c ? c.PreferredSampleRate : 44100;
+        Interlocked.Increment(ref _resampleCount);
+        return Resampler.Resample(source, sourceRate, deviceRate);
     }
 
-    private void EnsureDeviceOpen(AudioFormat format)
+    /// <summary>The device to open and its rate, from the cache unless the device has failed since.</summary>
+    private (string Id, int Rate) ResolveDevice()
     {
-        try
+        lock (_gate) if (_resolvedDevice is { } known) return known;
+        // Enumerated outside the lock: it calls into PortAudio.
+        IReadOnlyList<AudioDeviceInfo>? devices = null;
+        IReadOnlyList<AudioDeviceInfo> Devices() => devices ??= _device.Enumerate();
+        int rate;
+        if (_options.PreferredDeviceRate is { } forced) rate = forced;
+        else
         {
-            _device.Open(_options.DeviceId ?? _device.Enumerate().FirstOrDefault(d => d.IsDefault)?.Id ?? "0", format);
+            var chosen = _options.DeviceId is { } wanted ? Devices().FirstOrDefault(d => d.Id == wanted) : Devices().FirstOrDefault(d => d.IsDefault);
+            chosen ??= Devices().FirstOrDefault();
+            // A device that reports no preferred rate still needs one; 44.1 kHz is what the reference
+            // machine's devices report and what the speech providers natively produce or convert to.
+            rate = chosen is { PreferredSampleRate: > 0 } c ? c.PreferredSampleRate : 44100;
         }
+        string id = _options.DeviceId ?? Devices().FirstOrDefault(d => d.IsDefault)?.Id ?? "0";
+        lock (_gate) _resolvedDevice = (id, rate);
+        return (id, rate);
+    }
+
+    /// <summary>
+    /// Opens the device. Called only when it is not already open on this device in this format: a
+    /// load in the format already open flushes it instead (<see cref="LoadCoreAsync"/>). A flush
+    /// resets the counters, the presentation clock and the ring positions exactly as an open does
+    /// (and as a seek's flush does), so the clock starts from zero either way; the stream and its
+    /// ring are kept rather than closed, opened again and allocated again at every seek and Next.
+    /// </summary>
+    private void EnsureDeviceOpen(string deviceId, AudioFormat format)
+    {
+        lock (_gate) _openedAs = null;
+        try { _device.Open(deviceId, format); }
         catch (Exception ex)
         {
-            SetState(PlaybackState.Error);
-            DeviceFailed?.Invoke(ex.Message);
+            ReportDeviceFailure(ex.Message);
             throw;
+        }
+        lock (_gate) _openedAs = (deviceId, format);
+    }
+
+    /// <summary>Outside the engine lock, as every event: see <see cref="PlayCore"/>.</summary>
+    private void ReportDeviceFailure(string detail)
+    {
+        ForgetDevice();
+        SetState(PlaybackState.Error);
+        DeviceFailed?.Invoke(detail);
+    }
+
+    /// <summary>After a failure the device is looked up and opened afresh at the next load.</summary>
+    private void ForgetDevice()
+    {
+        lock (_gate)
+        {
+            _resolvedDevice = null;
+            _openedAs = null;
         }
     }
 
@@ -455,7 +542,8 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             _next = null;
             _output = [];
             _render = new([], 0);
-            _sourceFloat = [];
+            _sourceFrames = 0;
+            _atDeviceRate = [];
             _asset = null;
             _segmentId = null;
         }
@@ -528,7 +616,8 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             rate = _rate;
         }
         float[] source = DecodeToMonoFloat(pcm.Span, asset.Format);
-        var render = ApplyRate(Resampler.Resample(source, asset.Format.SampleRate, deviceRate), deviceRate, rate);
+        float[] atDeviceRate = ResampleToDevice(source, asset.Format.SampleRate, deviceRate);
+        var render = ApplyRate(atDeviceRate, deviceRate, rate);
         lock (_gate)
         {
             // Re-check: the clip may have completed, been stopped, or the rate or device changed while
@@ -536,7 +625,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             if (_segmentId is null || _clipCompletedRaised || _outputFormat.SampleRate != deviceRate
                 || Math.Abs(_rate - rate) > 1e-9 || _next is { Boundary: not null })
                 return false;
-            _next = new QueuedClip(segmentId, asset, source, asset.Format.SampleRate, render, 0, null);
+            _next = new QueuedClip(segmentId, asset, source.Length, asset.Format.SampleRate, atDeviceRate, render, 0, null);
         }
         _writerGate.Set();
         return true;
@@ -570,7 +659,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
     }
 
     private double ClipDurationSecondsCore()
-        => _sourceRate <= 0 ? 0 : _sourceFloat.Length / (double)_sourceRate;
+        => _sourceRate <= 0 ? 0 : _sourceFrames / (double)_sourceRate;
 
     // ---- writer ------------------------------------------------------------------------
 
@@ -693,8 +782,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             }
             catch (Exception ex)
             {
-                SetState(PlaybackState.Error);
-                DeviceFailed?.Invoke(ex.Message);
+                ReportDeviceFailure(ex.Message);
                 return;
             }
 
@@ -762,8 +850,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
         try { written = _device.Write(buffer.AsSpan(0, frames * 4), frames); }
         catch (Exception ex)
         {
-            SetState(PlaybackState.Error);
-            DeviceFailed?.Invoke(ex.Message);
+            ReportDeviceFailure(ex.Message);
             return false;
         }
         if (written <= 0)
@@ -795,7 +882,8 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
             _segmentId = next.SegmentId;
             _asset = next.Asset;
             _sourceRate = next.SourceRate;
-            _sourceFloat = next.Source;
+            _sourceFrames = next.SourceFrames;
+            _atDeviceRate = next.AtDeviceRate;
             _render = next.Render;
             _output = next.Render.Samples;
             _writeCursor = next.WriteCursor;
@@ -814,11 +902,7 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
         if (changed) StateChanged?.Invoke(state);
     }
 
-    private void OnDeviceFailed(string detail)
-    {
-        SetState(PlaybackState.Error);
-        DeviceFailed?.Invoke(detail);
-    }
+    private void OnDeviceFailed(string detail) => ReportDeviceFailure(detail);
 
     /// <summary>
     /// Diagnostics for the measured clock, so scheduling error can be reported rather than assumed
@@ -849,10 +933,12 @@ public sealed class AudioPlaybackEngine : IAudioTransport, IAsyncDisposable
 }
 
 /// <summary>A clip rendered and waiting to follow the current one without a gap.</summary>
+/// <param name="SourceFrames">Its length at its own rate, the timebase of its cues.</param>
+/// <param name="AtDeviceRate">It resampled to the device rate, before the time stretch, which a rate change applies again.</param>
 /// <param name="WriteCursor">Frames of it already written to the device.</param>
 /// <param name="Boundary">Device presented-frame count at which it starts; null until the writer reaches it.</param>
 internal sealed record QueuedClip(
-    string SegmentId, SpeechAsset Asset, float[] Source, int SourceRate, PlaybackRender Render, long WriteCursor, long? Boundary);
+    string SegmentId, SpeechAsset Asset, long SourceFrames, int SourceRate, float[] AtDeviceRate, PlaybackRender Render, long WriteCursor, long? Boundary);
 
 /// <summary>A measured snapshot of the playback clock, for diagnostics and sync-error measurement.</summary>
 /// <param name="WrittenOutputFrames">Frames handed to the device.</param>
