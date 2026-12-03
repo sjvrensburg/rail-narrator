@@ -1004,6 +1004,15 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             if (generation != Generation) return;
             if (i - start >= fewest && ready >= _options.LookaheadSeconds) return;
             var segment = plan.Segments[i];
+            // A passage whose maths is still being interpreted is passed over, not waited for: the
+            // passages after it are spoken in the meantime, and it is prepared when its answer
+            // arrives (InterpretedAhead). Waited for, it held back every passage behind it, and the
+            // reader met each maths passage, and the prose after it, unprepared.
+            if (AwaitsInterpretation(plan, i))
+            {
+                TraceNote(segment.Id, "lookahead passes over it: its maths is not interpreted yet");
+                continue;
+            }
             await limiter.WaitAsync(ct).ConfigureAwait(false);
             try
             {
@@ -1022,6 +1031,61 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             finally { limiter.Release(); }
             if (i > start) ready += PreparedListeningSeconds(segment.Id);
         }
+    }
+
+    /// <summary>
+    /// Diagnostics of preparation, one line per event: a passage interpreted, synthesised or taken
+    /// from the cache (with how long it took), passed over by the lookahead, waited for by playback,
+    /// and starting to play. Raised only while something subscribes (the application does with
+    /// <c>RN_PREP_LOG=1</c>); a handler must be quick and must not call the coordinator.
+    /// </summary>
+    public event Action<string>? PreparationTrace;
+
+    private void TraceNote(string segmentId, string text)
+    {
+        if (PreparationTrace is not { } trace) return;
+        int number = 0;
+        lock (_gate)
+            if (_plan is { } plan)
+                for (int i = 0; i < plan.SegmentCount; i++)
+                    if (plan.Segments[i].Id == segmentId) { number = i + 1; break; }
+        try { trace($"passage {number}: {text}"); }
+        catch (Exception) { /* diagnostics never stop the reading */ }
+    }
+
+    /// <summary>
+    /// True when the passage at <paramref name="index"/> of <paramref name="plan"/> still waits for
+    /// its maths to be interpreted, as the loaded plan has it now.
+    /// </summary>
+    private bool AwaitsInterpretation(NarrationPlan plan, int index)
+    {
+        if (_resolver is null) return false;   // with no resolver its fallback is what is spoken
+        lock (_gate)
+        {
+            var current = _plan is { } loaded && loaded.Header == plan.Header ? loaded : plan;
+            return index < current.SegmentCount && current.Segments[index].Provenance == ScriptProvenance.PendingInterpretation;
+        }
+    }
+
+    /// <summary>
+    /// A passage's maths was interpreted: if the lookahead covers it, a pass prepares it now rather
+    /// than when playback reaches it (the lookahead passed over it while it waited).
+    /// </summary>
+    private void InterpretedAhead(string segmentId)
+    {
+        if (_disposed) return;
+        lock (_prepareGate) if (_prepareCts is null) return;   // nothing is being prepared ahead here
+        long generation = Generation;
+        lock (_gate)
+        {
+            if (_plan is not { } plan) return;
+            int position = Math.Max(0, _segmentIndex), index = -1;
+            int last = Math.Min(plan.SegmentCount - 1, position + LookaheadCap);
+            for (int i = position; i <= last; i++)
+                if (plan.Segments[i].Id == segmentId) { index = i; break; }
+            if (index < 0) return;
+        }
+        ExtendPreparation(generation);
     }
 
     /// <summary>Passages that may be prepared ahead and held, beyond the one being read.</summary>
@@ -1179,7 +1243,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         string key = $"{plan.Header.PlanId}:{plan.Header.InputFingerprint}:{segment.Id}:{segment.ScriptRevision}";
         _stages[segment.Id] = PreparationStage.Interpreting;
         var lazy = _resolving.GetOrAdd(key, _ => new Lazy<Task<NarrationSegment>>(
-            () => _resolver.ResolveAsync(plan, segment, _lifetime.Token)));
+            () => TracedResolveAsync(_resolver, plan, segment)));
         NarrationSegment resolved;
         try { resolved = await lazy.Value.WaitAsync(ct).ConfigureAwait(false); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && !_lifetime.IsCancellationRequested)
@@ -1212,7 +1276,22 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         }
         _resolving.TryRemove(key, out _);
         _stages.TryRemove(new KeyValuePair<string, PreparationStage>(segment.Id, PreparationStage.Interpreting));
-        if (replaced) SegmentResolved?.Invoke(resolved);
+        if (replaced)
+        {
+            SegmentResolved?.Invoke(resolved);
+            InterpretedAhead(resolved.Id);
+        }
+        return resolved;
+    }
+
+    private async Task<NarrationSegment> TracedResolveAsync(ISegmentResolver resolver, NarrationPlan plan, NarrationSegment segment)
+    {
+        if (PreparationTrace is null) return await resolver.ResolveAsync(plan, segment, _lifetime.Token).ConfigureAwait(false);
+        TraceNote(segment.Id, "interpreting");
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var resolved = await resolver.ResolveAsync(plan, segment, _lifetime.Token).ConfigureAwait(false);
+        TraceNote(segment.Id, FormattableString.Invariant(
+            $"interpreted in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s ({resolved.Provenance})"));
         return resolved;
     }
 
@@ -1494,6 +1573,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                         cached = cached with { Timings = [], TimingProvenance = TimingProvenance.ClipBoundary };
                     if (AcceptPrepared(entry, cached, pcm.ToArray(), null) is { } heldCached)
                         AlignInBackground(heldCached, cached, pcm, extra: null);
+                    TraceNote(segment.Id, "audio from the cache");
                     return;
                 }
             }
@@ -1509,9 +1589,13 @@ public sealed class NarrationCoordinator : IAsyncDisposable
 
         TtsSynthesisResult result;
         _stages[segment.Id] = PreparationStage.Synthesising;
+        long synthesisStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             result = await SynthesizeWithinLimitAsync(text, voice, segment.Language, format, maxChars, ct).ConfigureAwait(false);
+            if (PreparationTrace is not null && result.Format.SampleRate > 0)
+                TraceNote(segment.Id, FormattableString.Invariant(
+                    $"synthesised {result.FrameCount / (double)result.Format.SampleRate:F1} s of audio in {System.Diagnostics.Stopwatch.GetElapsedTime(synthesisStarted).TotalSeconds:F1} s"));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -1875,6 +1959,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         lock (_gate) if (_prepared.ContainsKey(segmentId)) return true;
 
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        TraceNote(segmentId, "playback waits for it");
         using var stop = new CancellationTokenSource();
         var reporter = Task.Run(async () =>
         {
@@ -1915,6 +2000,8 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         {
             stop.Cancel();
             await reporter.ConfigureAwait(false);
+            TraceNote(segmentId, FormattableString.Invariant(
+                $"playback waited {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s"));
         }
     }
 
@@ -1980,6 +2067,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // Playing now: the transport says so from here.
         Interlocked.CompareExchange(ref _startPendingFor, -1, generation);
         Publish(PlaybackState.Playing, null);
+        TraceNote(segmentId, "plays");
         RaiseCueForCurrentPosition();
         await TryQueueNextAsync(generation).ConfigureAwait(false);
     }
@@ -2098,6 +2186,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         ExtendPreparation(gen);
         RaiseCueForCurrentPosition();
         PublishSnapshotOnly();
+        TraceNote(startedId, "plays, queued behind the last");
         _ = Task.Run(() => TryQueueNextAsync(gen));
     }
 

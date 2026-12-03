@@ -389,9 +389,12 @@ public sealed class ServiceRegistry : IAsyncDisposable
                 WordTiming: settings.WordTiming,
                 // A hosted service answers several passages at once; a local model serving one
                 // request at a time would only queue them, and slow the passage being waited for.
-                InterpretConcurrency: settings.MathLlmProvider is LlmProvider.Anthropic or LlmProvider.OpenAi ? 3 : 1),
+                // By the address, not the provider: a hosted model reached as OpenAI-compatible
+                // was asked one passage at a time, and fell behind the reading.
+                InterpretConcurrency: EndpointLocality.MathsConcurrency(settings.MathLlmProvider, settings.MathLlmBaseUrl)),
             aligner: aligner,
             resolver: segmentResolver);
+        if (PreparationLog.FromEnvironment() is { } preparationLog) coordinator.PreparationTrace += preparationLog.Write;
 
         return new ServiceRegistry
         {
