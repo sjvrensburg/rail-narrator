@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         _services = services ?? throw new ArgumentNullException(nameof(services));
         DataContext = _viewModel = new MainViewModel(services);
         InitializeComponent();
+        RestoreWindowSize(services.CurrentSettings);
 
         Surface.PageChanged += (page, count) =>
         {
@@ -546,6 +547,7 @@ public partial class MainWindow : Window
     {
         if (_closeReady) return;
         e.Cancel = true;
+        RememberWindowSize();   // before the view model flushes the preferences on closing
         try { await _viewModel.DisposeAsync(); }
         catch (Exception) { /* the position may be lost, but closing must not crash */ }
         _closeReady = true;
@@ -607,7 +609,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Space, C and Escape, handled before any child control sees them.
+    /// Space, [ and ], C and Escape, handled before any child control sees them.
     /// </summary>
     /// <remarks>
     /// These were window key bindings, which fire wherever focus is: typing a space into the maths
@@ -638,6 +640,13 @@ public partial class MainWindow : Window
         {
             if (focused is TextBox || MainMenu.IsOpen || IsInsideOpenDropDown(focused)) return;
             if (_viewModel.PlayPause.CanExecute(null)) _viewModel.PlayPause.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
+        {
+            // Slower and faster: the control a listener reaches for most after Play.
+            if (focused is TextBox || MainMenu.IsOpen || IsInsideOpenDropDown(focused)) return;
+            _viewModel.StepPlaybackRate(e.Key == Key.OemCloseBrackets ? +1 : -1);
             e.Handled = true;
         }
         else if (e.Key == Key.C)
@@ -718,9 +727,50 @@ public partial class MainWindow : Window
     private static bool IsInsideOpenDropDown(Avalonia.Input.IInputElement? focused)
         => focused is ComboBox { IsDropDownOpen: true } or ComboBoxItem or MenuItem;
 
+    /// <summary>The size and state the reader left the window in, from the last closing.</summary>
+    private void RestoreWindowSize(RailNarrator.Infrastructure.RailNarratorSettings settings)
+    {
+        if (settings.WindowWidth >= MinWidth && settings.WindowHeight >= MinHeight)
+        {
+            Width = settings.WindowWidth;
+            Height = settings.WindowHeight;
+        }
+        if (settings.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>
+    /// Kept for the next launch. A maximised window keeps the size it had before, so that leaving
+    /// maximised next time gives the reader's own size back.
+    /// </summary>
+    private void RememberWindowSize()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        if (WindowState == WindowState.Normal)
+        {
+            double width = Math.Round(Width), height = Math.Round(Height);
+            _viewModel.PersistPreference(s => s with { WindowWidth = width, WindowHeight = height, WindowMaximized = false });
+        }
+        else
+        {
+            _viewModel.PersistPreference(s => s with { WindowMaximized = maximized });
+        }
+    }
+
+    /// <summary>A saved size larger than this screen (another monitor, a lower resolution) is fitted to it.</summary>
+    private void FitToScreen()
+    {
+        if (WindowState != WindowState.Normal || Screens.ScreenFromWindow(this) is not { } screen) return;
+        var area = screen.WorkingArea.Size.ToSize(screen.Scaling);
+        if (Width <= area.Width && Height <= area.Height) return;
+        Width = Math.Max(MinWidth, Math.Min(Width, area.Width));
+        Height = Math.Max(MinHeight, Math.Min(Height, area.Height));
+        Position = screen.WorkingArea.Position;
+    }
+
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        FitToScreen();
         // A document passed on the command line is opened; it is never auto-played.
         string[] args = Environment.GetCommandLineArgs();
         string? pdf = args.Skip(1).FirstOrDefault(a => a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));

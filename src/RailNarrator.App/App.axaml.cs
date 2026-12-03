@@ -25,6 +25,11 @@ public sealed class App : Application
             // window that says why if they cannot be. Until the main window exists, closing the
             // splash must not end the application.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            // The reader's theme before the first window: a dark-mode reader got a light splash at
+            // every launch. A settings file that cannot be read leaves the default; the registry
+            // reads it again and says why.
+            try { RequestedThemeVariant = new SettingsStore().Load().DarkMode ? ThemeVariant.Dark : ThemeVariant.Light; }
+            catch (Exception) { /* the light default */ }
             var splash = new SplashWindow();
             splash.Show();
             _ = StartAsync(desktop, splash);

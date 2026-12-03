@@ -33,6 +33,13 @@
   </Window.KeyBindings>
 
   <Window.Styles>
+    <!-- The status bar's notice: amber unless it reports something done. -->
+    <Style Selector="TextBlock.notice">
+      <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.notice.done">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
+    </Style>
     <!-- RailReader2's accordion: full-width headers, the open section's content fills its row. -->
     <!-- A recent document whose file is not there now. -->
     <Style Selector="Button.missing">
@@ -231,7 +238,7 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <ComboBox ItemsSource="{Binding PlaybackRates}" SelectedItem="{Binding PlaybackRate}" MinWidth="80"
-                    AutomationProperties.Name="Speed" ToolTip.Tip="Speed (pitch kept)">
+                    AutomationProperties.Name="Speed" ToolTip.Tip="Speed (pitch kept): [ slower, ] faster">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="x:Double">
                 <TextBlock Text="{Binding StringFormat={}{0}×}" />
@@ -357,7 +364,7 @@
         <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis"
                    VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
                    IsVisible="{Binding !HasNotice}" ToolTip.Tip="{Binding StatusMessage}" />
-        <!-- A notice takes the place of the status, as RailReader2's toasts: amber, with its action. -->
+        <!-- A notice takes the place of the status, as RailReader2's toasts, with its action. -->
         <!-- Docked, not stacked: the buttons stay put and a long notice is trimmed, not spilled
              over the page and zoom controls. -->
         <DockPanel Grid.Column="0" IsVisible="{Binding HasNotice}" ClipToBounds="True"
@@ -370,7 +377,8 @@
                   IsVisible="{Binding Notice.HasAction}" Content="{Binding Notice.ActionLabel}" />
           <!-- Two lines before it is trimmed: a question cut off before its end ("…from huggingface.co?")
                cannot be answered. -->
-          <TextBlock Text="{Binding Notice.Text}" Foreground="{DynamicResource WarningTextBrush}" FontWeight="SemiBold"
+          <!-- Amber for a warning or a question, green for something done (Notice.Done). -->
+          <TextBlock Text="{Binding Notice.Text}" Classes="notice" Classes.done="{Binding Notice.Done}" FontWeight="SemiBold"
                      VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                      ToolTip.Tip="{Binding Notice.Text}" />
         </DockPanel>

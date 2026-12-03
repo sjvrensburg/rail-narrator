@@ -14,6 +14,7 @@ public partial class ShortcutsDialog : Window
             ("Ctrl+Right", "Next passage"),
             ("Ctrl+Left", "Previous passage"),
             ("Ctrl+R", "Replay the passage"),
+            ("[ / ]", "Slower or faster"),
             ("Escape", "Back to the reading after browsing; otherwise pause"),
             ("Click a passage", "Read from there"),
         ]),

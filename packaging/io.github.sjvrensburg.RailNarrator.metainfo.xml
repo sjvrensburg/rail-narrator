@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.14" date="2026-12-03">
+      <description>
+        <p>Reading starts sooner and waits less: a passage being prepared is no longer prepared twice, maths is interpreted several passages at a time on Claude and OpenAI, a document opened before opens again in under a second, and the window and sound device do less while you listen. Saved maths interpretations are used offline, a failing maths service no longer holds a passage for minutes, and a graphics card that finds no layout hands the document to the processor.</p>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-01">
       <description>
         <p>When a passage's maths is its content, a language model's faithful reading of it is kept instead of a plainer one that drops terms; a reading refused only for its style is spoken rather than replaced by notation read from the page; and long equations are allowed the length their reading needs.</p>
