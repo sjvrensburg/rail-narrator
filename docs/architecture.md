@@ -30,7 +30,7 @@ RailNarrator.App          Avalonia views, commands, Skia-backed PDF surface
    │
    ├─► RailNarrator.Infrastructure   XDG settings, caches, model manifest, sidecars
    ├─► RailNarrator.Inference        maths transcription + verbalisation + validation
-   ├─► RailNarrator.Speech           ITtsProvider: Kokoro, ZONOS3, fake
+   ├─► RailNarrator.Speech           ITtsProvider: Kokoro, ZONOS3, OpenAI speech route, fake
    ├─► RailNarrator.Audio            device, resampling, speed, media clock
    └─► RailNarrator.Pdf              RailReaderCore adapter
               │

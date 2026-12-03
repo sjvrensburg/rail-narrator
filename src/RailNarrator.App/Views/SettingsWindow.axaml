@@ -220,6 +220,20 @@
                   <TextBlock Grid.Row="1" Classes="label" Text="Speaker" />
                   <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ZonosSpeakerId}" PlaceholderText="speaker embedding id" />
                 </Grid>
+                <TextBlock Classes="section" Text="Speech server (OpenAI's speech route)" />
+                <TextBlock Classes="hint" Text="Any server that answers /v1/audio/speech. The address is the part before /audio/speech; voices are separated by commas, the first being the default. A key, if the server needs one, is read from the variable named here or stored in the settings file (the stored key wins)." />
+                <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+                  <TextBlock Classes="label" Text="Address" />
+                  <TextBox Grid.Column="1" Text="{Binding OpenAiSpeechBaseUrl}" PlaceholderText="https://api.openai.com/v1 or http://127.0.0.1:19191/v1" />
+                  <TextBlock Grid.Row="1" Classes="label" Text="Model" />
+                  <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding OpenAiSpeechModel}" PlaceholderText="gpt-4o-mini-tts, tts-1, zonos3, kokoro…" />
+                  <TextBlock Grid.Row="2" Classes="label" Text="Voices" />
+                  <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding OpenAiSpeechVoices}" PlaceholderText="alloy, nova" />
+                  <TextBlock Grid.Row="3" Classes="label" Text="Key variable" />
+                  <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding OpenAiSpeechApiKeyEnvVar}" PlaceholderText="OPENAI_API_KEY (none for a local server)" />
+                  <TextBlock Grid.Row="4" Classes="label" Text="Key" />
+                  <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding OpenAiSpeechApiKey}" PasswordChar="•" PlaceholderText="stored in the settings file" />
+                </Grid>
               </StackPanel>
             </Border>
             <TextBlock Classes="restart" Text="Speech settings apply after a restart." Margin="0,8,0,0" />

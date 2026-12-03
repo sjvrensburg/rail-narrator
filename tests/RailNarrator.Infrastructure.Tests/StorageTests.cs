@@ -419,6 +419,24 @@ public sealed class SettingsStoreKeyTests : IDisposable
     }
 }
 
+/// <summary>A speech server with OpenAI's speech route: when it is configured and where its key comes from.</summary>
+public sealed class OpenAiSpeechSettingsTests
+{
+    [Fact]
+    public void TheServer_IsConfiguredOnlyWithAnAddressAModelAndAVoice()
+    {
+        var full = RailNarrator.Infrastructure.RailNarratorSettings.Default with
+        {
+            OpenAiSpeechBaseUrl = "http://127.0.0.1:19191/v1", OpenAiSpeechModel = "zonos3", OpenAiSpeechVoices = "default_b78b",
+        };
+        Assert.True(full.HasOpenAiSpeech());
+        Assert.False(RailNarrator.Infrastructure.RailNarratorSettings.Default.HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechBaseUrl = " " }).HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechModel = null }).HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechVoices = " , " }).HasOpenAiSpeech());
+    }
+}
+
 /// <summary>The welcome screen's recent documents: newest first, bounded, progress kept in place.</summary>
 public sealed class RecentDocumentsStoreTests : IDisposable
 {

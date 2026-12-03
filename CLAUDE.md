@@ -123,7 +123,7 @@ RailReaderExtractionSource ─► ExtractionSnapshot ─► ReadingUnitBuilder �
 `RailNarrator.Domain` references nothing (no Skia, ONNX, HTTP or RailReaderCore) and holds the contracts plus all narration logic. Every external capability is a port in `Domain/Ports.cs` (and `IAudioTransport` in `Coordination.cs`), implemented outward:
 
 - `Pdf` — RailReaderCore adapter: extraction, coordinate transforms, hit-testing, overlay rendering
-- `Speech` — `ITtsProvider` (Phonon and Kokoro in-process, ZONOS3 HTTP sidecar, fake), `MfaForcedAligner` driving the embedded `alignment_worker.py`, PCM/WAV codecs
+- `Speech` — `ITtsProvider` (Phonon and Kokoro in-process, ZONOS3 HTTP sidecar, any server with OpenAI's `/v1/audio/speech` (ADR-0016), fake), `MfaForcedAligner` driving the embedded `alignment_worker.py`, PCM/WAV codecs
 - `Audio` — PortAudio callback output, resampler, WSOLA speed change, presented-frame media clock; `FakeAudioOutputDevice` for tests
 - `Inference` — maths interpretation, transcription and verbalisation over an OpenAI-compatible endpoint or Claude (`ClaudeMath.cs`, Anthropic's .NET SDK), `MathResponseValidator`, `LocalLatexSpeaker` fallback, and the formula model in-process on ONNX Runtime (`FormulaModel.cs`)
 - `Infrastructure` — XDG paths, settings, disk caches, model manifest/downloader, sidecar lifecycle

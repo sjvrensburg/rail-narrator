@@ -2059,13 +2059,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             // The coordinator advances its generation token so a synthesis still in flight for the old
             // voice is discarded rather than played over the new one.
             RunObserved(Coordinator.SetVoiceAsync(id), "Could not change voice");
-            // The Kokoro and Phonon voices are free preferences, kept apart so switching engines keeps
+            // The Kokoro, Phonon and speech-server voices are free preferences, kept apart so switching engines keeps
             // both. The ZONOS3 speaker id also decides whether that provider is registered at all, so
             // it stays a deliberate settings-file choice.
             if (!_choosingVoiceForReader && _voiceProviderId == "kokoro")
                 PersistPreference(s => s with { KokoroVoiceId = id });
             if (!_choosingVoiceForReader && _voiceProviderId == PhononTtsProvider.Id)
                 PersistPreference(s => s with { PhononVoiceId = id });
+            if (!_choosingVoiceForReader && _voiceProviderId == OpenAiSpeechTtsProvider.Id)
+                PersistPreference(s => s with { OpenAiSpeechVoiceId = id });
         }
     }
 

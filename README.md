@@ -106,6 +106,13 @@ Everything in it can also be done one piece at a time: models from the *Models a
 menu, the voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A
 change made there applies after a restart, which the app offers.
 
+**A speech server instead of a model on this computer.** Any server that answers OpenAI's
+`/v1/audio/speech` can be the voice: OpenAI itself, or one on your own machine or network. In
+*Settings* ▸ *Speech*, choose *Speech server (OpenAI's speech route)*, then under the advanced
+settings give its address (the part before `/audio/speech`, such as `http://127.0.0.1:19191/v1`),
+its model, the voices to offer, and a key if it needs one. Each passage's text is sent to that
+server. Its words are highlighted one by one only with the optional aligner installed.
+
 ### Reading maths
 
 Text needs nothing more than a voice. Maths is read in one of three ways:

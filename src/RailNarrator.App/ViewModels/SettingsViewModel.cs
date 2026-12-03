@@ -463,6 +463,7 @@ public sealed class SettingsViewModel : ViewModelBase
         new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-31m-en, run in Rail Narrator itself on the processor: about 16 times faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
         new(SpeechProviderIds.Kokoro, "Kokoro (on this computer)", "Kokoro-82M, run in Rail Narrator itself. Needs the Kokoro model (Models and endpoints menu)."),
         new(SpeechProviderIds.Zonos, "ZONOS3 (local server)", "A ZONOS3 sidecar on this computer, reached over HTTP. Set its address and speaker below (advanced)."),
+        new(SpeechProviderIds.OpenAiSpeech, "Speech server (OpenAI's speech route)", "Any server that answers OpenAI's /v1/audio/speech: OpenAI itself, or one on this computer or your network. Each passage's text is sent to it. Set its address, model and voices below (advanced). Words are highlighted only with the aligner installed."),
     ];
 
     public SettingOption<string>? SpeechProvider
@@ -499,6 +500,16 @@ public sealed class SettingsViewModel : ViewModelBase
     public string ZonosBaseUrl { get => _s.ZonosBaseUrl ?? ""; set => Save(s => s with { ZonosBaseUrl = Blank(value) }); }
 
     public string ZonosSpeakerId { get => _s.ZonosSpeakerId ?? ""; set => Save(s => s with { ZonosSpeakerId = Blank(value) }); }
+
+    public string OpenAiSpeechBaseUrl { get => _s.OpenAiSpeechBaseUrl ?? ""; set => Save(s => s with { OpenAiSpeechBaseUrl = Blank(value) }); }
+
+    public string OpenAiSpeechModel { get => _s.OpenAiSpeechModel ?? ""; set => Save(s => s with { OpenAiSpeechModel = Blank(value) }); }
+
+    public string OpenAiSpeechVoices { get => _s.OpenAiSpeechVoices ?? ""; set => Save(s => s with { OpenAiSpeechVoices = Blank(value) }); }
+
+    public string OpenAiSpeechApiKeyEnvVar { get => _s.OpenAiSpeechApiKeyEnvVar ?? ""; set => Save(s => s with { OpenAiSpeechApiKeyEnvVar = Blank(value) }); }
+
+    public string OpenAiSpeechApiKey { get => _s.OpenAiSpeechApiKey ?? ""; set => Save(s => s with { OpenAiSpeechApiKey = Blank(value) }); }
 
     // ---- Maths: after a restart --------------------------------------------------------------
 
@@ -710,6 +721,7 @@ public sealed class SettingsViewModel : ViewModelBase
             HighlightHighContrast = false,
             KokoroVoiceId = null,
             PhononVoiceId = null,
+            OpenAiSpeechVoiceId = null,
             DarkMode = false,
             UiFontScale = 1,
             SkipSetup = false,

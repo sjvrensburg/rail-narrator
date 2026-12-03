@@ -51,6 +51,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
     {
         PhononTtsProvider.Id => settings.PhononVoiceId ?? PhononTtsProvider.DefaultVoice,
         "kokoro" => settings.KokoroVoiceId,
+        OpenAiSpeechTtsProvider.Id => settings.OpenAiSpeechVoiceId is { Length: > 0 } chosen
+                && OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices).Contains(chosen)
+            ? chosen
+            : OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices).FirstOrDefault(),
         _ => settings.ZonosSpeakerId,
     };
 
@@ -228,6 +232,27 @@ public sealed class ServiceRegistry : IAsyncDisposable
         {
             notes.Add("ZONOS3 is not configured. Set a speaker id to enable it; the sidecar must be running " +
                       $"and reachable at {zonosUrl}.");
+        }
+
+        // A speech server with OpenAI's /v1/audio/speech route, registered when it is configured.
+        if (settings.HasOpenAiSpeech())
+        {
+            try
+            {
+                var openAiSpeech = new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings(
+                    settings.OpenAiSpeechBaseUrl!, settings.OpenAiSpeechModel!.Trim(),
+                    OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices), settings.ResolveOpenAiSpeechApiKey()));
+                registry.Register(openAiSpeech);
+                notes.Add($"Speech server: each passage is sent to {settings.OpenAiSpeechBaseUrl!.Trim()} to be spoken by '{settings.OpenAiSpeechModel!.Trim()}' when that engine is chosen.");
+            }
+            catch (ArgumentException ex)
+            {
+                notes.Add($"The speech server is not used: {ex.Message}");
+            }
+        }
+        else if (settings.SpeechProviderId == SpeechProviderIds.OpenAiSpeech)
+        {
+            notes.Add("The speech server is chosen but not configured: set its address, model and a voice in Settings ▸ Speech.");
         }
 
         if (registry.RegisteredIds.Count == 0)

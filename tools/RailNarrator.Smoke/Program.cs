@@ -52,7 +52,7 @@ internal static class Program
               fixture <name> <out.pdf>     write a synthetic fixture PDF
               extract <pdf> [--pages N]    dump extraction: coverage, blocks, lines, char boxes
               plan    <pdf>                extract, build units and a narration plan, dump the script
-              speak   <pdf> [--provider kokoro|zonos3|fake] [--model PATH] [--voice V] [--threads N] [--gpu-model PATH]
+              speak   <pdf> [--provider kokoro|zonos3|openai|fake] [--model PATH|NAME] [--url URL] [--api-key-env NAME] [--voice V] [--threads N] [--gpu-model PATH]
                                            synthesise the plan with a real provider and report
                                            measured latency, RTF, peak and format
               audio   [--device N] [--silent] [--clicks] enumerate devices and report the presentation clock
@@ -260,7 +260,7 @@ internal static class Program
 
     private static async Task<int> SpeakAsync(string[] args)
     {
-        if (args.Length < 1) return Fail("usage: speak <pdf> [--provider kokoro|zonos3|fake] [--model PATH] [--voice V] [--url URL] [--segments N] [--threads N] [--gpu-model PATH]");
+        if (args.Length < 1) return Fail("usage: speak <pdf> [--provider kokoro|zonos3|openai|fake] [--model PATH|NAME] [--api-key-env NAME] [--voice V] [--url URL] [--segments N] [--threads N] [--gpu-model PATH]");
         string path = args[0];
         string provider = ArgValue(args, "--provider") ?? "kokoro";
         string? model = ArgValue(args, "--model") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
@@ -291,6 +291,13 @@ internal static class Program
             "kokoro" => new KokoroTtsProvider(new KokoroProviderSettings(
                 model ?? throw new ArgumentException("--model is required for the kokoro provider (or set RAIL_NARRATOR_KOKORO_MODEL).")) { IntraOpThreads = threads }, gpu),
             "zonos3" => new ZonosHttpTtsProvider(new ZonosProviderSettings(BaseUrl: url ?? "http://127.0.0.1:19191")),
+            // Any server with OpenAI's /v1/audio/speech: --url is the base (…/v1), --model its model,
+            // --voice the voice; a key, if needed, from the variable --api-key-env names.
+            "openai" => new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings(
+                url ?? throw new ArgumentException("--url is required for the openai provider (the base address, e.g. http://127.0.0.1:19191/v1)."),
+                ArgValue(args, "--model") ?? throw new ArgumentException("--model is required for the openai provider."),
+                voice is null ? [] : [voice],
+                ArgValue(args, "--api-key-env") is { } keyVariable ? Environment.GetEnvironmentVariable(keyVariable) : null)),
             "fake" => new FakeTtsProvider(),
             _ => throw new ArgumentException($"Unknown provider '{provider}'."),
         };
