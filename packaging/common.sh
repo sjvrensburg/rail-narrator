@@ -24,3 +24,20 @@ add_release_files() {
   grep -q 'PHONON_MODEL_ONLY:-1' "$stage/install-phonon.sh" || { echo "install-phonon.sh: the model-only default was not set." >&2; return 1; }
   chmod 0755 "$stage/install-phonon.sh"
 }
+
+# Every file readable by everyone, and executable only if it is a program: an ELF that is not a
+# shared library, or a script. dotnet publish copies files from the NuGet cache as they are there,
+# 0744 on the release machine, so the archive held 322 libraries, voices and licence texts
+# executable by their owner alone, which appimagetool warns of ("Problem n/322") and may one day
+# refuse. A shared library needs only to be readable to be loaded.
+normalise_modes() {
+  local dir="$1" f magic
+  find "$dir" -type d -exec chmod 0755 {} +
+  while IFS= read -r -d '' f; do
+    magic="$(head -c 4 "$f" | od -An -c | tr -d ' \n')"
+    case "$f" in
+      *.so|*.so.*) chmod 0644 "$f" ;;
+      *) if [[ "$magic" == "177ELF" || "$magic" == "#!"* ]]; then chmod 0755 "$f"; else chmod 0644 "$f"; fi ;;
+    esac
+  done < <(find "$dir" -type f -print0)
+}
