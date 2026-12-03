@@ -338,7 +338,6 @@ public sealed record RailNarratorSettings
 
     /// <summary>Listening time prepared ahead of the passage being read, in seconds (at most 40 passages).</summary>
     public double LookaheadSeconds { get; init; } = 60;
-    public int MaxConcurrentSynthesis { get; init; } = 1;
 
     public IReadOnlyDictionary<string, string> PronunciationDictionary { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);

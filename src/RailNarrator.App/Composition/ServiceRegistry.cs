@@ -383,7 +383,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
             options: new NarrationCoordinatorOptions(
                 LookaheadSegments: settings.LookaheadSegments,
                 LookaheadSeconds: settings.LookaheadSeconds,
-                MaxConcurrentSynthesis: settings.MaxConcurrentSynthesis,
                 VoiceId: VoiceFor(settings, speechProvider.ProviderId),
                 PlaybackRate: settings.PlaybackRate,
                 FollowMode: settings.FollowMode,

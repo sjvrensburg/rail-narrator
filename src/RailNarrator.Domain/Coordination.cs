@@ -98,10 +98,6 @@ public interface IAudioTransport
 /// purpose: synthesising a whole book before playing it wastes minutes of inference and hundreds
 /// of megabytes, and the first audible output is what the user is waiting for.
 /// </param>
-/// <param name="MaxConcurrentSynthesis">
-/// Synthesis jobs in flight at once. One where memory is constrained; OCR, vision inference, LLM
-/// inference and TTS all compete for the same RAM and GPU.
-/// </param>
 /// <param name="VoiceId">Voice to synthesise with.</param>
 /// <param name="Format">Negotiated output format.</param>
 /// <param name="PlaybackRate">Initial pitch-preserving rate.</param>
@@ -125,7 +121,6 @@ public interface IAudioTransport
 /// </param>
 public sealed record NarrationCoordinatorOptions(
     int LookaheadSegments = 4,
-    int MaxConcurrentSynthesis = 1,
     string? VoiceId = null,
     AudioFormat? Format = null,
     double PlaybackRate = 1.0,
@@ -1005,9 +1000,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         int end = Math.Min(plan.SegmentCount, start + LookaheadCap);
         int fewest = Math.Max(1, _options.LookaheadSegments);
 
-        // One expensive inference job at a time by default: OCR, vision, LLM and TTS contend for the
-        // same memory, and tuning concurrency before measuring is how a reader runs out of RAM.
-        using var limiter = new SemaphoreSlim(Math.Max(1, _options.MaxConcurrentSynthesis));
+        // One passage at a time, in order: OCR, vision, LLM and TTS contend for the same memory, and
+        // Phonon speaks one call at a time anyway. Whether several at once would shorten a narration
+        // on an engine that allows it has not been measured.
         double ready = 0;   // listening time prepared beyond the passage being read
         for (int i = start; i < end && !ct.IsCancellationRequested; i++)
         {
@@ -1023,22 +1018,17 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                 TraceNote(segment.Id, "lookahead passes over it: its maths is not interpreted yet");
                 continue;
             }
-            await limiter.WaitAsync(ct).ConfigureAwait(false);
-            try
+            if (!await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false))
             {
-                if (!await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false))
-                {
-                    engine ??= await EngineAsync(ct).ConfigureAwait(false);
-                    if (engine is not { } e) return;   // said by EngineAsync
-                    await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
-                    // Its word timing is the next expensive job: wait for it here, so the bound holds,
-                    // while playback (which does not wait for it) can already play the passage.
-                    // Not while the aligner is still starting: that is half a minute in which
-                    // nothing ahead would be prepared, and the passages after this one are due sooner.
-                    if (AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning)) await aligning.ConfigureAwait(false);
-                }
+                engine ??= await EngineAsync(ct).ConfigureAwait(false);
+                if (engine is not { } e) return;   // said by EngineAsync
+                await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
+                // Its word timing is the next expensive job: wait for it here, so the bound holds,
+                // while playback (which does not wait for it) can already play the passage.
+                // Not while the aligner is still starting: that is half a minute in which
+                // nothing ahead would be prepared, and the passages after this one are due sooner.
+                if (AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning)) await aligning.ConfigureAwait(false);
             }
-            finally { limiter.Release(); }
             if (i > start) ready += PreparedListeningSeconds(segment.Id);
         }
     }
