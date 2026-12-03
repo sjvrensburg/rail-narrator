@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.15" date="2026-12-03">
+      <description>
+        <p>Reading no longer pauses at maths it has not yet interpreted: the passages after an equation are prepared while it is interpreted, and a maths service at an internet address is asked three passages at a time. Stop and Play no longer throw away speech being prepared, the speech models are not read through at every launch, and kept speech is spread over many folders.</p>
+      </description>
+    </release>
     <release version="0.1.14" date="2026-12-03">
       <description>
         <p>Reading starts sooner and waits less: a passage being prepared is no longer prepared twice, maths is interpreted several passages at a time on Claude and OpenAI, a document opened before opens again in under a second, and the window and sound device do less while you listen. Saved maths interpretations are used offline, a failing maths service no longer holds a passage for minutes, and a graphics card that finds no layout hands the document to the processor.</p>
