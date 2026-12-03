@@ -192,3 +192,18 @@ opt-in `ClaudeIntegrationTests` pass, among them Core's client transcribing a cr
 given explicitly with the variable removed transcribes equation (1) of the website's sample as
 `\hat{y}_{t+1} = \lambda y_t + (1 - \lambda)\, \hat{y}_t. \tag{1}`, while a wrong key and no key at all
 leave the endpoint unavailable with "Invalid or missing API key", the key in no message.
+
+## Amendment 2026-12-03: pin moved to 0.99.0
+
+All eight packages were moved to **0.99.0**, published from upstream commit
+`500f5627c08a1882a075a1f8a2473797cf6a54dd` (tag `v0.99.0`). The changes since 0.96.0:
+
+- 0.97.0: Markdown export reports failed VLM calls and stops after repeated connection failures
+  (RailReaderCore#234). Rail Narrator does not use the export.
+- 0.98.0: an opt-in PP-DocLayoutV4 layout analyzer (`LayoutModelArchitecture`, `LayoutAnalyzerFactory`,
+  `LayoutModelRegistry`). Nothing here selects it: `LayoutModelResolver` still chooses Heron or
+  PP-DocLayoutV3, so reading is unchanged until a decision to offer it is made.
+- 0.99.0: the export prefers V4 when installed.
+
+**Verified:** the build has 0 warnings and the default suite passes (1160 passed, 17 skipped).
+**Not run:** the order survey and the opt-in model tests, which need the models.
