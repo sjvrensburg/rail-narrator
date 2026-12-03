@@ -84,6 +84,51 @@ public sealed class DiskSpeechAssetStoreTests : IDisposable
         Assert.NotNull(await store.TryGetAsync(b.Id));
         Assert.NotNull(await store.TryLoadPcmAsync(a.Id));
     }
+
+    /// <summary>
+    /// Every asset id begins <c>rn1:</c>, and the bucket was the id's first two characters, so the
+    /// whole cache (8,800 passages on the maintainer's machine) was one folder, <c>rn</c>.
+    /// </summary>
+    [Fact]
+    public async Task Assets_AreSpreadOverFoldersByTheirDigest()
+    {
+        var store = new DiskSpeechAssetStore(_root);
+        var a = SyntheticNarration.Clip("s0", frames: 2400) with { Id = "rn1:ab" + new string('0', 62) };
+        var b = SyntheticNarration.Clip("s1", frames: 2400) with { Id = "rn1:cd" + new string('0', 62) };
+        await store.StoreAsync(a, SyntheticNarration.TonePcm(2400));
+        await store.StoreAsync(b, SyntheticNarration.TonePcm(2400));
+
+        var folders = Directory.GetDirectories(_root).Select(d => Path.GetFileName(d)!).Order().ToArray();
+        Assert.Equal(["ab", "cd"], folders);
+        Assert.NotNull(await store.TryGetAsync(a.Id));
+        Assert.NotNull(await store.TryLoadPcmAsync(b.Id));
+    }
+
+    /// <summary>
+    /// Speech cached by an earlier version, in the one <c>rn</c> folder, is still found, and moved to
+    /// its bucket when first read, not synthesised again.
+    /// </summary>
+    [Fact]
+    public async Task AnAssetWhereAnEarlierVersionKeptIt_IsFound_AndMovedToItsBucket()
+    {
+        var asset = SyntheticNarration.Clip("s0", frames: 2400) with { Id = "rn1:ef" + new string('1', 62) };
+        var pcm = SyntheticNarration.TonePcm(2400);
+        string scratch = Path.Combine(_root, "scratch");
+        await new DiskSpeechAssetStore(scratch).StoreAsync(asset, pcm);
+        string stored = Directory.GetDirectories(Path.Combine(scratch, "ef")).Single();
+        string legacy = Path.Combine(_root, "rn", Path.GetFileName(stored));
+        Directory.CreateDirectory(Path.Combine(_root, "rn"));
+        Directory.Move(stored, legacy);
+        Directory.Delete(scratch, recursive: true);
+
+        var store = new DiskSpeechAssetStore(_root);
+        Assert.NotNull(await store.TryGetAsync(asset.Id));
+        Assert.False(Directory.Exists(legacy));
+        Assert.True(Directory.Exists(Path.Combine(_root, "ef", Path.GetFileName(stored))));
+        var loaded = await store.TryLoadPcmAsync(asset.Id);
+        Assert.NotNull(loaded);
+        Assert.Equal(pcm, loaded.Value.ToArray());
+    }
 }
 
 /// <summary>
