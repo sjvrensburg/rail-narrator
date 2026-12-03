@@ -159,6 +159,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
     public static ServiceRegistry Create()
     {
         XdgPaths.EnsureCreated();
+        // Model files are hashed for the cache keys of their audio; unchanged, not again at every launch.
+        FileDigests.UseMemo(Path.Combine(XdgPaths.Cache, "file-digests.tsv"));
         var settingsStore = new SettingsStore();
         var settings = settingsStore.Load();
 

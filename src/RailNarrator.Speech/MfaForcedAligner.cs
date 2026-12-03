@@ -38,7 +38,7 @@ public sealed class MfaForcedAligner : IForcedAligner, IAsyncDisposable
                 + (G2pPath(settings) is { } g2p ? "g2p:" + FileFingerprint(g2p) : "no-g2p")));
     }
 
-    private static string FileFingerprint(string path) => File.Exists(path) ? CacheKey.Sha256HexOfFile(path) : "missing:" + path;
+    private static string FileFingerprint(string path) => File.Exists(path) ? FileDigests.Shared.Sha256Hex(path) : "missing:" + path;
 
     /// <summary>The G2P model when one is configured and present; a missing file means none.</summary>
     private static string? G2pPath(MfaAlignerSettings settings)

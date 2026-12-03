@@ -374,7 +374,7 @@ public sealed class KokoroTtsProvider : ITtsProvider
     {
         try
         {
-            _modelFingerprint = CacheKey.Sha256HexOfFile(modelPath);
+            _modelFingerprint = FileDigests.Shared.Sha256Hex(modelPath);
             using var probe = new InferenceSession(modelPath, options);
             var inputs = probe.InputMetadata.Keys.ToHashSet(StringComparer.Ordinal);
             var outputs = probe.OutputMetadata.Keys.ToHashSet(StringComparer.Ordinal);
@@ -524,7 +524,7 @@ public sealed class KokoroTtsProvider : ITtsProvider
         {
             var options = new SessionOptions { EnableMemoryPattern = true, LogSeverityLevel = QuietSessionLog };
             _gpu.ConfigureSession(options);
-            string fingerprint = await Task.Run(() => CacheKey.Sha256HexOfFile(_gpu.ModelPath), ct).ConfigureAwait(false);
+            string fingerprint = await Task.Run(() => FileDigests.Shared.Sha256Hex(_gpu.ModelPath), ct).ConfigureAwait(false);
             runner = await Task.Run(() => new KokoroSessionRunner(_gpu.ModelPath, options, "webgpu", fingerprint), ct).ConfigureAwait(false);
             if (!runner.TakesInt32Tokens)
                 throw new InvalidOperationException("the model still takes int64 tokens, which the WebGPU plugin cannot accept; convert it with tools/kokoro-webgpu-model.sh from the source code");
