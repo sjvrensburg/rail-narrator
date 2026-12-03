@@ -67,6 +67,11 @@ Since PR #10:
 
 ## Recently landed
 
+- **Stop and Play keep the synthesis ahead; model digests and the speech cache** (`status.md`
+  item 141): no passage begun again after Stop and Play, model files not hashed at every launch,
+  the inert `MaxConcurrentSynthesis` removed, and the speech cache spread over 256 folders (a
+  passage cached earlier moves when first read).
+
 - **Maths no longer holds back the reading** (`status.md` item 140): the lookahead synthesises
   past a passage awaiting its interpretation, a hosted OpenAI-compatible endpoint is asked three
   passages at once, and `RN_PREP_LOG=1` records each passage's preparation. To check in use: read a
@@ -174,11 +179,8 @@ Since PR #10:
 
 In rough priority order:
 
-- **What the performance review left** (item 137): Play from Stop still begins again a synthesis
-  two or more passages ahead; the speech cache's directory is never split (every id starts
-  `rn1:`, so every passage is in `speech/rn/`); Kokoro's model is hashed at every launch;
-  `MaxConcurrentSynthesis` does nothing; Avalonia's GPU texture budget at a high zoom is
-  unmeasured. Larger UX items from the same review: a progress area for long jobs in place of a
+- **What the performance review left** (item 137; item 141 did the rest): Avalonia's GPU
+  texture budget at a high zoom is unmeasured. Larger UX items from the same review: a progress area for long jobs in place of a
   notice that hides the status line, Cancel on opening and Stop on a model download, open and
   download failures as notices with an action.
 - **Listen** (`status.md` items 97, 98; the reader's install now has the patched Phonon library, and

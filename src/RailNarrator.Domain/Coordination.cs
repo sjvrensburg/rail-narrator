@@ -98,10 +98,6 @@ public interface IAudioTransport
 /// purpose: synthesising a whole book before playing it wastes minutes of inference and hundreds
 /// of megabytes, and the first audible output is what the user is waiting for.
 /// </param>
-/// <param name="MaxConcurrentSynthesis">
-/// Synthesis jobs in flight at once. One where memory is constrained; OCR, vision inference, LLM
-/// inference and TTS all compete for the same RAM and GPU.
-/// </param>
 /// <param name="VoiceId">Voice to synthesise with.</param>
 /// <param name="Format">Negotiated output format.</param>
 /// <param name="PlaybackRate">Initial pitch-preserving rate.</param>
@@ -125,7 +121,6 @@ public interface IAudioTransport
 /// </param>
 public sealed record NarrationCoordinatorOptions(
     int LookaheadSegments = 4,
-    int MaxConcurrentSynthesis = 1,
     string? VoiceId = null,
     AudioFormat? Format = null,
     double PlaybackRate = 1.0,
@@ -478,7 +473,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         }
         // Play while already playing is not a request to start the passage again; Replay is.
         if (_plan is not null && _audio.State == PlaybackState.Playing) return;
-        long gen = AdvanceGeneration();
+        // The reading position does not move: what the lookahead is synthesising is still wanted,
+        // however far ahead (StartPreparation below judges it, keeping the whole window).
+        long gen = AdvanceGeneration(cancelUnwanted: false);
         if (_plan is null || _segmentIndex < 0)
         {
             Publish(PlaybackState.Error, null, NarrationError.ProviderUnavailable("No document is loaded."));
@@ -490,7 +487,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             // A fresh start is a request to read from here: following resumes, as for a seek.
             lock (_gate) _followSuspended = false;
             Publish(PlaybackState.Preparing, "Preparing speech");
-            StartPreparation(gen);
+            StartPreparation(gen, keepAhead: LookaheadCap);
             await PreRollAsync(gen, ct).ConfigureAwait(false);
             if (gen != Generation) return;
             if (!await WaitForSegmentAsync(_segmentIndex, gen, PlaybackState.Preparing, ct).ConfigureAwait(false)) return;
@@ -576,7 +573,10 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     public async Task StopAsync(CancellationToken ct = default)
     {
         ThrowIfDisposed();
-        AdvanceGeneration();
+        // Stop keeps the reading position, so the lookahead's work stays wanted for the Play that
+        // usually follows: cancelled, it was begun again two or more passages ahead.
+        AdvanceGeneration(cancelUnwanted: false);
+        CancelUnwantedPreparations(keepAhead: LookaheadCap);
         await _audio.StopAsync(ct).ConfigureAwait(false);
         lock (_gate) _segmentIndex = Math.Max(0, _segmentIndex);
         Publish(PlaybackState.Idle, "Stopped");
@@ -904,7 +904,12 @@ public sealed class NarrationCoordinator : IAsyncDisposable
 
     // ---- preparation ------------------------------------------------------------------
 
-    private void StartPreparation(long generation)
+    /// <param name="keepAhead">
+    /// How far past the reading position a synthesis begun in an earlier generation is kept: the
+    /// next passage after a seek (<see cref="KeptAcrossGenerations"/>), the lookahead's whole window
+    /// for a Play that does not move the position.
+    /// </param>
+    private void StartPreparation(long generation, int keepAhead = KeptAcrossGenerations - 1)
     {
         // An operation overtaken while it awaited (the transport stopping, a cache being cleared)
         // must not start preparing: a loop for an older generation prepares nothing, and starting
@@ -913,7 +918,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // The reading position of this generation is known now: what is being prepared for other
         // passages stops, and what it still wants (the passage at the position, or the next) goes on
         // and is joined by the new lookahead rather than synthesised again.
-        CancelUnwantedPreparations();
+        CancelUnwantedPreparations(keepAhead);
         lock (_prepareGate)
         {
             _prepareCts?.Cancel();
@@ -995,9 +1000,9 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         int end = Math.Min(plan.SegmentCount, start + LookaheadCap);
         int fewest = Math.Max(1, _options.LookaheadSegments);
 
-        // One expensive inference job at a time by default: OCR, vision, LLM and TTS contend for the
-        // same memory, and tuning concurrency before measuring is how a reader runs out of RAM.
-        using var limiter = new SemaphoreSlim(Math.Max(1, _options.MaxConcurrentSynthesis));
+        // One passage at a time, in order: OCR, vision, LLM and TTS contend for the same memory, and
+        // Phonon speaks one call at a time anyway. Whether several at once would shorten a narration
+        // on an engine that allows it has not been measured.
         double ready = 0;   // listening time prepared beyond the passage being read
         for (int i = start; i < end && !ct.IsCancellationRequested; i++)
         {
@@ -1013,22 +1018,17 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                 TraceNote(segment.Id, "lookahead passes over it: its maths is not interpreted yet");
                 continue;
             }
-            await limiter.WaitAsync(ct).ConfigureAwait(false);
-            try
+            if (!await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false))
             {
-                if (!await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false))
-                {
-                    engine ??= await EngineAsync(ct).ConfigureAwait(false);
-                    if (engine is not { } e) return;   // said by EngineAsync
-                    await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
-                    // Its word timing is the next expensive job: wait for it here, so the bound holds,
-                    // while playback (which does not wait for it) can already play the passage.
-                    // Not while the aligner is still starting: that is half a minute in which
-                    // nothing ahead would be prepared, and the passages after this one are due sooner.
-                    if (AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning)) await aligning.ConfigureAwait(false);
-                }
+                engine ??= await EngineAsync(ct).ConfigureAwait(false);
+                if (engine is not { } e) return;   // said by EngineAsync
+                await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
+                // Its word timing is the next expensive job: wait for it here, so the bound holds,
+                // while playback (which does not wait for it) can already play the passage.
+                // Not while the aligner is still starting: that is half a minute in which
+                // nothing ahead would be prepared, and the passages after this one are due sooner.
+                if (AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning)) await aligning.ConfigureAwait(false);
             }
-            finally { limiter.Release(); }
             if (i > start) ready += PreparedListeningSeconds(segment.Id);
         }
     }
@@ -1445,20 +1445,22 @@ public sealed class NarrationCoordinator : IAsyncDisposable
 
     /// <summary>
     /// How many passages from the reading position keep a synthesis begun for them when the
-    /// generation advances: the passage being read and the one after it. A Play, a resume after an
-    /// underflow, a Replay or a Next to the passage being synthesised all want one of these. Kept
-    /// small on purpose: a run of quick Previous presses would otherwise leave a synthesis queued at
-    /// an engine that speaks one passage at a time for every press.
+    /// generation advances to a new position: the passage being read and the one after it. A resume
+    /// after an underflow, a Replay or a Next to the passage being synthesised all want one of these.
+    /// Kept small on purpose: a run of quick Previous presses would otherwise leave a synthesis queued
+    /// at an engine that speaks one passage at a time for every press. Stop and Play, which keep the
+    /// position, keep the lookahead's whole window instead.
     /// </summary>
     private const int KeptAcrossGenerations = 2;
 
     /// <summary>
     /// Cancels preparations the reading no longer wants: in another voice, of other words or another
-    /// document, or for a passage outside the first <see cref="KeptAcrossGenerations"/> at the reading
-    /// position. Called when the generation advances and when a new generation starts preparing (its
-    /// position is known by then). Never with <see cref="_gate"/> held.
+    /// document, or for a passage more than <paramref name="keepAhead"/> past the reading position
+    /// (by default the first <see cref="KeptAcrossGenerations"/> from it are kept). Called when the
+    /// generation advances and when a new generation starts preparing (its position is known by
+    /// then). Never with <see cref="_gate"/> held.
     /// </summary>
-    private void CancelUnwantedPreparations()
+    private void CancelUnwantedPreparations(int keepAhead = KeptAcrossGenerations - 1)
     {
         // A caller holding the lock (a plan being installed) leaves this to its StartPreparation,
         // which knows the new position: cancelling here would run callbacks under the lock.
@@ -1477,7 +1479,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             {
                 // Asked for in this generation: it is this generation's own work.
                 if (Interlocked.Read(ref entry.Generation) == now) continue;
-                if (!IsWantedCore(entry, behind: 0, ahead: KeptAcrossGenerations - 1, out _)) unwanted.Add(entry);
+                if (!IsWantedCore(entry, behind: 0, ahead: keepAhead, out _)) unwanted.Add(entry);
             }
         }
         if (unwanted.Count == 0) return;

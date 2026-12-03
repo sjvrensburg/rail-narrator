@@ -294,7 +294,7 @@ public sealed class PhononTtsProvider : ITtsProvider
 
     /// <summary>The audio-identifying part of the cache key: what produced it, by content.</summary>
     private static string Fingerprint(string path)
-        => File.Exists(path) ? CacheKey.Sha256HexOfFile(path)[..16] : "missing";
+        => File.Exists(path) ? FileDigests.Shared.Sha256Hex(path)[..16] : "missing";
 
     private static Dictionary<string, (string Locale, string Gender)> ReadVoiceInfo(string path)
     {

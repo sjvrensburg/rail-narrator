@@ -157,7 +157,7 @@ standard input and answers each line as it arrives, so another program can keep 
 - **Audio.** Record with `parecord -d <sink>.monitor --latency-msec=20 --raw`. Without the latency
   flag the recorder raises the PipeWire quantum and starves the app's stream. To find exact clip
   start times, cross-correlate the recording with the cached clips
-  (`$XDG_CACHE_HOME/rail-narrator/speech/rn/*/audio.pcm`, 24 kHz float32).
+  (`$XDG_CACHE_HOME/rail-narrator/speech/*/*/audio.pcm`, 24 kHz float32).
 - **Camera decisions.** Start the app with `RN_FOLLOW_LOG=1` to append every follow request to
   `$XDG_STATE_HOME/rail-narrator/logs/follow.log`: the cue's rectangle, the visible region in page
   points, the control's size, zoom, offsets before and after, and the decision with its reason. No

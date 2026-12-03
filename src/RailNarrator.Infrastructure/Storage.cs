@@ -338,7 +338,6 @@ public sealed record RailNarratorSettings
 
     /// <summary>Listening time prepared ahead of the passage being read, in seconds (at most 40 passages).</summary>
     public double LookaheadSeconds { get; init; } = 60;
-    public int MaxConcurrentSynthesis { get; init; } = 1;
 
     public IReadOnlyDictionary<string, string> PronunciationDictionary { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -606,6 +605,34 @@ public sealed class DiskSpeechAssetStore : ISpeechAssetStore
 
     private string AssetDirectory(string assetId) => Path.Combine(_root, Bucket(assetId), DirectoryName(assetId));
 
+    /// <summary>Where versions before 0.1.15 kept an asset: every id's first two characters, "rn".</summary>
+    private string LegacyAssetDirectory(string assetId)
+        => Path.Combine(_root, assetId.Length >= 2 ? assetId[..2] : "00", DirectoryName(assetId));
+
+    /// <summary>
+    /// The folder to read an asset from. One still in the folder an earlier version used is moved to
+    /// its bucket first (a rename within the cache), so speech already synthesised is kept without a
+    /// pass over the whole cache at start-up. If the move fails (another reader moved it a moment
+    /// before, or the folder is in use) whichever folder holds it is read.
+    /// </summary>
+    private string ReadDirectory(string assetId)
+    {
+        string dir = AssetDirectory(assetId);
+        if (Directory.Exists(dir)) return dir;
+        string legacy = LegacyAssetDirectory(assetId);
+        if (legacy == dir || !Directory.Exists(legacy)) return dir;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
+            Directory.Move(legacy, dir);
+            return dir;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Directory.Exists(dir) ? dir : legacy;
+        }
+    }
+
     /// <summary>
     /// The folder an asset is kept in. An asset id is <c>rn1:&lt;hex&gt;</c>, and Windows does not allow a
     /// colon in a file name (NTFS reads it as a stream name), so there it becomes an underscore.
@@ -613,20 +640,26 @@ public sealed class DiskSpeechAssetStore : ISpeechAssetStore
     /// </summary>
     internal static string DirectoryName(string assetId)
         => OperatingSystem.IsWindows() ? assetId.Replace(':', '_') : assetId;
-    private string MetaPath(string assetId) => Path.Combine(AssetDirectory(assetId), "asset.json");
-    private string PcmPath(string assetId) => Path.Combine(AssetDirectory(assetId), "audio.pcm");
-
-    /// <summary>Two-character bucket so one directory does not accumulate hundreds of thousands of entries.</summary>
+    /// <summary>
+    /// Two hex characters of the id's digest, after its scheme (<c>rn1:</c>), so the cache is spread
+    /// over 256 folders rather than gathered in one. The id's own first two characters, used before,
+    /// were the scheme's and the same for every asset.
+    /// </summary>
     private static string Bucket(string assetId)
-        => assetId.Length >= 2 ? assetId[..2] : "00";
+    {
+        int colon = assetId.IndexOf(':');
+        string digest = colon >= 0 ? assetId[(colon + 1)..] : assetId;
+        return digest.Length >= 2 ? digest[..2] : "00";
+    }
 
     public Task<SpeechAsset?> TryGetAsync(string assetId, CancellationToken ct = default)
         => Task.Run(() =>
         {
             try
             {
-                string meta = MetaPath(assetId);
-                string pcm = PcmPath(assetId);
+                string dir = ReadDirectory(assetId);
+                string meta = Path.Combine(dir, "asset.json");
+                string pcm = Path.Combine(dir, "audio.pcm");
                 // Both halves must exist. A metadata file without audio, or audio without metadata, is
                 // a partial write and must be treated as a miss.
                 if (!File.Exists(meta) || !File.Exists(pcm)) return null;
@@ -653,9 +686,9 @@ public sealed class DiskSpeechAssetStore : ISpeechAssetStore
             try
             {
                 File.WriteAllBytes(pcmTemp, pcm.ToArray());
-                File.Move(pcmTemp, PcmPath(asset.Id), overwrite: true);
+                File.Move(pcmTemp, Path.Combine(dir, "audio.pcm"), overwrite: true);
                 File.WriteAllText(metaTemp, JsonSerializer.Serialize(asset, JsonOptions));
-                File.Move(metaTemp, MetaPath(asset.Id), overwrite: true);
+                File.Move(metaTemp, Path.Combine(dir, "asset.json"), overwrite: true);
             }
             finally
             {
@@ -671,8 +704,9 @@ public sealed class DiskSpeechAssetStore : ISpeechAssetStore
             {
                 // Validate against the metadata, as TryGet does: raw PCM whose length no longer
                 // matches the asset must not be paired with that asset's timings.
-                string meta = MetaPath(assetId);
-                string path = PcmPath(assetId);
+                string dir = ReadDirectory(assetId);
+                string meta = Path.Combine(dir, "asset.json");
+                string path = Path.Combine(dir, "audio.pcm");
                 if (!File.Exists(meta) || !File.Exists(path)) return null;
                 var asset = JsonSerializer.Deserialize<SpeechAsset>(File.ReadAllText(meta), JsonOptions);
                 if (asset is null) return null;
