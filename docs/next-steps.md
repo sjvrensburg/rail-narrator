@@ -1,8 +1,10 @@
 # Next steps and open decisions
 
-Handover note, 1 December 2026, on `main` at 0.1.13 (PR #110: the notation share allowed by the passage and the first answer kept, issue #109; before it, 0.1.12's PR #105, issue #104). It builds
-with 0 warnings; the test runner reports 1060 passed and 17 skipped.
-`status.md` gives 1055 passing and 22 opt-in, because it
+Handover note, 3 December 2026, at 0.1.14: the performance review (PR #114), a GPU that finds no
+layout falling back to the CPU (PR #113), and small fixes a reader meets (`status.md` items 137 to
+139; before them, 0.1.13's PR #110). It builds with 0 warnings; the test runner reports 1129
+passed and 17 skipped.
+`status.md` gives 1124 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -64,6 +66,16 @@ Since PR #10:
   settle it.
 
 ## Recently landed
+
+- **Performance and responsiveness** (PR #114, `status.md` item 137): synthesis in flight kept
+  and joined rather than begun again, maths interpreted three passages at once on hosted
+  endpoints and cached answers spoken offline, the page repainted only when it changes, the audio
+  stream kept open, a reopen that uses the cached plan, cache files half the size.
+
+- **A GPU that finds no layout** (PR #113, item 138) hands over to the CPU and is not cached.
+
+- **Small fixes a reader meets** (item 139): set-up offered when no voice is installed, the
+  filters applied on reload, the window's size kept, [ and ] for speed, the splash in dark mode.
 
 - **A set-up window at the first start** (`feat/setup-window`, `status.md` item 124): shown while nothing can speak, it takes the reader through a voice, the layout model and maths, lists the downloads with size, licence and source, and fetches them before the engines are built, so no restart follows. Help ▸ Set up Rail Narrator… opens it later. `docs/maths.md` is the page it links to. The six messages that sent a release's reader to scripts and documents it does not carry now name the route in the application (`fix/setup-pointers`). Seen in the headless GUI with real downloads; Run from the 0.1.9 AppImage as well. Still to do: run it on Windows, and have the maintainer read the words.
 
@@ -157,6 +169,13 @@ Since PR #10:
 
 In rough priority order:
 
+- **What the performance review left** (item 137): Play from Stop still begins again a synthesis
+  two or more passages ahead; the speech cache's directory is never split (every id starts
+  `rn1:`, so every passage is in `speech/rn/`); Kokoro's model is hashed at every launch;
+  `MaxConcurrentSynthesis` does nothing; Avalonia's GPU texture budget at a high zoom is
+  unmeasured. Larger UX items from the same review: a progress area for long jobs in place of a
+  notice that hides the status line, Cancel on opening and Stop on a model download, open and
+  download failures as notices with an action.
 - **Listen** (`status.md` items 97, 98; the reader's install now has the patched Phonon library, and
   Phonon's timing measured there agrees with the aligner's to a median 9 ms). Everything of the day's work has now been seen in the window
   and measured at a silent audio sink; none of it has been heard. The one question that needs
