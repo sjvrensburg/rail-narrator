@@ -67,6 +67,11 @@ Since PR #10:
 
 ## Recently landed
 
+- **Maths no longer holds back the reading** (`status.md` item 140): the lookahead synthesises
+  past a passage awaiting its interpretation, a hosted OpenAI-compatible endpoint is asked three
+  passages at once, and `RN_PREP_LOG=1` records each passage's preparation. To check in use: read a
+  maths paper with the log on and look for "playback waited".
+
 - **Performance and responsiveness** (PR #114, `status.md` item 137): synthesis in flight kept
   and joined rather than begun again, maths interpreted three passages at once on hosted
   endpoints and cached answers spoken offline, the page repainted only when it changes, the audio

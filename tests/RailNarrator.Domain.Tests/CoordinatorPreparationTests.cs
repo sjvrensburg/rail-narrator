@@ -321,6 +321,66 @@ public sealed class CoordinatorPreparationTests
         Assert.Equal(1, resolver.MostAtOnce);
     }
 
+    // ---- maths does not hold back the passages after it -----------------------------------
+
+    /// <summary>
+    /// Passage 2 waits for its maths. The lookahead waited with it, and passages 3 onwards were not
+    /// synthesised until the model answered: with a model about as slow as the reading, the reader
+    /// waited at every maths passage and at the prose after it.
+    /// </summary>
+    [Fact]
+    public async Task PassagesAfterOneAwaitingItsMaths_AreSynthesisedMeanwhile()
+    {
+        var plan = PlanWith(8);
+        plan = plan with { Segments = plan.Segments.Select((s, i) => i == 2 ? s with { Provenance = ScriptProvenance.PendingInterpretation } : s).ToList() };
+        var resolver = new CountingResolver();
+        var tts = new HeldTts();
+        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 6, LookaheadSeconds: 0, PreRollSeconds: 0),
+            resolver: resolver);
+        await coordinator.LoadPlanAsync(plan);
+
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[5].SpokenText) == 1, "the passages after the maths to be synthesised");
+        Assert.Equal(1, tts.RequestsFor(plan.Segments[3].SpokenText));
+        Assert.Equal(1, tts.RequestsFor(plan.Segments[4].SpokenText));
+        Assert.Equal(PlaybackState.Idle, coordinator.Snapshot.State);
+        Assert.Equal(ScriptProvenance.PendingInterpretation, coordinator.Plan!.Segments[2].Provenance);
+    }
+
+    /// <summary>
+    /// The passage passed over is synthesised as soon as its maths is interpreted, before playback
+    /// reaches it, and once.
+    /// </summary>
+    [Fact]
+    public async Task APassagePassedOverForItsMaths_IsSynthesisedWhenItsAnswerArrives()
+    {
+        var plan = PlanWith(6);
+        plan = plan with { Segments = plan.Segments.Select((s, i) => i == 2 ? s with { Provenance = ScriptProvenance.PendingInterpretation } : s).ToList() };
+        var resolver = new CountingResolver();
+        var tts = new HeldTts();
+        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 4, LookaheadSeconds: 0, PreRollSeconds: 0),
+            resolver: resolver);
+        var trace = new ConcurrentQueue<string>();
+        coordinator.PreparationTrace += trace.Enqueue;
+        await coordinator.LoadPlanAsync(plan);
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[3].SpokenText) == 1, "the passage after the maths to be synthesised");
+
+        resolver.Release.SetResult();
+        string interpreted = $"Interpreted passage {plan.Segments[2].Id}.";
+        await WaitUntil(() => tts.RequestsFor(interpreted) == 1, "the interpreted passage to be synthesised");
+        await Task.Delay(150);
+        Assert.Equal(1, tts.RequestsFor(interpreted));
+        Assert.Equal(0, tts.RequestsFor(plan.Segments[2].SpokenText));   // its fallback was never spoken
+        Assert.Equal(PlaybackState.Idle, coordinator.Snapshot.State);
+        // The diagnostics say what happened to it, in order.
+        var third = trace.Where(l => l.StartsWith("passage 3:", StringComparison.Ordinal)).ToList();
+        Assert.Contains(third, l => l.Contains("passes over it", StringComparison.Ordinal));
+        int answered = third.FindIndex(l => l.Contains("interpreted in", StringComparison.Ordinal));
+        int synthesised = third.FindIndex(l => l.Contains("synthesised", StringComparison.Ordinal));
+        Assert.True(answered >= 0 && synthesised > answered, string.Join(" / ", third));
+    }
+
     // ---- what the frame loop publishes ----------------------------------------------------
 
     private sealed class ManualClock : IMonotonicClock
