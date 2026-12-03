@@ -282,7 +282,9 @@ public sealed class WordHighlightTests
             options: NarrationCoordinatorOptions.Default with { WordTiming = WordTimingSource.Engine }, aligner: aligner);
 
         await coordinator.LoadPlanAsync(plan);
-        for (int i = 0; i < 300 && tts.SynthesizeCount < plan.SegmentCount; i++) await Task.Delay(10);
+        // The warm-up begins on the thread pool: on a slow machine the fake engine finished every
+        // passage before it had run, and the count read 0 (Windows CI).
+        for (int i = 0; i < 300 && (tts.SynthesizeCount < plan.SegmentCount || aligner.WarmUps == 0); i++) await Task.Delay(10);
 
         Assert.Equal(plan.SegmentCount, tts.SynthesizeCount);
         Assert.Equal(1, aligner.WarmUps);

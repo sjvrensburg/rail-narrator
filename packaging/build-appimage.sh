@@ -18,6 +18,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+. "$ROOT/packaging/common.sh"
 OUT="${OUT:-$ROOT/dist}"
 VERSION="$(grep -m1 '<VersionPrefix>' Directory.Build.props | sed -E 's#.*<VersionPrefix>(.*)</VersionPrefix>.*#\1#')"
 STAGE="${STAGE:-$OUT/rail-narrator-${VERSION}-linux-x64}"
@@ -83,6 +84,8 @@ HERE="${SELF%/*}"
 exec "${HERE}/usr/lib/rail-narrator/rail-narrator" "$@"
 RUN
 chmod 0755 "$APPDIR/AppRun"
+# The staging tree is normalised already; PortAudio and the copies made here are not.
+normalise_modes "$APPDIR"
 
 # ---- appimagetool ----------------------------------------------------------------------------
 tool="${APPIMAGETOOL:-}"

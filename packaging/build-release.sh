@@ -112,6 +112,7 @@ A PDF passed on the command line is opened but never read aloud automatically.
 TXT
 
 add_release_files "$OUT/$NAME"
+normalise_modes "$OUT/$NAME"
 
 # COMPRESS=gz for a .tar.gz, which every Linux can open; the default is zstd when it is there.
 ARCHIVE="$OUT/${NAME}.tar.zst"
