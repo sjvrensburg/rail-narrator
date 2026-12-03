@@ -141,6 +141,35 @@ public sealed class CoordinatorPreparationTests
     }
 
     /// <summary>
+    /// Stop, then Play again, while the lookahead synthesises a passage further ahead than the next.
+    /// Neither moves the reading position, but each advanced the generation, and work more than one
+    /// passage past the position was cancelled as unwanted and begun again by the new lookahead.
+    /// </summary>
+    [Fact]
+    public async Task StopAndPlayAgain_KeepTheLookaheadsSynthesisFurtherAhead()
+    {
+        var plan = PlanWith(6);
+        string third = plan.Segments[2].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, third);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 4, LookaheadSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing && tts.RequestsFor(third) >= 1, "reading, and the third passage under way");
+
+        await coordinator.StopAsync();
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.State == PlaybackState.Playing, "reading again");
+        await Task.Delay(200);   // the new lookahead reaches the third passage
+        Assert.Equal(1, tts.RequestsFor(third));
+
+        tts.Release.SetResult();
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[3].SpokenText) >= 1, "the lookahead to go on past the third passage");
+        Assert.Equal(1, tts.RequestsFor(third));
+    }
+
+    /// <summary>
     /// Pause and Resume while the next passage is being synthesised. Resume restarted the
     /// lookahead, which cancelled that synthesis though the generation had not changed.
     /// </summary>
