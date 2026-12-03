@@ -294,6 +294,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private readonly string _startupEngine;
     private RailNarratorSettings _s;
     private bool _restartPending;
+    private bool _reloadPending;
     private string? _saveError;
     private bool _advanced;
 
@@ -313,7 +314,21 @@ public sealed class SettingsViewModel : ViewModelBase
             (s, v) => s with { VlmProvider = v }, (s, v) => s with { VlmBaseUrl = v }, (s, v) => s with { VlmModel = v },
             (s, v) => s with { VlmApiKeyEnvVar = v }, (s, v) => s with { VlmApiKey = v }, claudeLoginProfiles: false);
         RestartNow = new RelayCommand(() => RestartRequested?.Invoke());
+        ReloadNow = new RelayCommand(() =>
+        {
+            ReloadPending = false;
+            if (_main.ReloadDocument.CanExecute(null)) _main.ReloadDocument.Execute(null);
+        });
     }
+
+    /// <summary>Opens the open document again, so a change to what is read aloud applies to it.</summary>
+    public RelayCommand ReloadNow { get; }
+
+    /// <summary>What is read aloud changed while a document is open; it applies when that document is reloaded.</summary>
+    public bool ReloadPending { get => _reloadPending; private set => Set(ref _reloadPending, value); }
+
+    /// <summary>A narration saved with the document plays as it was recorded, whatever the filters say.</summary>
+    public bool OpenDocumentPlaysSavedNarration => _main.PlaysSavedNarration;
 
     /// <summary>The reader asked to restart now, to apply engine changes.</summary>
     public event Action? RestartRequested;
@@ -429,7 +444,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public IReadOnlyList<SettingOption<WordTimingSource>> WordTimingOptions { get; } =
     [
         new(WordTimingSource.Aligner, "The aligner, when it is installed",
-            "Each passage is timed against its audio by the local aligner, to about 20 ms. The aligner is optional, Linux only and installed from the source code (docs/word-highlighting.md in the project's repository). Until that arrives, and where no aligner is installed, the speech engine's own timing is shown if it has one."),
+            "Each passage is timed against its audio by the local aligner, to about 20 ms. The aligner is optional, Linux only and installed from the source code only (" + ProjectLinks.WordHighlighting + "). Until that arrives, and where no aligner is installed, the speech engine's own timing is shown if it has one."),
         new(WordTimingSource.Engine, "The speech engine's own timing",
             "Phonon reports where it is in the text as it speaks, and Kokoro, with its word-timing model (Models and endpoints), how long each sound lasts. Words are timed the moment the audio exists and nothing else is installed or run. Against the aligner: about 30 ms on average for Phonon, which works in 80 ms steps, and 16 ms for Kokoro. A passage the engine cannot time still goes to the aligner if there is one."),
     ];
@@ -608,8 +623,17 @@ public sealed class SettingsViewModel : ViewModelBase
 
     // ---- saving ------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Saves a change to what is read aloud and applies it to the next document opened: the unit
+    /// builder, the planner and the extraction request take the filters when a document opens, so
+    /// a reload applies them and no restart is needed.
+    /// </summary>
     private void SaveFilters(Func<NarrationFilterSettings, NarrationFilterSettings> update)
-        => Save(s => s with { Filters = update(s.Filters) });
+    {
+        if (!Write(s => s with { Filters = update(s.Filters) })) return;
+        _services.CurrentSettings = _services.CurrentSettings with { Filters = _s.Filters };
+        ReloadPending = _main.HasDocument;
+    }
 
     /// <summary>Saves a change to the engines: it applies after a restart.</summary>
     /// <summary>
@@ -672,6 +696,8 @@ public sealed class SettingsViewModel : ViewModelBase
         => JsonSerializer.Serialize(settings with
         {
             LastDocumentPath = null,
+            // Applied when a document opens (SaveFilters), so a reload rather than a restart.
+            Filters = NarrationFilterSettings.Default,
             PlaybackRate = 1,
             FollowMode = FollowMode.Follow,
             PreferredZoom = 1,
@@ -689,6 +715,9 @@ public sealed class SettingsViewModel : ViewModelBase
             SkipSetup = false,
             SidebarVisible = false,
             SidebarWidth = 300,
+            WindowWidth = 0,
+            WindowHeight = 0,
+            WindowMaximized = false,
             SidebarSection = "Outline",
             ShowAnnotations = true,
             ExpandAllNotes = false,

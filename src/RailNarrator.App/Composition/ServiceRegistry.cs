@@ -210,7 +210,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
             // A release carries the runtime, so there the model is what is missing, and the menu fetches it.
             notes.Add(File.Exists(phononLibrary)
                 ? $"Phonon is chosen but its model is not installed (looked in '{phononModel}'). Download it from Models and endpoints ▸ Download Phonon speech model."
-                : $"Phonon is chosen but its runtime is not installed (looked for '{phononLibrary}'). A release of Rail Narrator carries it beside the application; from the source code, tools/setup-phonon.sh builds it.");
+                : $"Phonon is chosen but its runtime is not installed (looked for '{phononLibrary}'). A release of Rail Narrator carries it beside the application; a build from the source code makes it as {ProjectLinks.GettingStarted} describes.");
         }
 
         string zonosUrl = settings.ZonosBaseUrl ?? "http://127.0.0.1:19191";
@@ -564,7 +564,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // instead of offering a control that does nothing.
         notes.Add("No speech provider could be selected.");
         return new FakeTtsProvider(new FakeTtsOptions(
-            ProviderId: preferredId, UnavailableReason: "No speech runtime is configured."));
+            ProviderId: preferredId, UnavailableReason: "No voice is installed. Help ▸ Set up Rail Narrator… installs one."));
     }
 
     public async ValueTask DisposeAsync()

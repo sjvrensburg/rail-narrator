@@ -287,6 +287,14 @@
               <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding ExcludeFooters}" Content="Skip page footers" />
               <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding ExcludePageNumbers}" Content="Skip page numbers" />
             </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding ReloadPending}">
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="Saved. It applies to the open document when it is reloaded, and to every document opened from now on." />
+                <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding OpenDocumentPlaysSavedNarration}"
+                           Text="The open document plays its saved narration as it was recorded; File ▸ Reload without the saved narration reads it with these choices." />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Reload now" Command="{Binding ReloadNow}" VerticalAlignment="Center" />
+            </Grid>
 
             <TextBlock Classes="section" Text="Reading the page" />
             <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">

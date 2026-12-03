@@ -269,6 +269,15 @@ public sealed record RailNarratorSettings
     /// <summary>The sidebar's width in pixels, as the reader last dragged it (200 to 600).</summary>
     public double SidebarWidth { get; init; } = 300;
 
+    /// <summary>The main window's size when last closed, in device-independent pixels; 0 for the default.</summary>
+    public double WindowWidth { get; init; }
+
+    /// <summary>See <see cref="WindowWidth"/>.</summary>
+    public double WindowHeight { get; init; }
+
+    /// <summary>The main window was maximised when last closed.</summary>
+    public bool WindowMaximized { get; init; }
+
     /// <summary>The sidebar section left open: Outline, Script, MathsReview or Notes.</summary>
     public string SidebarSection { get; init; } = "Outline";
 

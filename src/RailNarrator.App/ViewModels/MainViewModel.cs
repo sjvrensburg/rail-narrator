@@ -447,6 +447,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// One step slower or faster through <see cref="PlaybackRates"/> (the [ and ] keys), from the
+    /// listed speed nearest the current one; said in the status line, which the speed box may be
+    /// out of sight of.
+    /// </summary>
+    public void StepPlaybackRate(int direction)
+    {
+        var rates = PlaybackRates;
+        int nearest = 0;
+        for (int i = 1; i < rates.Count; i++)
+            if (Math.Abs(rates[i] - _playbackRate) < Math.Abs(rates[nearest] - _playbackRate)) nearest = i;
+        int next = Math.Clamp(nearest + Math.Sign(direction), 0, rates.Count - 1);
+        PlaybackRate = rates[next];
+        Status($"Speed {rates[next].ToString(System.Globalization.CultureInfo.CurrentCulture)}×");
+    }
+
     public FollowMode FollowMode
     {
         get => _followMode;
@@ -641,7 +657,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (TopLevelProvider?.Invoke()?.Clipboard is not { } clipboard) return;
         await clipboard.SetTextAsync(BuildMarkdown());
-        ShowNotice($"Copied {ReviewNotes.Count} note{(ReviewNotes.Count == 1 ? "" : "s")} as Markdown.");
+        ShowDone($"Copied {ReviewNotes.Count} note{(ReviewNotes.Count == 1 ? "" : "s")} as Markdown.");
     }
 
     private async Task SaveMarkdownAsync()
@@ -649,7 +665,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (await PickSaveAsync("Save the notes as Markdown", $"{DocumentStem} notes.md", "Markdown", "*.md") is not { } target) return;
         string markdown = BuildMarkdown();
         await Task.Run(() => File.WriteAllText(target, markdown));
-        ShowNotice($"Notes saved as {Path.GetFileName(target)}.");
+        ShowDone($"Notes saved as {Path.GetFileName(target)}.");
     }
 
     private async Task SaveAnnotatedCopyAsync()
@@ -665,6 +681,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 + (result.Warning is { } warning ? " " + warning : "");
             if (Author is null)
                 ShowNotice(text + " They are signed with no name.", "Set a name…", () => SettingsRequested?.Invoke("Annotations"));
+            else if (result.Warning is null) ShowDone(text);
             else ShowNotice(text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -680,7 +697,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (await PickSaveAsync("Export the annotations for RailReader2", $"{DocumentStem}.annotations.json", "Annotations (JSON)", "*.json") is not { } target) return;
         string json = ReviewAnnotationJson.Serialize(review.File);
         await Task.Run(() => File.WriteAllText(target, json));
-        ShowNotice($"Annotations exported as {Path.GetFileName(target)}. In RailReader2: Import Annotations.");
+        ShowDone($"Annotations exported as {Path.GetFileName(target)}. In RailReader2: Import Annotations.");
     }
 
     private async Task ImportJsonAsync()
@@ -700,7 +717,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
         var (added, skipped) = session.Import(imported);
-        ShowNotice($"Imported {added} annotation{(added == 1 ? "" : "s")}" + (skipped > 0 ? $"; {skipped} were already here." : ".")
+        ShowDone($"Imported {added} annotation{(added == 1 ? "" : "s")}" + (skipped > 0 ? $"; {skipped} were already here." : ".")
             + (added > 0 ? " Ctrl+Z takes them out again." : ""));
     }
 
@@ -1773,8 +1790,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool HasNotice => _notice is not null;
 
     public void ShowNotice(string text, string? actionLabel = null, Action? action = null)
+        => Show(new StatusNotice(text, actionLabel, action));
+
+    /// <summary>A notice that something the reader asked for is done: shown in the success colour, not the warning amber.</summary>
+    public void ShowDone(string text, string? actionLabel = null, Action? action = null)
+        => Show(new StatusNotice(text, actionLabel, action, Done: true));
+
+    private void Show(StatusNotice notice)
     {
-        var notice = new StatusNotice(text, actionLabel, action);
         // A lasting notice is not replaced: the newest of the others waits behind it.
         if (_notice is { Lasting: true }) _waitingNotice = notice;
         else Notice = notice;
@@ -2690,7 +2713,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Notes.Add($"Deleted the saved narration {target}.");
         if (!SamePath(DocumentPath, documentPath))
         {
-            ShowNotice($"Deleted the narration saved beside {Path.GetFileName(documentPath)}.");
+            ShowDone($"Deleted the narration saved beside {Path.GetFileName(documentPath)}.");
             return;
         }
         _readFromPagesPath = null;
@@ -2780,7 +2803,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             var manifest = await Task.Run(() => NarrationJob.RunAsync(plan, Path.GetFileName(documentPath), target, engines, progress, cts.Token, allowUninterpreted));
 
             int uninterpreted = manifest.ByRule + manifest.Unread + manifest.AsPrinted;
-            string maths = uninterpreted == 0 ? "" : $" {uninterpreted} maths passages were not interpreted (see Notes).";
+            string maths = uninterpreted == 0 ? "" : $" {uninterpreted} maths passages were not interpreted (see Diagnostics in the sidebar).";
             Notes.Add(HeadlessNarration.Summary(manifest, target));
             // The new narration is the one to play: a reload no longer keeps to the pages.
             if (SamePath(_readFromPagesPath, documentPath)) _readFromPagesPath = null;
@@ -2790,10 +2813,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 SavedNarrationChanged();
             }
             if (DocumentPath == documentPath)
-                ShowNotice($"Narration saved beside the document ({HeadlessNarration.Minutes(manifest.Seconds)}, {HeadlessNarration.Megabytes(target)}).{maths}",
+                ShowDone($"Narration saved beside the document ({HeadlessNarration.Minutes(manifest.Seconds)}, {HeadlessNarration.Megabytes(target)}).{maths}",
                     "Reload to play from it", () => ReloadDocument.Execute(null));
             else
-                ShowNotice($"Narration saved beside {Path.GetFileName(documentPath)}.{maths}");
+                ShowDone($"Narration saved beside {Path.GetFileName(documentPath)}.{maths}");
         }
         catch (OperationCanceledException)
         {
@@ -2859,7 +2882,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 });
                 var chapters = await Task.Run(() => AudiobookExporter.ExportAsync(saved, Path.GetFileNameWithoutExtension(documentPath), null, book, progress));
                 Notes.Add($"Audiobook written to {book} ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).");
-                ShowNotice($"Audiobook saved as {Path.GetFileName(book)} beside the document ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).");
+                ShowDone($"Audiobook saved as {Path.GetFileName(book)} beside the document ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).");
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -3059,7 +3082,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 if (error.Code == NarrationErrorCode.SpeechProviderUnavailable && error.Message != _lastNoticedError)
                 {
                     _lastNoticedError = error.Message;
-                    ShowNotice(error.Message, "Speech settings…", () => SettingsRequested?.Invoke("Speech"));
+                    // With no engine installed the Speech tab only chooses among none: set-up installs one.
+                    if (_services.SpeechProviders.RegisteredIds.Count == 0)
+                        ShowNotice(error.Message, "Set up Rail Narrator…", () => SetupRequested?.Invoke());
+                    else
+                        ShowNotice(error.Message, "Speech settings…", () => SettingsRequested?.Invoke("Speech"));
                 }
             }
             else if (snapshot.Message is { } message) StatusMessage = message;
@@ -3373,7 +3400,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                     + (p.File.BytesTotal > 0 ? $" {p.File.BytesReceived / 1_000_000.0:F1} / {p.File.BytesTotal / 1_000_000.0:F1} MB" : ""))));
             StatusMessage = "Phonon downloaded and verified.";
             Notes.Add($"Phonon is installed at {directory}. Restart to enable it.");
-            ShowNotice("Phonon is installed. Rail Narrator uses it after a restart (Settings ▸ Speech ▸ Engine chooses between voices).",
+            ShowDone("Phonon is installed. Rail Narrator uses it after a restart (Settings ▸ Speech ▸ Engine chooses between voices).",
                 "Restart now", () => RestartRequested?.Invoke());
         }
         catch (Exception ex)
@@ -3407,7 +3434,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
             StatusMessage = $"{asset.Id} downloaded and verified.";
             Notes.Add($"{asset.Id} is installed at {_services.Models.PathFor(asset)}. Restart to enable it.");
-            ShowNotice($"{asset.Id} is installed. Rail Narrator uses it after a restart.", "Restart now", () => RestartRequested?.Invoke());
+            ShowDone($"{asset.Id} is installed. Rail Narrator uses it after a restart.", "Restart now", () => RestartRequested?.Invoke());
         }
         catch (Exception ex)
         {
