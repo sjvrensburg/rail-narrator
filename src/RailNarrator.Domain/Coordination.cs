@@ -570,6 +570,27 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         ExtendPreparation(gen);
     }
 
+    /// <summary>
+    /// Resumes a paused passage from a little earlier in it (the reader paused to write a note and
+    /// wants to hear the last words again), no further back than the passage's start. A resume, not a
+    /// seek: the generation, the lookahead, the queued next passage and a pause in following are left
+    /// as they are. With nothing paused it is Play.
+    /// </summary>
+    public async Task ResumeSteppedBackAsync(double seconds, CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        if (_plan is null || _audio.State != PlaybackState.Paused || seconds <= 0)
+        {
+            await PlayAsync(ct).ConfigureAwait(false);
+            return;
+        }
+        long gen = Generation;
+        await _audio.SeekAsync(Math.Max(0, _audio.PositionSeconds - seconds), ct).ConfigureAwait(false);
+        // A seek or Stop pressed meanwhile has said what happens next.
+        if (gen != Generation) return;
+        await ResumeAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task StopAsync(CancellationToken ct = default)
     {
         ThrowIfDisposed();

@@ -135,7 +135,9 @@ its mistake, is often noticed only after the narrator has moved on. Each change 
   default; 0 off) after a new sentence began goes on the sentence before it, with Shift the passage
   before, but only when that was heard straight before in reading order, so after a seek nothing
   from elsewhere is taken. The note card's title says so, and H a notice with *Use the next one*:
-  the status line gives way to the reading at once and cannot say it.
+  the status line gives way to the reading at once and cannot say it. The history follows a newer
+  copy of the same plan (`HeardHistory.Follow`: maths interpreted ahead replaces the plan every
+  few seconds) and starts again only for a plan of other passages.
 - **A whole-passage cue says no sentence.** With no timing inside a passage, the cue names every
   sentence's anchors; the target was the sentence with the most of them, so usually the longest.
   It is now the passage (`ReviewTarget.HeardUnit`).
@@ -153,11 +155,18 @@ its mistake, is often noticed only after the narrator has moved on. Each change 
   `Sentence`, a drag marks every sentence it touches, from the first to the last, on as many pages
   as they run to; text the narration does not read is marked by words. A click on text with a
   markup tool marks its sentence, and a double click grows that mark to the passage
-  (`ClickMarksSentence`, on by default); a click on an annotation still selects it.
+  (`ClickMarksSentence`, on by default); a click on an annotation still selects it, and so does a
+  click on words already inside a mark (`ReviewSession.CoveredBy`), which catches a third click and
+  a click between a marked passage's lines, where nothing is drawn. A new note moved onto words
+  that already carry their own mark (`MadeOn`) joins that mark's note rather than adding a second.
+  Ctrl+Up and Ctrl+Down are left alone while a list, tree, slider or drop-down, or a part of one,
+  has the focus.
 - **H's colour** is `QuickHighlightColourIndex` (yellow by default): H does not pause, so a colour
   of its own is a mark made now for a note written later from Review notes.
 - **After a pause for a note**, the next Play may go back `StepBackAfterNoteSeconds` within the
-  passage (0 by default), only if the reading is still where the note paused it.
+  passage (0 by default), only if the reading is still where the note paused it. It is a resume
+  that moves the paused clip back (`NarrationCoordinator.ResumeSteppedBackAsync`), not a seek: a
+  seek is a request to read and would end a pause in following that the reader's browsing began.
 
 None of this touches the plan, a cache key, the generation or a version constant.
 

@@ -90,6 +90,25 @@ public sealed class HeardHistoryTests
     }
 
     [Fact]
+    public void ANewerCopyOfThePlanKeepsWhatWasHeard_APlanOfOtherPassagesDoesNot()
+    {
+        // Maths interpreted ahead of the reading replaces the plan with a copy whose passage has other words.
+        var plan = Plan();
+        var heard = new HeardHistory(plan);
+        heard.Record("s0", "u0", S(0));
+        heard.Record("s0", "u1", S(4));
+
+        var interpreted = plan with { Segments = plan.Segments.Select(s => s.Id == "s2" ? s with { SpokenText = "y" } : s).ToList() };
+        Assert.True(heard.Follow(interpreted));
+        Assert.Same(interpreted, heard.Plan);
+        Assert.Equal(new HeardPick("s0", "u0", true), heard.Pick(S(5), S(2), wholePassage: false));
+
+        var other = plan with { Segments = plan.Segments.Take(2).ToList() };
+        Assert.False(heard.Follow(other));
+        Assert.False(heard.Follow(plan with { Header = plan.Header with { PlanId = "another" } }));
+    }
+
+    [Fact]
     public void StepsMoveOneSentenceAtATime_AcrossPassages_AndExtendOnEitherSide()
     {
         var plan = Plan();

@@ -77,7 +77,7 @@ public sealed class HeardHistory
     /// <summary>How many sentences are remembered.</summary>
     public const int Capacity = 16;
 
-    private readonly NarrationPlan _plan;
+    private NarrationPlan _plan;
     private readonly IReadOnlyList<string> _order;
     private readonly Dictionary<string, int> _segmentIndex;
     private readonly List<Heard> _heard = [];
@@ -94,6 +94,23 @@ public sealed class HeardHistory
 
     /// <summary>The plan the history is of.</summary>
     public NarrationPlan Plan => _plan;
+
+    /// <summary>
+    /// Takes a newer copy of the same plan: the same passages of the same sentences, some passage's
+    /// words changed (maths interpreted ahead of the reading, a script edit). What was heard stands.
+    /// </summary>
+    /// <returns>False for a plan of other passages or sentences, whose history must start again.</returns>
+    public bool Follow(NarrationPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (ReferenceEquals(plan, _plan)) return true;
+        if (plan.Header.PlanId != _plan.Header.PlanId || plan.Segments.Count != _plan.Segments.Count) return false;
+        for (int i = 0; i < plan.Segments.Count; i++)
+            if (plan.Segments[i].Id != _plan.Segments[i].Id || !plan.Segments[i].ReadingUnitIds.SequenceEqual(_plan.Segments[i].ReadingUnitIds))
+                return false;
+        _plan = plan;
+        return true;
+    }
 
     /// <summary>
     /// A cue heard at <paramref name="listened"/>: its passage and, when the cue says, its sentence.

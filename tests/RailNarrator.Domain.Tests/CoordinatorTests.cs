@@ -1005,6 +1005,41 @@ public sealed class NarrationCoordinatorTests
     }
 
     /// <summary>
+    /// After a pause for a note, Play may go back a few seconds in the passage (ADR-0014). That is a
+    /// resume: following stays paused if the reader was looking elsewhere, the generation and the
+    /// queued passage are kept, and it never goes back past the passage's start.
+    /// </summary>
+    [Fact]
+    public async Task ASteppedBackResume_IsAResume_NotASeek()
+    {
+        var tts = new FakeTtsProvider();
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport);
+        await coordinator.LoadPlanAsync(PlanWith(3));
+        await coordinator.PlayAsync();
+        await WaitUntil(() => transport.PlayCount > 0, what: "playback to start");
+
+        transport.PositionSeconds = 5;
+        await coordinator.PauseAsync();
+        coordinator.SuspendFollow();
+        long generation = coordinator.Generation;
+        int loads = transport.Loaded.Count, stops = transport.StopCount;
+
+        await coordinator.ResumeSteppedBackAsync(3);
+
+        Assert.Equal([2.0], transport.SeekedTo);
+        Assert.Equal(PlaybackState.Playing, transport.State);
+        Assert.True(coordinator.FollowSuspended);
+        Assert.Equal(generation, coordinator.Generation);
+        Assert.Equal((loads, stops), (transport.Loaded.Count, transport.StopCount));
+
+        transport.PositionSeconds = 1;
+        await coordinator.PauseAsync();
+        await coordinator.ResumeSteppedBackAsync(3);
+        Assert.Equal([2.0, 0.0], transport.SeekedTo);
+    }
+
+    /// <summary>
     /// Browsing pauses the camera. Asking to read from a passage (Next, Previous, a click, the script
     /// list) or pressing Play from a stop is a request to see that reading, so following resumes at
     /// once instead of leaving the view where it was until the pause times out. A new document does

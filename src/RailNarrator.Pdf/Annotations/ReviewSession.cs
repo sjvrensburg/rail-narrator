@@ -466,6 +466,27 @@ public sealed class ReviewSession
         return Document.File.Pages.Values.SelectMany(p => p).First(a => a.NativeId == link.NativeId);
     }
 
+    /// <summary>
+    /// A mark already over these words, made while listening or by hand: every range of the target's
+    /// text lies inside the text of one mark (on whichever of its pages). Its group's first; null when
+    /// none, or when the target has no text behind it (an equation drawn as paths) to compare.
+    /// </summary>
+    public Annotation? CoveredBy(ReviewTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var wanted = target.Pages.SelectMany(p => p.Ranges).ToList();
+        if (wanted.Count == 0) return null;
+        foreach (var head in Document.Links.Values.Where(l => l.GroupId is null || l.GroupId == l.NativeId))
+        {
+            if (Document.File.Pages.Values.SelectMany(p => p).FirstOrDefault(a => a.NativeId == head.NativeId) is not { } annotation)
+                continue;
+            var held = GroupLinks(annotation).SelectMany(l => l.Ranges).ToList();
+            if (wanted.All(r => held.Any(h => h.PageIndex == r.PageIndex && h.Start <= r.Start && r.Start + r.Length <= h.Start + h.Length)))
+                return annotation;
+        }
+        return null;
+    }
+
     /// <summary>The page an annotation is on; null when it is not in the document.</summary>
     public int? PageOf(Annotation annotation)
     {

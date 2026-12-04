@@ -203,21 +203,22 @@ public sealed record ReviewTarget(
     }
 
     /// <summary>The reading units of a target, in reading order: its sentence, its passage's, or those its ranges lie in.</summary>
-    public IReadOnlyList<string> UnitIds(NarrationPlan plan)
-        => UnitIdsOf(plan, SegmentId, UnitId, ByHand, Pages.SelectMany(p => p.Ranges).ToList());
+    /// <param name="identity">The extraction the plan's anchors must belong to for a range of page text to name a sentence.</param>
+    public IReadOnlyList<string> UnitIds(NarrationPlan plan, ExtractionIdentity identity)
+        => UnitIdsOf(plan, identity, SegmentId, UnitId, ByHand, Pages.SelectMany(p => p.Ranges).ToList());
 
     /// <summary>
     /// The reading units a mark is on, in reading order: its sentence, its whole passage, or (marked
     /// by hand, or over several sentences) the sentences its ranges of page text lie in.
     /// </summary>
-    public static IReadOnlyList<string> UnitIdsOf(NarrationPlan plan, string? segmentId, string? unitId, bool byHand,
-        IReadOnlyList<LinkedRange> ranges)
+    public static IReadOnlyList<string> UnitIdsOf(NarrationPlan plan, ExtractionIdentity identity, string? segmentId, string? unitId,
+        bool byHand, IReadOnlyList<LinkedRange> ranges)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(ranges);
         if (unitId is not null && plan.Unit(unitId) is not null) return [unitId];
         if (!byHand && segmentId is not null && plan.Segment(segmentId) is { } s) return s.ReadingUnitIds;
-        return SentenceSteps.Order(plan).Where(id => plan.Unit(id) is { } u && u.Anchors.Any(a => a.SourceCharRange is { } r
+        return SentenceSteps.Order(plan).Where(id => plan.Unit(id) is { } u && u.Anchors.Any(a => a.BelongsTo(identity) && a.SourceCharRange is { } r
             && ranges.Any(l => l.PageIndex == a.PageIndex && r.Start < l.Start + l.Length && l.Start < r.End))).ToList();
     }
 }

@@ -153,9 +153,9 @@ public sealed class ReviewTargetTests
         Assert.Equal(("s0", (string?)null), (run.SegmentId, run.UnitId));
         Assert.Equal([0, 1], run.Pages.Select(p => p.PageIndex));
         Assert.Equal(Line1 + " " + Line2 + " " + Over, run.QuotedText);
-        Assert.Equal(["u1", "u2"], run.UnitIds(plan));
-        Assert.Equal(["u0", "u1"], passage.UnitIds(plan));
-        Assert.Equal(["u1"], one.UnitIds(plan));
+        Assert.Equal(["u1", "u2"], run.UnitIds(plan, Identity));
+        Assert.Equal(["u0", "u1"], passage.UnitIds(plan, Identity));
+        Assert.Equal(["u1"], one.UnitIds(plan, Identity));
 
         Assert.Null(ReviewTarget.ForUnits(plan, snapshot, cache, ["nope"]));
     }
@@ -197,6 +197,29 @@ public sealed class ReviewTargetTests
 
         Assert.Null(session.MadeOn(Find("s0", null)));
         Assert.Null(session.MadeOn(Find("s0", ["a1"])));
+    }
+
+    [Fact]
+    public void WordsInsideAMarkAreCovered_OnEveryPage_AndWordsPartlyOutsideItAreNot()
+    {
+        var (snapshot, plan) = Fixture();
+        var cache = new PageTextCache(snapshot);
+        var (session, _) = Session(out _);
+        ReviewTarget Units(params string[] ids) => ReviewTarget.ForUnits(plan, snapshot, cache, ids, byHand: true)!;
+        var across = session.Markup(Units("u2"), AnnotationTool.Highlight, null, "#FFFF00", 0.4f);
+        var first = session.Markup(Units("u0"), AnnotationTool.Highlight, null, "#FFFF00", 0.4f);
+
+        // A sentence across a page break is one mark per page: covered by the group's first.
+        Assert.Equal(2, Units("u2").Pages.Count);
+        Assert.Same(across, session.CoveredBy(Units("u2")));
+        Assert.Same(first, session.CoveredBy(Units("u0")));
+        Assert.Null(session.CoveredBy(Units("u0", "u1")));   // the passage is only half marked
+        Assert.Null(session.CoveredBy(Units("u1")));
+
+        // A passage marked whole covers each of its sentences.
+        var whole = session.Markup(Units("u0", "u1"), AnnotationTool.Underline, null, "#00FF00", 1f);
+        Assert.Same(whole, session.CoveredBy(Units("u1")));
+        Assert.Null(session.MadeOn(Units("u0", "u1")));   // by hand: not the passage's own highlight
     }
 
     [Fact]

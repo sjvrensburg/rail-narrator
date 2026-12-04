@@ -60,34 +60,70 @@ public static class TextSnap
     /// <summary>
     /// The sentences (reading units, in reading order) that read any of a range of a page's text,
     /// from the first to the last of them, so a drag from one sentence into the third takes the
-    /// second too. Empty when the narration reads none of it (a running head, a skipped caption).
+    /// second too. Empty when the narration reads none of it (a running head, a skipped caption), or
+    /// when the plan's offsets are into another extraction than the page's (<paramref name="identity"/>).
     /// </summary>
-    public static IReadOnlyList<string> Sentences(NarrationPlan? plan, int pageIndex, TextRange range)
-    {
-        if (plan is null) return [];
-        var order = SentenceSteps.Order(plan);
-        var hit = new List<int>();
-        for (int i = 0; i < order.Count; i++)
-            if (plan.Unit(order[i]) is { } unit && unit.Anchors.Any(a => a.PageIndex == pageIndex
-                    && a.SourceCharRange is { Length: > 0 } r && r.Start < range.End && range.Start < r.End))
-                hit.Add(i);
-        if (hit.Count == 0) return [];
-        return Enumerable.Range(hit.Min(), hit.Max() - hit.Min() + 1).Select(i => order[i]).ToList();
-    }
+    public static IReadOnlyList<string> Sentences(NarrationPlan? plan, ExtractionIdentity identity, int pageIndex, TextRange range)
+        => plan is null ? [] : new PageSentences(plan, identity, pageIndex).Sentences(range);
 
     /// <summary>
-    /// The range grown to cover, on this page, every sentence it touches (<see cref="Sentences"/>);
+    /// The range grown to cover, on this page, every sentence it touches (<see cref="PageSentences.Sentences"/>);
     /// to whole words where the narration reads none of it. For drawing the drag: the mark itself
     /// is made from the sentences, on every page they reach.
     /// </summary>
-    public static TextRange ToSentences(NarrationPlan? plan, int pageIndex, string text, TextRange range)
+    public static TextRange ToSentences(PageSentences? page, string text, TextRange range)
     {
-        var units = Sentences(plan, pageIndex, range);
-        if (units.Count == 0) return ToWords(text, range);
-        var ranges = units.Select(id => plan!.Unit(id)!).SelectMany(u => u.Anchors)
-            .Where(a => a.PageIndex == pageIndex && a.SourceCharRange is { Length: > 0 })
-            .Select(a => a.SourceCharRange!.Value).ToList();
+        ArgumentNullException.ThrowIfNull(text);
+        if (page?.Covering(range) is not { } covered) return ToWords(text, range);
+        return covered;
+    }
+}
+
+/// <summary>
+/// The sentences the narration reads on one page, with their ranges of the page's text, worked out
+/// once for a drag: a drag asks at every pointer move, and the whole plan is too much to scan each
+/// time. Only anchors of the page's own extraction count, since another's offsets index other text.
+/// </summary>
+public sealed class PageSentences
+{
+    private readonly IReadOnlyList<string> _order;
+    private readonly List<(int Order, IReadOnlyList<TextRange> Ranges)> _units = [];
+
+    public PageSentences(NarrationPlan plan, ExtractionIdentity identity, int pageIndex)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        PageIndex = pageIndex;
+        _order = SentenceSteps.Order(plan);
+        for (int i = 0; i < _order.Count; i++)
+        {
+            if (plan.Unit(_order[i]) is not { } unit) continue;
+            var ranges = unit.Anchors.Where(a => a.PageIndex == pageIndex && a.BelongsTo(identity) && a.SourceCharRange is { Length: > 0 })
+                .Select(a => a.SourceCharRange!.Value).ToList();
+            if (ranges.Count > 0) _units.Add((i, ranges));
+        }
+    }
+
+    public int PageIndex { get; }
+
+    /// <summary>The sentences reading any of the range, and those between them in reading order.</summary>
+    public IReadOnlyList<string> Sentences(TextRange range)
+    {
+        var hit = Hits(range).Select(u => u.Order).ToList();
+        if (hit.Count == 0) return [];
+        return Enumerable.Range(hit.Min(), hit.Max() - hit.Min() + 1).Select(i => _order[i]).ToList();
+    }
+
+    /// <summary>The text on this page of the sentences the range touches, from the first one's start to the last one's end; null for none.</summary>
+    public TextRange? Covering(TextRange range)
+    {
+        var hit = Hits(range).ToList();
+        if (hit.Count == 0) return null;
+        int first = hit.Min(u => u.Order), last = hit.Max(u => u.Order);
+        var ranges = _units.Where(u => u.Order >= first && u.Order <= last).SelectMany(u => u.Ranges).ToList();
         int start = ranges.Min(r => r.Start), end = ranges.Max(r => r.End);
         return new TextRange(start, end - start);
     }
+
+    private IEnumerable<(int Order, IReadOnlyList<TextRange> Ranges)> Hits(TextRange range)
+        => _units.Where(u => u.Ranges.Any(r => r.Start < range.End && range.Start < r.End));
 }

@@ -48,13 +48,19 @@ public sealed class TextSnapTests
             [new NarrationSegment("s0", ["u0", "u1", "u2"], ReadingUnitKind.Prose, "x", "en-GB", [], MathMode.Interpret,
                 ScriptProvenance.SourceVerbatim, [], 1)]);
 
+        var identity = new ExtractionIdentity("deadbeefcafebabe", 1);
+        var page = new PageSentences(plan, identity, 0);
         var drag = TextRange.FromBounds(text.IndexOf("bb", StringComparison.Ordinal), text.IndexOf("ee", StringComparison.Ordinal) + 1);
-        Assert.Equal(["u0", "u1", "u2"], TextSnap.Sentences(plan, 0, drag));
-        Assert.Equal("aaa bbb. ccc ddd. eee fff.", Slice(text, TextSnap.ToSentences(plan, 0, text, drag)));
-        Assert.Empty(TextSnap.Sentences(plan, 1, drag));
+        Assert.Equal(["u0", "u1", "u2"], TextSnap.Sentences(plan, identity, 0, drag));
+        Assert.Equal(["u0", "u1", "u2"], page.Sentences(drag));
+        Assert.Equal("aaa bbb. ccc ddd. eee fff.", Slice(text, TextSnap.ToSentences(page, text, drag)));
+        Assert.Empty(TextSnap.Sentences(plan, identity, 1, drag));
+        // A plan whose offsets are into another extraction names no sentence here: its offsets index other text.
+        Assert.Empty(TextSnap.Sentences(plan, identity with { ExtractionRevision = 2 }, 0, drag));
+        Assert.Equal("bbb. ccc ddd. eee", Slice(text, TextSnap.ToSentences(new PageSentences(plan, identity with { ExtractionRevision = 2 }, 0), text, drag)));
 
         var head = new TextRange(text.IndexOf("nning", StringComparison.Ordinal), 2);
-        Assert.Equal("Running", Slice(text, TextSnap.ToSentences(plan, 0, text, head)));
+        Assert.Equal("Running", Slice(text, TextSnap.ToSentences(page, text, head)));
         Assert.Equal("aaa bbb. ccc ddd. eee fff. Running head", Slice(text, TextSnap.ToWords(text, TextRange.FromBounds(1, text.Length - 1))));
     }
 }

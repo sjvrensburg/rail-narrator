@@ -716,7 +716,8 @@ public partial class MainWindow : Window
             if (colour >= 0) { _viewModel.UseColour(colour); return true; }
             if (e.Key == Key.Escape) { _viewModel.AnnotateMode = false; return true; }
         }
-        if (StepTargetKey(e)) return true;
+        // Not in a list, tree or slider, whose own Ctrl+arrows move the focus.
+        if (!InArrowKeyControl(focused) && StepTargetKey(e)) return true;
         RelayCommand? command = e.Key switch
         {
             Key.N when plain => _viewModel.NoteOnSentence,
@@ -747,6 +748,14 @@ public partial class MainWindow : Window
         if (e.KeyModifiers != KeyModifiers.Control && !extend) return false;
         return _viewModel.StepTarget(e.Key == Key.Up ? -1 : +1, extend);
     }
+
+    /// <summary>
+    /// Focus in a list, tree, slider or drop-down, which use the arrow keys themselves. Asked of the
+    /// focused element's ancestors as well: a click on an outline heading leaves the focus on a part
+    /// of the tree item's template (a Border), not on the item.
+    /// </summary>
+    private static bool InArrowKeyControl(Avalonia.Input.IInputElement? focused)
+        => focused is Avalonia.Visual visual && Avalonia.VisualTree.VisualExtensions.GetSelfAndVisualAncestors(visual).Any(v => v is ListBox or TreeView or Slider or ComboBox);
 
     private static bool IsInsideOpenDropDown(Avalonia.Input.IInputElement? focused)
         => focused is ComboBox { IsDropDownOpen: true } or ComboBoxItem or MenuItem;
