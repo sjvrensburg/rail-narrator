@@ -156,6 +156,61 @@ public sealed record RailNarratorSettings
     public double? ZonosLoudnessLufs { get; init; } = -18;
     public string? ZonosExecutable { get; init; }
     public string? ZonosModelDirectory { get; init; }
+
+    /// <summary>
+    /// A speech server with OpenAI's <c>/v1/audio/speech</c> route: its base address, the part
+    /// before <c>/audio/speech</c> (<c>https://api.openai.com/v1</c>, <c>http://127.0.0.1:19191/v1</c>).
+    /// The engine is offered when this, <see cref="OpenAiSpeechModel"/> and a voice are set.
+    /// </summary>
+    public string? OpenAiSpeechBaseUrl { get; init; }
+
+    /// <summary>The <c>model</c> field sent to that server.</summary>
+    public string? OpenAiSpeechModel { get; init; }
+
+    /// <summary>The voices offered for that server, comma-separated: the contract has no route that lists them.</summary>
+    public string? OpenAiSpeechVoices { get; init; }
+
+    /// <summary>The voice chosen in the toolbar for that server; the first of <see cref="OpenAiSpeechVoices"/> when not chosen.</summary>
+    public string? OpenAiSpeechVoiceId { get; init; }
+
+    /// <summary>Name of an environment variable holding the speech server's key, used when <see cref="OpenAiSpeechApiKey"/> is empty.</summary>
+    public string? OpenAiSpeechApiKeyEnvVar { get; init; }
+
+    /// <summary>The speech server's key, stored here (the file is written readable by its owner only). Wins over the variable.</summary>
+    public string? OpenAiSpeechApiKey { get; init; }
+
+    /// <summary>
+    /// Bring every passage to one loudness (−23 LUFS), for any engine. Null: the engine's default, on
+    /// for a speech server and Phonon (5.6 and 5.8 LU apart by passage), off for the others.
+    /// </summary>
+    public bool? EvenLoudness { get; init; }
+
+    /// <summary>
+    /// Fade each passage in and out and keep at least <see cref="PauseBetweenPassagesMs"/> after it, for
+    /// any engine. Null: the engine's default, on for a speech server only.
+    /// </summary>
+    public bool? SmoothJoins { get; init; }
+
+    /// <summary>The least pause after a passage when the joins are smoothed; a longer pause of the engine's own is kept.</summary>
+    public int PauseBetweenPassagesMs { get; init; } = 500;
+
+    /// <summary>The aligner's program: the one set here, else where <c>tools/setup-word-alignment.sh</c> installs it.</summary>
+    public string AlignerExecutable() => MfaExecutable ?? Path.Combine(XdgPaths.Data, "alignment", "runtime", "bin", "mfa");
+
+    /// <summary>The speech server is configured: an address, a model and at least one voice.</summary>
+    public bool HasOpenAiSpeech() => !string.IsNullOrWhiteSpace(OpenAiSpeechBaseUrl) && !string.IsNullOrWhiteSpace(OpenAiSpeechModel)
+        && (OpenAiSpeechVoices ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;
+
+    /// <summary>
+    /// The speech server's key: the stored key, else the named variable's value; for OpenAI's own
+    /// address with neither, OPENAI_API_KEY, as for maths.
+    /// </summary>
+    public string? ResolveOpenAiSpeechApiKey()
+    {
+        bool openAisOwn = Uri.TryCreate(OpenAiSpeechBaseUrl?.Trim(), UriKind.Absolute, out var uri)
+            && uri.Host.Equals("api.openai.com", StringComparison.OrdinalIgnoreCase);
+        return ResolveApiKey(OpenAiSpeechApiKey, OpenAiSpeechApiKeyEnvVar, openAisOwn ? LlmProvider.OpenAi : LlmProvider.OpenAiCompatible);
+    }
     public bool WordHighlighting { get; init; } = true;
 
     /// <summary>

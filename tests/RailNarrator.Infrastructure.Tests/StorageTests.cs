@@ -419,6 +419,47 @@ public sealed class SettingsStoreKeyTests : IDisposable
     }
 }
 
+/// <summary>A speech server with OpenAI's speech route: when it is configured and where its key comes from.</summary>
+public sealed class OpenAiSpeechSettingsTests
+{
+    [Fact]
+    public void TheServer_IsConfiguredOnlyWithAnAddressAModelAndAVoice()
+    {
+        var full = RailNarrator.Infrastructure.RailNarratorSettings.Default with
+        {
+            OpenAiSpeechBaseUrl = "http://127.0.0.1:19191/v1", OpenAiSpeechModel = "zonos3", OpenAiSpeechVoices = "default_b78b",
+        };
+        Assert.True(full.HasOpenAiSpeech());
+        Assert.False(RailNarrator.Infrastructure.RailNarratorSettings.Default.HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechBaseUrl = " " }).HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechModel = null }).HasOpenAiSpeech());
+        Assert.False((full with { OpenAiSpeechVoices = " , " }).HasOpenAiSpeech());
+    }
+
+    [Fact]
+    public void LoudnessAndJoins_AreTheEnginesDefault_UntilTheReaderChooses()
+    {
+        // Null is "the engine's default", also for a file written before the settings existed.
+        string path = Path.Combine(Path.GetTempPath(), "rn-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{"OpenAiSpeechBaseUrl":"http://127.0.0.1:19191/v1","OpenAiSpeechModel":"zonos3"}""");
+            var loaded = new RailNarrator.Infrastructure.SettingsStore(path).Load();
+            Assert.Null(loaded.EvenLoudness);
+            Assert.Null(loaded.SmoothJoins);
+            Assert.Equal(500, loaded.PauseBetweenPassagesMs); // about what Phonon leaves on its own
+
+            var store = new RailNarrator.Infrastructure.SettingsStore(path);
+            store.Save(loaded with { EvenLoudness = false, SmoothJoins = true, PauseBetweenPassagesMs = 400 });
+            var chosen = store.Load();
+            Assert.False(chosen.EvenLoudness);
+            Assert.True(chosen.SmoothJoins);
+            Assert.Equal(400, chosen.PauseBetweenPassagesMs);
+        }
+        finally { File.Delete(path); }
+    }
+}
+
 /// <summary>The welcome screen's recent documents: newest first, bounded, progress kept in place.</summary>
 public sealed class RecentDocumentsStoreTests : IDisposable
 {

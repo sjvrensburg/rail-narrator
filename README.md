@@ -106,6 +106,21 @@ Everything in it can also be done one piece at a time: models from the *Models a
 menu, the voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A
 change made there applies after a restart, which the app offers.
 
+**A speech server instead of a model on this computer.** Any server that answers OpenAI's
+`/v1/audio/speech` can be the voice: OpenAI itself, or one on your own machine or network. In
+*Settings* ▸ *Speech*, choose *Speech server (OpenAI's speech route)*, then under the advanced
+settings give its address (the part before `/audio/speech`, such as `http://127.0.0.1:19191/v1`),
+its model, the voices to offer, and a key if it needs one. Each passage's text is sent to that
+server. Its words are highlighted one by one only with the optional aligner installed (Settings ▸
+Reading says whether it is).
+
+**Between passages.** An engine speaks each passage on its own, so passages can differ in loudness
+(Phonon's by up to 6 dB on two pages of a paper), and with a speech server one can run into the
+next or end on a click. *Settings* ▸ *Speech* ▸ *Between passages* evens out the loudness and
+smooths the joins (fades, and a pause of at least 500 ms after each passage), for any engine. Until
+you choose, a speech server gets both, Phonon even loudness only, and Kokoro and ZONOS3 neither;
+changing either makes the speech again, after a restart.
+
 ### Reading maths
 
 Text needs nothing more than a voice. Maths is read in one of three ways:

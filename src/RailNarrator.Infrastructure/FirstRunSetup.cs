@@ -8,7 +8,7 @@ namespace RailNarrator.Infrastructure;
 /// <param name="KokoroModel">The Kokoro speech model is installed.</param>
 /// <param name="KokoroTimedModel">Kokoro's export with durations, for its own word timing, is installed.</param>
 /// <param name="KokoroUsable">The Kokoro file these settings would start is there.</param>
-/// <param name="OtherVoice">An engine the reader set up by hand (a ZONOS3 speaker).</param>
+/// <param name="OtherVoice">An engine the reader set up by hand (a ZONOS3 speaker, or a speech server with OpenAI's speech route).</param>
 /// <param name="LayoutModel">A layout model the settings would use is installed.</param>
 /// <param name="FormulaModel">Both files of the formula model are installed.</param>
 /// <param name="MathsModel">A language model is chosen for maths.</param>
@@ -81,7 +81,7 @@ public static class FirstRunSetup
             KokoroModel: File.Exists(settings.KokoroModelPath ?? Path.Combine(models, ModelManifest.KokoroFp16.FileName)),
             KokoroTimedModel: File.Exists(Path.Combine(models, ModelManifest.KokoroTimed.FileName)),
             KokoroUsable: File.Exists(KokoroModelPath(settings, models)),
-            OtherVoice: settings.ZonosSpeakerId is { Length: > 0 },
+            OtherVoice: settings.ZonosSpeakerId is { Length: > 0 } || settings.HasOpenAiSpeech(),
             LayoutModel: LayoutModelResolver.Resolve(settings.LayoutAnalyzer, settings.LayoutModelPath,
                 layoutDirectories ?? [models, XdgPaths.RailReader2Models]) is not null,
             FormulaModel: File.Exists(settings.FormulaModelPath ?? Path.Combine(models, ModelManifest.FormulaModel.FileName))

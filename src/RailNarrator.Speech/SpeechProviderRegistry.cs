@@ -26,10 +26,13 @@ public static class SpeechProviderIds
     /// <summary>ZONOS3-Mini through its native ggml sidecar's v2 HTTP API.</summary>
     public const string Zonos = "zonos3-mini";
 
+    /// <summary>Any server with OpenAI's <c>/v1/audio/speech</c> route, over HTTP.</summary>
+    public const string OpenAiSpeech = OpenAiSpeechTtsProvider.Id;
+
     /// <summary>Deterministic provider for tests and offline development.</summary>
     public const string Fake = "fake";
 
-    public static IReadOnlyList<string> All { get; } = [Phonon, Kokoro, Zonos, Fake];
+    public static IReadOnlyList<string> All { get; } = [Phonon, Kokoro, Zonos, OpenAiSpeech, Fake];
 
     public static bool IsKnown(string id) => All.Contains(id);
 }

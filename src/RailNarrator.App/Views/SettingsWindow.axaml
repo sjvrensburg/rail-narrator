@@ -128,6 +128,12 @@
             <CheckBox IsChecked="{Binding WordHighlighting}" Content="Highlight word by word"
                       Margin="0,6,0,0" />
             <TextBlock Classes="hint" Text="Each word is highlighted as it is spoken, from measured timing. A sentence that cannot be timed is highlighted whole; no timing is ever guessed." />
+            <TextBlock Classes="hint" IsVisible="{Binding !AlignerInstalled}"
+                       Text="The aligner is not installed. Phonon, and Kokoro with its word-timing model, time their own words; with a speech server, ZONOS3 or Kokoro without that model, passages are highlighted whole until the aligner is installed. It is optional, for Linux, and installed from the source code." />
+            <Button Classes="link" IsVisible="{Binding !AlignerInstalled}" Content="How to install the aligner (documentation)" Click="OnLinkClicked"
+                    Tag="{x:Static infra:ProjectLinks.WordHighlighting}" ToolTip.Tip="{x:Static infra:ProjectLinks.WordHighlighting}" />
+            <TextBlock Classes="hint" IsVisible="{Binding AlignerInstalled}"
+                       Text="The aligner is installed: words are timed for every engine, a speech server's included." />
             <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
               <TextBlock Classes="label" Text="Word timing from" />
               <ComboBox Grid.Column="1" ItemsSource="{Binding WordTimingOptions}" SelectedItem="{Binding WordTiming}" MinWidth="260" />
@@ -195,6 +201,19 @@
             </Grid>
             <TextBlock Classes="hint" Text="The voice and the speed are chosen in the toolbar." />
 
+            <TextBlock Classes="section" Text="Between passages" />
+            <TextBlock Classes="hint" Text="An engine speaks each passage on its own, so passages can differ in loudness, and one can run into the next or end on a click. These apply to every engine. Until you choose: both on for a speech server, loudness only for Phonon (its own pauses are long and clean), neither for Kokoro and ZONOS3." />
+            <CheckBox IsChecked="{Binding EvenLoudness}" Content="Even out loudness between passages"
+                      ToolTip.Tip="Measures each passage and brings it to the same loudness (−23 LUFS) with one gain, so the voice's own rise and fall is kept." />
+            <CheckBox IsChecked="{Binding SmoothJoins}" Content="Smooth the joins"
+                      ToolTip.Tip="Fades each passage in and out over 10 ms, keeps 10 ms before the first sound, and leaves a pause after each passage." />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="28,0,0,0" IsEnabled="{Binding SmoothJoins}">
+              <TextBlock Classes="label" Text="Pause after each passage, at least" />
+              <NumericUpDown Value="{Binding PauseBetweenPassagesMs}" Minimum="0" Maximum="2000" Increment="50"
+                             FormatString="F0" Width="130" />
+              <TextBlock Classes="label" Text="ms" />
+            </StackPanel>
+
             <TextBlock Classes="section" Text="Preparing ahead" />
             <TextBlock Classes="hint" Text="Speech is prepared ahead of the reading, so a slow passage or a model starting up does not stop it. More ahead is smoother and uses more memory (about 6 MB a minute)." />
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -219,6 +238,20 @@
                   <TextBox Grid.Column="1" Text="{Binding ZonosBaseUrl}" PlaceholderText="http://127.0.0.1:19191" />
                   <TextBlock Grid.Row="1" Classes="label" Text="Speaker" />
                   <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ZonosSpeakerId}" PlaceholderText="speaker embedding id" />
+                </Grid>
+                <TextBlock Classes="section" Text="Speech server (OpenAI's speech route)" />
+                <TextBlock Classes="hint" Text="Any server that answers /v1/audio/speech. The address is the part before /audio/speech; voices are separated by commas, the first being the default. A key, if the server needs one, is read from the variable named here or stored in the settings file (the stored key wins)." />
+                <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+                  <TextBlock Classes="label" Text="Address" />
+                  <TextBox Grid.Column="1" Text="{Binding OpenAiSpeechBaseUrl}" PlaceholderText="https://api.openai.com/v1 or http://127.0.0.1:19191/v1" />
+                  <TextBlock Grid.Row="1" Classes="label" Text="Model" />
+                  <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding OpenAiSpeechModel}" PlaceholderText="gpt-4o-mini-tts, tts-1, zonos3, kokoro…" />
+                  <TextBlock Grid.Row="2" Classes="label" Text="Voices" />
+                  <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding OpenAiSpeechVoices}" PlaceholderText="alloy, nova" />
+                  <TextBlock Grid.Row="3" Classes="label" Text="Key variable" />
+                  <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding OpenAiSpeechApiKeyEnvVar}" PlaceholderText="OPENAI_API_KEY (none for a local server)" />
+                  <TextBlock Grid.Row="4" Classes="label" Text="Key" />
+                  <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding OpenAiSpeechApiKey}" PasswordChar="•" PlaceholderText="stored in the settings file" />
                 </Grid>
               </StackPanel>
             </Border>

@@ -62,6 +62,12 @@ public sealed class FirstRunSetupTests : IDisposable
         var zonos = RailNarratorSettings.Default with { ZonosSpeakerId = "default_b78b" };
         File.Delete(Path.Combine(_models, ModelManifest.KokoroFp16.FileName));
         Assert.False(FirstRunSetup.ShouldOffer(zonos, Read(zonos)));
+
+        var server = RailNarratorSettings.Default with
+        {
+            OpenAiSpeechBaseUrl = "http://127.0.0.1:19191/v1", OpenAiSpeechModel = "zonos3", OpenAiSpeechVoices = "default_b78b",
+        };
+        Assert.False(FirstRunSetup.ShouldOffer(server, Read(server)));
     }
 
     [Fact]
@@ -220,6 +226,24 @@ public sealed class FirstRunSetupTests : IDisposable
             // Another server is not sent an OpenAI key it was not given.
             Assert.Null(RailNarratorSettings.ResolveApiKey(null, null, LlmProvider.OpenAiCompatible));
             Assert.Null(RailNarratorSettings.ResolveApiKey(null, null, LlmProvider.Anthropic));
+        }
+        finally { Environment.SetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable, before); }
+    }
+
+    // Here, beside the other test that sets OPENAI_API_KEY: tests of one class do not run at once.
+    [Fact]
+    public void OpenAisOwnAddress_FallsBackToOpenAisVariable_ALocalServerDoesNot()
+    {
+        string? before = Environment.GetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable);
+        Environment.SetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable, "from-openai-variable");
+        try
+        {
+            var openAi = RailNarratorSettings.Default with { OpenAiSpeechBaseUrl = "https://api.openai.com/v1" };
+            Assert.Equal("from-openai-variable", openAi.ResolveOpenAiSpeechApiKey());
+            Assert.Equal("typed", (openAi with { OpenAiSpeechApiKey = "typed" }).ResolveOpenAiSpeechApiKey());
+
+            var local = openAi with { OpenAiSpeechBaseUrl = "http://127.0.0.1:19191/v1" };
+            Assert.Null(local.ResolveOpenAiSpeechApiKey());   // a local server is never sent OpenAI's key
         }
         finally { Environment.SetEnvironmentVariable(RailNarratorSettings.OpenAiKeyVariable, before); }
     }

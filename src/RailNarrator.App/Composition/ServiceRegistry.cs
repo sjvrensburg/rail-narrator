@@ -51,6 +51,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
     {
         PhononTtsProvider.Id => settings.PhononVoiceId ?? PhononTtsProvider.DefaultVoice,
         "kokoro" => settings.KokoroVoiceId,
+        OpenAiSpeechTtsProvider.Id => settings.OpenAiSpeechVoiceId is { Length: > 0 } chosen
+                && OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices).Contains(chosen)
+            ? chosen
+            : OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices).FirstOrDefault(),
         _ => settings.ZonosSpeakerId,
     };
 
@@ -58,7 +62,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// "auto": Phonon when installed, else Kokoro (ADR-0009). "zonos3" is what the Settings
     /// dialogue saved for ZONOS3 before it used the provider's own id.
     /// </summary>
-    private static string ResolveProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
+    /// <summary>The engine the settings name, "automatic" resolved as at start-up.</summary>
+    public static string ResolveProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
         => settings.SpeechProviderId switch
         {
             SpeechProviderIds.Auto or "" => registry.Get(SpeechProviderIds.Phonon) is not null ? SpeechProviderIds.Phonon : SpeechProviderIds.Kokoro,
@@ -230,6 +235,29 @@ public sealed class ServiceRegistry : IAsyncDisposable
                       $"and reachable at {zonosUrl}.");
         }
 
+        // A speech server with OpenAI's /v1/audio/speech route, registered when it is configured.
+        if (settings.HasOpenAiSpeech())
+        {
+            try
+            {
+                var openAiSpeech = new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings(
+                    settings.OpenAiSpeechBaseUrl!, settings.OpenAiSpeechModel!.Trim(),
+                    OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices), settings.ResolveOpenAiSpeechApiKey(),
+                    // With the joins smoothed the shaping trims, keeping 10 ms before the speech that its own trim would cut.
+                    TrimLeadingSilence: ShapeFor(settings, OpenAiSpeechTtsProvider.Id) is not { RunInOrDefault.Ticks: > 0 }));
+                registry.Register(openAiSpeech);
+                notes.Add($"Speech server: each passage is sent to {settings.OpenAiSpeechBaseUrl!.Trim()} to be spoken by '{settings.OpenAiSpeechModel!.Trim()}' when that engine is chosen.");
+            }
+            catch (ArgumentException ex)
+            {
+                notes.Add($"The speech server is not used: {ex.Message}");
+            }
+        }
+        else if (settings.SpeechProviderId == SpeechProviderIds.OpenAiSpeech)
+        {
+            notes.Add("The speech server is chosen but not configured: set its address, model and a voice in Settings ▸ Speech.");
+        }
+
         if (registry.RegisteredIds.Count == 0)
             notes.Add("No speech provider is available. Narration is disabled until one is configured.");
 
@@ -362,7 +390,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
         string alignmentRoot = Path.Combine(XdgPaths.Data, "alignment");
         IForcedAligner? aligner = settings.WordHighlighting ? new MfaForcedAligner(new MfaAlignerSettings(
-            settings.MfaExecutable ?? Path.Combine(alignmentRoot, "runtime", "bin", "mfa"),
+            settings.AlignerExecutable(),
             settings.MfaDictionaryPath ?? Path.Combine(alignmentRoot, "models", "dictionary", "english_uk_mfa.dict"),
             settings.MfaAcousticModelPath ?? Path.Combine(alignmentRoot, "models", "acoustic", "english_mfa.zip"),
             Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
@@ -376,6 +404,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // The configured provider, or a fake that reports unavailability. The coordinator and the
         // voice list both use this one.
         var speechProvider = SelectProvider(registry, ResolveProviderId(settings, registry), notes);
+        // Loudness and joins, for whichever engine it is (ADR-0017); not wrapped when neither applies.
+        if (ShapeFor(settings, speechProvider.ProviderId) is { } shape) speechProvider = new ShapedTtsProvider(speechProvider, shape);
         var coordinator = new NarrationCoordinator(
             speechProvider,
             audioEngine,
@@ -554,11 +584,25 @@ public sealed class ServiceRegistry : IAsyncDisposable
         return ExtractionBackend.ModelFree(ocrFactory);
     }
 
+    /// <summary>How an engine's clips are shaped by the reader's settings, or null for not at all.</summary>
+    /// <summary>
+    /// The engine start-up will speak with: the one the settings name ("automatic" resolved), else,
+    /// when that one is not registered, the first that is (as <see cref="SelectProvider"/> falls back).
+    /// </summary>
+    public static string SpeakingProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
+    {
+        string preferred = ResolveProviderId(settings, registry);
+        return registry.Get(preferred) is not null ? preferred : registry.RegisteredIds.FirstOrDefault() ?? preferred;
+    }
+
+    public static ClipShape? ShapeFor(RailNarratorSettings settings, string providerId)
+        => ClipShape.For(settings.EvenLoudness, settings.SmoothJoins, settings.PauseBetweenPassagesMs, providerId);
+
     private static ITtsProvider SelectProvider(SpeechProviderRegistry registry, string preferredId, List<string> notes)
     {
         var provider = registry.Get(preferredId);
         if (provider is not null) return provider;
-        var fallback = registry.RegisteredIds.Select(registry.Get).FirstOrDefault(p => p is not null);
+        var fallback = registry.RegisteredIds.Select(registry.Get).FirstOrDefault(p => p is not null);   // as SpeakingProviderId
         if (fallback is not null)
         {
             notes.Add($"Speech provider '{preferredId}' is not configured; using '{fallback.ProviderId}' instead.");

@@ -73,7 +73,7 @@ $S all --kokoro-model <path>         # whole chain, printed pass/fail summary
 |---|---|---|
 | `RailNarrator.Domain` | Anchors, reading units, plans, source maps, cue scheduling, playback state, follow policy, caching keys | *nothing* |
 | `RailNarrator.Pdf` | RailReaderCore adapter: extraction snapshots, page rasters rendered off the UI thread, coordinate transforms, hit-testing, overlays | Core, SkiaSharp |
-| `RailNarrator.Speech` | Phonon (Gradium's C library), Kokoro and ZONOS3 adapters, local MFA word alignment, PCM/WAV codecs | Domain, KokoroSharp |
+| `RailNarrator.Speech` | Phonon (Gradium's C library), Kokoro, ZONOS3 and OpenAI-speech-route adapters, local MFA word alignment, PCM/WAV codecs | Domain, KokoroSharp |
 | `RailNarrator.Audio` | Output device, resampling, pitch-preserving speed, media clock | Domain |
 | `RailNarrator.Inference` | Maths interpretation (page image + context → words), transcription, verbalisation, validation, local rule reader; over an OpenAI-compatible endpoint or Claude; the formula model in-process | Domain, Core.Vlm, Anthropic SDK, ONNX Runtime, SkiaSharp |
 | `RailNarrator.Infrastructure` | XDG settings, caches, model manifest and downloads, sidecar lifecycle | Domain |
@@ -100,6 +100,9 @@ Recorded in `docs/decisions/`, each with the measurement that drove it:
 - **[ADR-0012](decisions/ADR-0012-saved-narration.md)** — a whole document narrated once to a file beside the PDF (script, Opus audio, timings) and played from it with no model and no engine; an M4B audiobook with chapters from it
 - **[ADR-0013](decisions/ADR-0013-engine-word-timing.md)** — word timing from the speech engine itself, beside the aligner: Phonon from the attention head that follows its text (30 ms mean from the aligner), Kokoro from its phoneme durations (16 ms)
 - **[ADR-0014](decisions/ADR-0014-review-annotations.md)** — review annotations: pause, note what was just read, carry on; RailReader2's tools through Core's model, kept by content hash beside (never in) the PDF, exported as Markdown, an annotated copy or RailReader2 JSON, and carried to a revised PDF by the words they are on
+- **[ADR-0015](decisions/ADR-0015-hosted-maths-by-default.md)** — a hosted language model for maths by default: Claude for a new installation, OpenAI a service of its own, None a choice
+- **[ADR-0017](decisions/ADR-0017-loudness-and-joins.md)** — one loudness and clean joins for any engine: a BS.1770 gain to −23 LUFS, 10 ms run-in and fades, a 500 ms least pause; by default both for a speech server, loudness for Phonon, neither for Kokoro and ZONOS3
+- **[ADR-0016](decisions/ADR-0016-openai-speech-route.md)** — any server with OpenAI's `/v1/audio/speech` as the voice: contract fields only, WAV read by its header, no `speed`, voices from settings
 
 ## Building a release
 
