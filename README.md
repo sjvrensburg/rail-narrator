@@ -117,9 +117,9 @@ Reading says whether it is).
 **Between passages.** An engine speaks each passage on its own, so passages can differ in loudness
 (Phonon's by up to 6 dB on two pages of a paper), and with a speech server one can run into the
 next or end on a click. *Settings* ▸ *Speech* ▸ *Between passages* evens out the loudness and
-smooths the joins (fades, and a pause of at least 500 ms after each passage), for any engine. Both
-are on for a speech server and off for the engines on this computer until you choose; changing
-either makes the speech again, after a restart.
+smooths the joins (fades, and a pause of at least 500 ms after each passage), for any engine. Until
+you choose, a speech server gets both, Phonon even loudness only, and Kokoro and ZONOS3 neither;
+changing either makes the speech again, after a restart.
 
 ### Reading maths
 

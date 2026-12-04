@@ -154,23 +154,27 @@ public sealed class ClipShapingTests
         => Assert.NotEqual(ClipShape.Default.Revision, (ClipShape.Default with { TargetLufs = null }).Revision);
 
     [Fact]
-    public void ByDefault_ASpeechServerIsShaped_AnEngineOnThisComputerIsNot()
+    public void ByDefault_EachEngineGetsWhatItWasMeasuredToNeed()
     {
-        Assert.Equal(ClipShape.Default.Revision, ClipShape.For(null, null, 200, isSpeechServer: true)!.Revision);
-        Assert.Null(ClipShape.For(null, null, 200, isSpeechServer: false));
+        // A speech server: both. Phonon: loudness only (its own pauses are long and clean). Others: nothing, not wrapped.
+        Assert.Equal(ClipShape.Default.Revision, ClipShape.For(null, null, 200, OpenAiSpeechTtsProvider.Id)!.Revision);
+        Assert.Equal(ClipShape.LoudnessOnly.Revision, ClipShape.For(null, null, 500, PhononTtsProvider.Id)!.Revision);
+        Assert.Null(ClipShape.For(null, null, 500, SpeechProviderIds.Kokoro));
+        Assert.Null(ClipShape.For(null, null, 500, SpeechProviderIds.Zonos));
 
         // The reader's choice holds for any engine.
-        Assert.Null(ClipShape.For(false, false, 200, isSpeechServer: true));
-        var phonon = ClipShape.For(true, true, 350, isSpeechServer: false)!;
-        Assert.Equal(-23, phonon.TargetLufs);
-        Assert.Equal(TimeSpan.FromMilliseconds(350), phonon.MinPauseAfterOrDefault);
+        Assert.Null(ClipShape.For(false, false, 200, OpenAiSpeechTtsProvider.Id));
+        Assert.Null(ClipShape.For(false, null, 500, PhononTtsProvider.Id));
+        var kokoro = ClipShape.For(true, true, 350, SpeechProviderIds.Kokoro)!;
+        Assert.Equal(-23, kokoro.TargetLufs);
+        Assert.Equal(TimeSpan.FromMilliseconds(350), kokoro.MinPauseAfterOrDefault);
 
-        var levelOnly = ClipShape.For(true, false, 200, isSpeechServer: false)!;
+        var levelOnly = ClipShape.For(true, false, 200, SpeechProviderIds.Kokoro)!;
         Assert.Equal(TimeSpan.Zero, levelOnly.FadeOrDefault);
         Assert.Equal(TimeSpan.Zero, levelOnly.MinPauseAfterOrDefault);
         Assert.Equal(TimeSpan.Zero, levelOnly.RunInOrDefault);
 
-        var joinsOnly = ClipShape.For(false, true, 200, isSpeechServer: false)!;
+        var joinsOnly = ClipShape.For(false, true, 200, SpeechProviderIds.Kokoro)!;
         Assert.Null(joinsOnly.TargetLufs);
         Assert.Equal(TimeSpan.FromMilliseconds(10), joinsOnly.FadeOrDefault);
     }

@@ -16,8 +16,9 @@ address only, `OPENAI_API_KEY`, as for maths.
 - **WAV, never `pcm`.** The audio's rate and sample format are read from the WAV header.
 - **No `speed`.** The provider reports no synthesis rate; speed stays a time-stretch in the audio
   engine, as for every engine.
-- **No timings.** The contract has none. Words are highlighted only through the aligner; without
-  it each passage is one cue, as ADR-0004 requires.
+- **No timings.** The contract has none. Words are highlighted only through the aligner, which
+  times any engine's clips (21 of 25 passages of two pages through ZONOS3; the rest held a word it
+  could not pronounce); without it each passage is one cue, as ADR-0004 requires.
 - **Voices come from settings**, comma-separated, the first the default; the reader's choice in
   the toolbar is kept as `OpenAiSpeechVoiceId`. The contract has no route that lists voices.
 - **The audio's revision is the server and the model** (`openai-speech/<host:port><path>/<model>`),

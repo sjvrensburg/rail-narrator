@@ -483,12 +483,13 @@ public sealed class SettingsViewModel : ViewModelBase
 
     // ---- Between passages: any engine, after a restart ----------------------------------------
 
-    /// <summary>The engine chosen is a speech server, whose loudness and joins are evened out unless the reader says otherwise.</summary>
-    private bool SpeechServerChosen => _s.SpeechProviderId == SpeechProviderIds.OpenAiSpeech;
+    /// <summary>What the chosen engine gets until the reader chooses ("automatic" resolved as at start-up).</summary>
+    private (bool Loudness, bool Joins) EngineDefaults
+        => ClipShape.DefaultsFor(ServiceRegistry.ResolveProviderId(_s, _services.SpeechProviders));
 
-    public bool EvenLoudness { get => _s.EvenLoudness ?? SpeechServerChosen; set => SaveChoice(s => s with { EvenLoudness = value }); }
+    public bool EvenLoudness { get => _s.EvenLoudness ?? EngineDefaults.Loudness; set => SaveChoice(s => s with { EvenLoudness = value }); }
 
-    public bool SmoothJoins { get => _s.SmoothJoins ?? SpeechServerChosen; set => SaveChoice(s => s with { SmoothJoins = value }); }
+    public bool SmoothJoins { get => _s.SmoothJoins ?? EngineDefaults.Joins; set => SaveChoice(s => s with { SmoothJoins = value }); }
 
     public double PauseBetweenPassagesMs
     {

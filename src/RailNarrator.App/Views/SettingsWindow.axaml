@@ -202,7 +202,7 @@
             <TextBlock Classes="hint" Text="The voice and the speed are chosen in the toolbar." />
 
             <TextBlock Classes="section" Text="Between passages" />
-            <TextBlock Classes="hint" Text="An engine speaks each passage on its own, so passages can differ in loudness, and one can run into the next or end on a click. These apply to every engine; until you choose, they are on for a speech server and off for the engines on this computer." />
+            <TextBlock Classes="hint" Text="An engine speaks each passage on its own, so passages can differ in loudness, and one can run into the next or end on a click. These apply to every engine. Until you choose: both on for a speech server, loudness only for Phonon (its own pauses are long and clean), neither for Kokoro and ZONOS3." />
             <CheckBox IsChecked="{Binding EvenLoudness}" Content="Even out loudness between passages"
                       ToolTip.Tip="Measures each passage and brings it to the same loudness (−23 LUFS) with one gain, so the voice's own rise and fall is kept." />
             <CheckBox IsChecked="{Binding SmoothJoins}" Content="Smooth the joins"

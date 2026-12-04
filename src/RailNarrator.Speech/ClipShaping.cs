@@ -122,18 +122,31 @@ public sealed record ClipShape(
     public static ClipShape LoudnessOnly { get; } = new(RunIn: TimeSpan.Zero, Fade: TimeSpan.Zero, MinPauseAfter: TimeSpan.Zero);
 
     /// <summary>
-    /// The reader's choices, or the engine's defaults where they made none: on for a speech server
-    /// (measured: 5.6 LU between passages, 0 to 227 ms of pause, clips that stop mid-sound), off for
-    /// an engine on this computer until it is measured. Null when neither applies: the engine's
-    /// clips are then used as they come, under the revision they always had.
+    /// What an engine gets until the reader chooses, by what was measured (ADR-0017). A speech server:
+    /// both (5.6 to 8.7 LU between passages, 0 to 227 ms of pause, clips that stop mid-sound). Phonon:
+    /// loudness only (5.8 LU between passages; its own pauses of 512 to 725 ms and clean ends need
+    /// nothing). Anything else, not measured: neither.
+    /// </summary>
+    public static (bool Loudness, bool Joins) DefaultsFor(string providerId) => providerId switch
+    {
+        OpenAiSpeechTtsProvider.Id => (true, true),
+        PhononTtsProvider.Id => (true, false),
+        _ => (false, false),
+    };
+
+    /// <summary>
+    /// The reader's choices, or the engine's defaults (<see cref="DefaultsFor"/>) where they made none.
+    /// Null when neither applies: the engine's clips are then used as they come, under the revision
+    /// they always had.
     /// </summary>
     /// <param name="evenLoudness">Bring every passage to one loudness; null for the engine's default.</param>
     /// <param name="smoothJoins">Fade both ends and keep a pause after each passage; null for the engine's default.</param>
     /// <param name="pauseMs">The least pause after a passage when the joins are smoothed.</param>
-    /// <param name="isSpeechServer">The engine is a server that speaks each passage on its own.</param>
-    public static ClipShape? For(bool? evenLoudness, bool? smoothJoins, int pauseMs, bool isSpeechServer)
+    /// <param name="providerId">The engine in use.</param>
+    public static ClipShape? For(bool? evenLoudness, bool? smoothJoins, int pauseMs, string providerId)
     {
-        bool level = evenLoudness ?? isSpeechServer, joins = smoothJoins ?? isSpeechServer;
+        var defaults = DefaultsFor(providerId);
+        bool level = evenLoudness ?? defaults.Loudness, joins = smoothJoins ?? defaults.Joins;
         if (!level && !joins) return null;
         var shape = joins
             ? Default with { MinPauseAfter = TimeSpan.FromMilliseconds(Math.Clamp(pauseMs, 0, 2000)) }

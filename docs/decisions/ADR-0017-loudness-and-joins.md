@@ -18,9 +18,11 @@ chose (`ServiceRegistry.ShapeFor`, `ClipShape.For`, `ClipShaping`):
   `PauseBetweenPassagesMs` (500 ms) of silence after; a longer pause of the engine's own is kept.
 
 Both are in Settings ▸ Speech, *Between passages*, and apply after a restart. Each setting is
-nullable: until the reader chooses, both are **on for a speech server** (`openai-speech`) and **off
-for the engines on this computer** (Phonon, Kokoro, ZONOS3's native adapter), whose cached audio and
-sound are then exactly as before. The reader's choice holds for every engine.
+nullable: until the reader chooses, each engine gets what it was measured to need
+(`ClipShape.DefaultsFor`): **both for a speech server** (`openai-speech`), **loudness only for
+Phonon**, and **neither for Kokoro and ZONOS3's native adapter**, whose cached audio and sound are
+then exactly as before. The reader's choice holds for every engine. The dialogue resolves
+"Automatic" as start-up does (`ServiceRegistry.ResolveProviderId`).
 
 - **The shape is in the audio's revision** (`<engine revision>+shape1:lufs-23,runin10,fade10,pause500`),
   so changing it makes the audio again; an engine with nothing to shape is not wrapped and keeps the
@@ -53,10 +55,11 @@ and a 100 Hz plus 6 kHz signal as ffmpeg does, gated and ungated (`ClipShapingTe
 ## Why these defaults
 
 The pause is 500 ms because that is about what Phonon, the default engine, leaves on its own; the
-first choice, 200 ms, was a guess and padded every ZONOS3 passage to exactly that. Phonon is off by
-default although it spreads 5.8 LU: turning it on would make every reader's cached Phonon audio
-again and change a sound nobody has yet listened to evened out. Kokoro has not been measured (not
-installed on the reference machine).
+first choice, 200 ms, was a guess and padded every ZONOS3 passage to exactly that. Phonon spreads
+5.8 LU, so its loudness is evened by default (the operator's decision, 4 December 2026): every
+reader's cached Phonon audio is made again once, at about 16 times real time. Its joins are left
+alone: its own pauses and ends need nothing. Kokoro has not been measured (not installed on the
+reference machine), so nothing is done to it by default.
 
 ## Consequences
 

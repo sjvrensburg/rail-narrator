@@ -156,7 +156,8 @@ settings `OpenAiSpeechBaseUrl: http://127.0.0.1:19191/v1`, `OpenAiSpeechModel: z
   every clip starting and ending on a zero sample, pauses 189 to 204 ms (ZONOS3's own were all
   shorter than 200 ms, so every clip was padded). Whisper large-v3 heard each of six passages'
   first words ("This", "It", "However"…); "Attract" for "Abstract" is ZONOS3's own reading.
-- **Shaping around any engine** (4 December 2026, ADR-0017). `rail-narrator narrate` on the same
+- **Shaping around any engine** (4 December 2026, ADR-0017; Phonon's loudness has since been
+  made a default by the operator's decision, its joins left alone). `rail-narrator narrate` on the same
   two pages: through the speech server with default settings, the saved narration names
   `…/zonos3+shape1:lufs-23,runin10,fade10,pause500`, its 25 cached clips −23.0 to −23.2 LUFS but for a
   0.62 s passage (−24.9, its pause measured with it). Phonon (Maeve, its library taken from the
@@ -169,11 +170,19 @@ settings `OpenAiSpeechBaseUrl: http://127.0.0.1:19191/v1`, `OpenAiSpeechModel: z
   the first sound brought "This voice does not time its own words, so passages are highlighted
   whole. The optional aligner times them." whose *Reading settings…* opened the Reading tab, which
   says the aligner is not installed and links its instructions.
+- **Words timed by the aligner with a speech server** (4 December 2026; MFA 3.3.9 installed by
+  `tools/setup-word-alignment.sh`, ZONOS3 through OpenAI's route, the clips shaped). `narrate` on
+  the same two pages: 21 of 25 passages word-timed (`ForcedAlignment`), 64 s in all of which 11 s
+  waiting for the aligner. Each timed passage's first word starts 0 to 30 ms into its clip and its
+  last ends 443 to 569 ms before the clip's end (the pause added after it), so the timings belong
+  to the shaped audio. The four not timed are highlighted whole, each for a word the aligner could
+  not pronounce, as it would be with any engine: "Teräsvirta" in three ("No pronunciation for:
+  teräsvirta"; the ä is outside the G2P model's letters) and the JEL codes "C12, C22, C51, C52".
 
 *Not verified:* OpenAI's own API (it costs money and was not asked for), Kokoro-FastAPI or any
-other server; word highlighting through the aligner with this engine (the aligner was not
-installed: the code path is the one every engine without timings takes); a key sent to a server
-that needs one; shaping with Kokoro (not installed); how any of it sounds (measured, not heard).
+other server; word highlighting with this engine in the window (timed by `narrate` above, by the
+same coordinator); a key sent to a server that needs one; shaping with Kokoro (not installed); how
+any of it sounds (measured, not heard).
 
 ### Model compatibility probing
 Feeding the provider a Kokoro export built for a different runtime

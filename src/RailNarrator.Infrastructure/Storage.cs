@@ -181,13 +181,13 @@ public sealed record RailNarratorSettings
 
     /// <summary>
     /// Bring every passage to one loudness (−23 LUFS), for any engine. Null: the engine's default, on
-    /// for a speech server (ZONOS3's passages were 5.6 LU apart) and off for an engine on this computer.
+    /// for a speech server and Phonon (5.6 and 5.8 LU apart by passage), off for the others.
     /// </summary>
     public bool? EvenLoudness { get; init; }
 
     /// <summary>
     /// Fade each passage in and out and keep at least <see cref="PauseBetweenPassagesMs"/> after it, for
-    /// any engine. Null: the engine's default, as for <see cref="EvenLoudness"/>.
+    /// any engine. Null: the engine's default, on for a speech server only.
     /// </summary>
     public bool? SmoothJoins { get; init; }
 

@@ -62,7 +62,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// "auto": Phonon when installed, else Kokoro (ADR-0009). "zonos3" is what the Settings
     /// dialogue saved for ZONOS3 before it used the provider's own id.
     /// </summary>
-    private static string ResolveProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
+    /// <summary>The engine the settings name, "automatic" resolved as at start-up.</summary>
+    public static string ResolveProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
         => settings.SpeechProviderId switch
         {
             SpeechProviderIds.Auto or "" => registry.Get(SpeechProviderIds.Phonon) is not null ? SpeechProviderIds.Phonon : SpeechProviderIds.Kokoro,
@@ -585,8 +586,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
     /// <summary>How an engine's clips are shaped by the reader's settings, or null for not at all.</summary>
     public static ClipShape? ShapeFor(RailNarratorSettings settings, string providerId)
-        => ClipShape.For(settings.EvenLoudness, settings.SmoothJoins, settings.PauseBetweenPassagesMs,
-            isSpeechServer: providerId == OpenAiSpeechTtsProvider.Id);
+        => ClipShape.For(settings.EvenLoudness, settings.SmoothJoins, settings.PauseBetweenPassagesMs, providerId);
 
     private static ITtsProvider SelectProvider(SpeechProviderRegistry registry, string preferredId, List<string> notes)
     {
