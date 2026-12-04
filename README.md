@@ -111,7 +111,9 @@ change made there applies after a restart, which the app offers.
 *Settings* ▸ *Speech*, choose *Speech server (OpenAI's speech route)*, then under the advanced
 settings give its address (the part before `/audio/speech`, such as `http://127.0.0.1:19191/v1`),
 its model, the voices to offer, and a key if it needs one. Each passage's text is sent to that
-server. Its words are highlighted one by one only with the optional aligner installed.
+server. Its words are highlighted one by one only with the optional aligner installed. A server
+speaks each passage on its own, so Rail Narrator brings every passage to one loudness and keeps a
+short pause between them; *Even out loudness between passages* turns the first off.
 
 ### Reading maths
 

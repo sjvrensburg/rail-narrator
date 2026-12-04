@@ -1,0 +1,155 @@
+using RailNarrator.Domain;
+using RailNarrator.Speech;
+using Xunit;
+
+namespace RailNarrator.Speech.Tests;
+
+/// <summary>
+/// The loudness meter against BS.1770's own reference and ffmpeg's <c>ebur128</c>, and the shaping that
+/// makes a server's clips join evenly when played back to back.
+/// </summary>
+public sealed class ClipShapingTests
+{
+    private static float[] Tone(int rate, double seconds, params (double Hz, double Amplitude)[] parts)
+    {
+        var x = new float[(int)(seconds * rate)];
+        for (int i = 0; i < x.Length; i++)
+            foreach (var (hz, a) in parts) x[i] += (float)(a * Math.Sin(2 * Math.PI * hz * i / rate));
+        return x;
+    }
+
+    private static byte[] Bytes(float[] x, SampleFormat format = SampleFormat.Float32LittleEndian)
+    {
+        int stride = Pcm.BytesPerSample(format);
+        var b = new byte[x.Length * stride];
+        for (int i = 0; i < x.Length; i++) Pcm.WriteSample(b, i * stride, format, x[i]);
+        return b;
+    }
+
+    private static float[] Floats(byte[] b, SampleFormat format = SampleFormat.Float32LittleEndian)
+    {
+        int stride = Pcm.BytesPerSample(format);
+        var x = new float[b.Length / stride];
+        for (int i = 0; i < x.Length; i++) x[i] = Pcm.ReadSample(b, i * stride, format);
+        return x;
+    }
+
+    [Theory]
+    [InlineData(48000)]
+    [InlineData(44100)]
+    [InlineData(24000)]
+    public void A997HzSine_ReadsAsTheStandardSays(int rate)
+    {
+        // BS.1770-4: a full-scale 997 Hz sine in one channel is −3.01 LKFS; here at −20 dB.
+        var x = Tone(rate, 2, (997, 0.1));
+        Assert.Equal(-23.01, LoudnessMeter.IntegratedLufs(x, 1, rate)!.Value, 1);
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(24000)]
+    public void AwayFrom1kHz_TheMeterAgreesWithFfmpeg(int rate)
+    {
+        // 100 Hz and 6 kHz together exercise both stages of the K-weighting; ffmpeg's ebur128 read
+        // −18.0 for this signal and −18.7 for the gated one (a second of silence and a second 20 dB
+        // down in the middle), at either rate.
+        var tones = Tone(rate, 3, (100, 0.2), (6000, 0.05));
+        Assert.Equal(-18.0, LoudnessMeter.IntegratedLufs(tones, 1, rate)!.Value, 0.1);
+
+        var second = tones.AsSpan(0, rate).ToArray();
+        float[] gated = [.. second, .. new float[rate], .. second.Select(v => v * 0.1f), .. second];
+        Assert.Equal(-18.7, LoudnessMeter.IntegratedLufs(gated, 1, rate)!.Value, 0.1);
+    }
+
+    [Fact]
+    public void Silence_HasNoLoudness()
+        => Assert.Null(LoudnessMeter.IntegratedLufs(new float[24000], 1, 24000));
+
+    [Fact]
+    public void TwoPassagesOfDifferentLevel_ComeOutAtOneLoudness()
+    {
+        var fmt = new AudioFormat(44100, 1, SampleFormat.Int16LittleEndian);
+        var quiet = ClipShaping.Apply(Bytes(Tone(44100, 2, (220, 0.03), (660, 0.02)), fmt.SampleFormat), fmt, ClipShape.Default);
+        var loud = ClipShaping.Apply(Bytes(Tone(44100, 2, (220, 0.2), (660, 0.1)), fmt.SampleFormat), fmt, ClipShape.Default);
+
+        Assert.True(quiet.GainDb > 0);
+        Assert.True(loud.GainDb < 0);
+        Assert.Equal(-23, LoudnessMeter.IntegratedLufs(Floats(quiet.Pcm, fmt.SampleFormat), 1, 44100)!.Value, 0.2);
+        Assert.Equal(-23, LoudnessMeter.IntegratedLufs(Floats(loud.Pcm, fmt.SampleFormat), 1, 44100)!.Value, 0.2);
+    }
+
+    [Fact]
+    public void TheGain_StopsAtThePeakCeiling_AndAtItsLimit()
+    {
+        var fmt = AudioFormat.Mono24000Float32;
+        // A click-like clip: loud peaks, little energy, so reaching −23 LUFS would clip it.
+        var x = new float[48000];
+        for (int i = 0; i < x.Length; i += 2400) x[i] = 0.5f;
+        var shaped = ClipShaping.Apply(Bytes(x), fmt, ClipShape.Default);
+        Assert.True(Floats(shaped.Pcm).Max(Math.Abs) <= Math.Pow(10, -1.5 / 20) + 1e-4);
+
+        // Very quiet speech is raised by at most 12 dB.
+        var faint = ClipShaping.Apply(Bytes(Tone(24000, 2, (220, 0.006))), fmt, ClipShape.Default);
+        Assert.Equal(12, faint.GainDb!.Value, 3);
+    }
+
+    [Fact]
+    public void WithoutATarget_TheLevelIsLeftAlone()
+    {
+        var x = Tone(24000, 1, (220, 0.3));
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.Default with { TargetLufs = null });
+        Assert.Null(shaped.GainDb);
+        Assert.Equal(0.3f, Floats(shaped.Pcm).Skip(2400).Take(2400).Max(), 2);
+    }
+
+    [Fact]
+    public void ASoftOnset_KeepsItsRunIn_AndTheClipStartsFromSilence()
+    {
+        const int rate = 24000;
+        // 300 ms of silence, then speech: the cut is 10 ms before the first sample above the threshold.
+        float[] x = [.. new float[7200], .. Tone(rate, 1, (220, 0.2)).Select((v, i) => i < 240 ? v * i / 240f : v)];
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.Default with { TargetLufs = null });
+
+        var (firstLoud, _) = Pcm.MeasureSilence(Bytes(x), AudioFormat.Mono24000Float32);
+        Assert.Equal(firstLoud - 240, shaped.LeadingFramesTrimmed);
+        Assert.Equal(0f, Floats(shaped.Pcm)[0]);
+    }
+
+    [Fact]
+    public void AClipThatStopsMidSound_IsFadedAndGivenItsPause()
+    {
+        const int rate = 24000;
+        // "Abstract." from ZONOS3 ended at an amplitude of 0.033, with no pause after it.
+        var x = Tone(rate, 1, (220, 0.2));
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.Default with { TargetLufs = null });
+        var y = Floats(shaped.Pcm);
+
+        Assert.Equal(4800, shaped.PauseFramesAdded);
+        Assert.Equal(x.Length + 4800, shaped.FrameCount);
+        Assert.Equal(0f, y[x.Length - 1]);
+        Assert.All(y.Skip(x.Length), v => Assert.Equal(0f, v));
+    }
+
+    [Fact]
+    public void AClipWithItsOwnPause_KeepsIt()
+    {
+        const int rate = 24000;
+        float[] x = [.. Tone(rate, 1, (220, 0.2)), .. new float[9600]]; // 400 ms after the speech
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.Default);
+        Assert.Equal(0, shaped.PauseFramesAdded);
+        Assert.Equal(x.Length, shaped.FrameCount);
+    }
+
+    [Fact]
+    public void ASilentClip_IsReturnedAsItCame()
+    {
+        var shaped = ClipShaping.Apply(new byte[9600], AudioFormat.Mono24000Float32, ClipShape.Default);
+        Assert.Equal(2400, shaped.FrameCount);
+        Assert.Null(shaped.GainDb);
+        Assert.Equal(0, shaped.LeadingFramesTrimmed);
+    }
+
+    [Fact]
+    public void TheRevision_ChangesWithTheTarget()
+        => Assert.NotEqual(ClipShape.Default.Revision, (ClipShape.Default with { TargetLufs = null }).Revision);
+}

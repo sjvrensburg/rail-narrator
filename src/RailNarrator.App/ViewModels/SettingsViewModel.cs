@@ -511,6 +511,8 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public string OpenAiSpeechApiKey { get => _s.OpenAiSpeechApiKey ?? ""; set => Save(s => s with { OpenAiSpeechApiKey = Blank(value) }); }
 
+    public bool OpenAiSpeechEvenLoudness { get => _s.OpenAiSpeechEvenLoudness; set => Save(s => s with { OpenAiSpeechEvenLoudness = value }); }
+
     // ---- Maths: after a restart --------------------------------------------------------------
 
     public IReadOnlyList<SettingOption<MathMode>> MathModes { get; } =

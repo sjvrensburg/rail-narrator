@@ -13,16 +13,22 @@ namespace RailNarrator.Speech;
 /// <param name="Voices">The voices offered in the voice list; the contract has no route that lists them. The first is the default.</param>
 /// <param name="ApiKey">Sent as a bearer token when given. Never logged and never put in a message.</param>
 /// <param name="RequestTimeout">Per-request timeout; synthesis of a long passage is slow next to a web call.</param>
-/// <param name="TrimLeadingSilence">Trim silence before the first sample so clip boundaries line up with speech.</param>
+/// <param name="Shape">
+/// What is done to each clip before it is cached: leading silence trimmed, one level for every
+/// passage, fades at both ends and a pause after (<see cref="ClipShaping"/>). Null takes
+/// <see cref="ClipShape.Default"/>; <see cref="ClipShape.TargetLufs"/> null keeps the server's level.
+/// </param>
 public sealed record OpenAiSpeechSettings(
     string BaseUrl,
     string Model,
     IReadOnlyList<string> Voices,
     string? ApiKey = null,
     TimeSpan? RequestTimeout = null,
-    bool TrimLeadingSilence = true)
+    ClipShape? Shape = null)
 {
     public TimeSpan Timeout => RequestTimeout ?? TimeSpan.FromMinutes(5);
+
+    public ClipShape ShapeOrDefault => Shape ?? ClipShape.Default;
 
     /// <summary>Splits a comma-separated voice list as the settings file keeps it.</summary>
     public static IReadOnlyList<string> ParseVoices(string? voices)
@@ -52,6 +58,11 @@ public sealed record OpenAiSpeechSettings(
 /// <para>
 /// No timings: the contract has none. Word highlighting comes from the aligner when it is installed;
 /// otherwise each passage is one cue.
+/// </para>
+/// <para>
+/// Each clip is shaped before it is returned (<see cref="ClipShaping"/>): a server speaks one passage
+/// at a time with no regard to the one before, so the level, the ends and the pause between passages
+/// are evened out here, where they would otherwise be heard as jumps at every join.
 /// </para>
 /// </remarks>
 public sealed class OpenAiSpeechTtsProvider : ITtsProvider
@@ -93,10 +104,10 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
     public string ProviderId => Id;
 
     /// <summary>
-    /// The server and model, without the key: a change of either is other audio, so it is part of the
-    /// cache key. A server that changes the model behind the same name is not seen.
+    /// The server and model, without the key, and how clips are shaped: a change of any is other audio,
+    /// so it is part of the cache key. A server that changes the model behind the same name is not seen.
     /// </summary>
-    public string ModelRevision => $"openai-speech/{Host}{_http.BaseAddress!.AbsolutePath.TrimEnd('/')}/{_settings.Model}";
+    public string ModelRevision => $"openai-speech/{Host}{_http.BaseAddress!.AbsolutePath.TrimEnd('/')}/{_settings.Model}/{_settings.ShapeOrDefault.Revision}";
 
     private string Host => _http.BaseAddress!.IsDefaultPort ? _http.BaseAddress.Host : $"{_http.BaseAddress.Host}:{_http.BaseAddress.Port}";
 
@@ -195,16 +206,11 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         if (frames == 0) throw new InvalidOperationException($"The speech server at {Host} returned no audio.");
 
         var warnings = new List<string>();
-        if (_settings.TrimLeadingSilence)
-        {
-            var (trimmed, leading) = Pcm.TrimLeadingSilence(pcm, format, 0.005f);
-            if (leading > 0)
-            {
-                pcm = trimmed;
-                frames = format.FramesFromBytes(pcm.Length);
-                warnings.Add($"Trimmed {format.ToSeconds(leading) * 1000:F0} ms of leading silence.");
-            }
-        }
+        var shaped = ClipShaping.Apply(pcm, format, _settings.ShapeOrDefault);
+        pcm = shaped.Pcm;
+        frames = shaped.FrameCount;
+        if (shaped.LeadingFramesTrimmed > 0)
+            warnings.Add($"Trimmed {format.ToSeconds(shaped.LeadingFramesTrimmed) * 1000:F0} ms of leading silence.");
         // No warning for a rate other than the one requested: the contract has no field to ask for
         // one, so every clip would carry it. The clip keeps the rate that came back and the audio
         // engine resamples.

@@ -241,7 +241,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
             {
                 var openAiSpeech = new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings(
                     settings.OpenAiSpeechBaseUrl!, settings.OpenAiSpeechModel!.Trim(),
-                    OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices), settings.ResolveOpenAiSpeechApiKey()));
+                    OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices), settings.ResolveOpenAiSpeechApiKey(),
+                    Shape: settings.OpenAiSpeechEvenLoudness ? ClipShape.Default : ClipShape.Default with { TargetLufs = null }));
                 registry.Register(openAiSpeech);
                 notes.Add($"Speech server: each passage is sent to {settings.OpenAiSpeechBaseUrl!.Trim()} to be spoken by '{settings.OpenAiSpeechModel!.Trim()}' when that engine is chosen.");
             }

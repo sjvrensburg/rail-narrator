@@ -435,6 +435,19 @@ public sealed class OpenAiSpeechSettingsTests
         Assert.False((full with { OpenAiSpeechModel = null }).HasOpenAiSpeech());
         Assert.False((full with { OpenAiSpeechVoices = " , " }).HasOpenAiSpeech());
     }
+
+    [Fact]
+    public void EvenLoudness_IsOn_AlsoForAFileWrittenBeforeItExisted()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "rn-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{"OpenAiSpeechBaseUrl":"http://127.0.0.1:19191/v1","OpenAiSpeechModel":"zonos3"}""");
+            Assert.True(new RailNarrator.Infrastructure.SettingsStore(path).Load().OpenAiSpeechEvenLoudness);
+            Assert.True(RailNarrator.Infrastructure.RailNarratorSettings.Default.OpenAiSpeechEvenLoudness);
+        }
+        finally { File.Delete(path); }
+    }
 }
 
 /// <summary>The welcome screen's recent documents: newest first, bounded, progress kept in place.</summary>

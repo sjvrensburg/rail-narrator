@@ -179,6 +179,13 @@ public sealed record RailNarratorSettings
     /// <summary>The speech server's key, stored here (the file is written readable by its owner only). Wins over the variable.</summary>
     public string? OpenAiSpeechApiKey { get; init; }
 
+    /// <summary>
+    /// Bring every passage from that server to one loudness (−23 LUFS). Its clips are otherwise as loud
+    /// as the server made each one: 5.6 LU apart by passage from ZONOS3. The ends are faded and a pause
+    /// kept after each passage either way.
+    /// </summary>
+    public bool OpenAiSpeechEvenLoudness { get; init; } = true;
+
     /// <summary>The speech server is configured: an address, a model and at least one voice.</summary>
     public bool HasOpenAiSpeech() => !string.IsNullOrWhiteSpace(OpenAiSpeechBaseUrl) && !string.IsNullOrWhiteSpace(OpenAiSpeechModel)
         && (OpenAiSpeechVoices ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;

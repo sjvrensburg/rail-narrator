@@ -222,7 +222,7 @@
                 </Grid>
                 <TextBlock Classes="section" Text="Speech server (OpenAI's speech route)" />
                 <TextBlock Classes="hint" Text="Any server that answers /v1/audio/speech. The address is the part before /audio/speech; voices are separated by commas, the first being the default. A key, if the server needs one, is read from the variable named here or stored in the settings file (the stored key wins)." />
-                <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+                <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
                   <TextBlock Classes="label" Text="Address" />
                   <TextBox Grid.Column="1" Text="{Binding OpenAiSpeechBaseUrl}" PlaceholderText="https://api.openai.com/v1 or http://127.0.0.1:19191/v1" />
                   <TextBlock Grid.Row="1" Classes="label" Text="Model" />
@@ -233,6 +233,9 @@
                   <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding OpenAiSpeechApiKeyEnvVar}" PlaceholderText="OPENAI_API_KEY (none for a local server)" />
                   <TextBlock Grid.Row="4" Classes="label" Text="Key" />
                   <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding OpenAiSpeechApiKey}" PasswordChar="•" PlaceholderText="stored in the settings file" />
+                  <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding OpenAiSpeechEvenLoudness}"
+                            Content="Even out loudness between passages"
+                            ToolTip.Tip="Brings every passage to the same loudness. A server speaks each passage on its own, so their levels otherwise differ." />
                 </Grid>
               </StackPanel>
             </Border>
