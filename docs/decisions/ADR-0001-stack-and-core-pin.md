@@ -207,3 +207,37 @@ All eight packages were moved to **0.99.0**, published from upstream commit
 
 **Verified:** the build has 0 warnings and the default suite passes (1160 passed, 17 skipped).
 **Not run:** the order survey and the opt-in model tests, which need the models.
+
+## Amendment 2026-12-04: pin moved to 0.101.0
+
+All eight packages were moved to **0.101.0**, published from upstream commit
+`4b6a2832540ddbd59cfc98a28378e8927b0997b0` (tag `v0.101.0`). Both releases add API only. The
+changes since 0.99.0:
+
+- 0.100.0: a block counts as nested, and is dropped, when at least 95 % of its area lies inside a
+  larger block (before: every edge within 2 pt of the outer box). This runs inside every layout
+  analyzer, so it reaches the reading with no change here.
+- 0.100.0: screenshot collapse (labels inside an embedded bitmap become one figure). It needs
+  the bitmap bounds passed to `BlockPostProcessor.PostProcess`; the adapter passes none, so it is
+  not in use.
+- 0.101.0: page geometry, upright OCR and straightened crops from PP-DocLayoutV4, which is not
+  used here.
+
+**Verified:** the build has 0 warnings and the default suite passes (1218 passed); with the models,
+`LayoutModelTests`, `HeronModelTests` and the two WebGPU tests pass. The order survey (18 PDFs,
+276 pages, 20 pages each at most) is unchanged in what it measures: Heron 1 of 324 headings and
+0 of 2021 other blocks read after the block below them, PP-DocLayoutV3 0 of 315 and 3 of 2247,
+the same findings as on 0.99.0. Every block on those pages was compared between the versions:
+five fewer in all, on four pages.
+
+- PP-DocLayoutV3, `Rcpp-jss-2011` p. 12: a line of code detected again inside its code block is
+  gone, and the block is one.
+- PP-DocLayoutV3, `diagram` p. 3: a table of R output detected inside a code block is folded
+  into it, and the block keeps its full height.
+- Heron, `forecast` JSS 2008 p. 17: two pieces of console output are one block, which now also
+  covers output that no block held before. The two lines of prose above the output, held by no
+  block on 0.99.0, are inside that block now and still not read.
+- Heron, `dang_ullah_2022` p. 10: of two charts side by side, Heron's box for the left one spans
+  both, so the right chart and its title ("One Step Ahead Volatility ARCH Forecasts", labelled a
+  heading) are dropped as nested; the left chart's title is still read. A loss, but of a chart's
+  own title.

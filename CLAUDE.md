@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Rail Narrator is a Linux desktop app (C# / .NET 10, Avalonia 12, SkiaSharp) that reads a PDF aloud, highlights the passage being spoken in the original document, and follows the reading position. PDF rendering, layout, reading order and OCR come from [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore), consumed as NuGet packages pinned to 0.99.0 — Core cannot be modified here; write an application-side adapter instead of a second PDF stack. Core's source is public, so read it at the pinned tag instead of decompiling the package (`gh api "repos/sjvrensburg/RailReaderCore/contents/<path>?ref=v0.99.0" --jq .content | base64 -d`): its comments state preconditions the adapter depends on. A request for a change in Core goes to that repository's issues.
+Rail Narrator is a Linux desktop app (C# / .NET 10, Avalonia 12, SkiaSharp) that reads a PDF aloud, highlights the passage being spoken in the original document, and follows the reading position. PDF rendering, layout, reading order and OCR come from [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore), consumed as NuGet packages pinned to 0.101.0 — Core cannot be modified here; write an application-side adapter instead of a second PDF stack. Core's source is public, so read it at the pinned tag instead of decompiling the package (`gh api "repos/sjvrensburg/RailReaderCore/contents/<path>?ref=v0.99.0" --jq .content | base64 -d`): its comments state preconditions the adapter depends on. A request for a change in Core goes to that repository's issues.
 
 ## Commands
 
