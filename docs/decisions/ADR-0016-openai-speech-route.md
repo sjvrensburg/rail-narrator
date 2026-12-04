@@ -44,6 +44,12 @@ OpenAI-compatible route:
 | `model: "other"` | 200: any model name is accepted |
 | `response_format: "mp3"` | 422: not in its enum |
 
+OpenAI's own API (`gpt-4o-mini-tts`, 4 December 2026) answers `wav` with a streamed WAV, both
+sizes `0xFFFFFFFF`, 24 kHz 16-bit mono. Once in twelve passages it answered a whole sentence with
+0.3 s of near silence, which the same text never repeated: a silent answer is asked for again once,
+and silence twice fails the passage rather than being cached as its audio. A rejection is said in
+the server's own sentence (OpenAI's `error.message`, a FastAPI `detail`), not its JSON.
+
 OpenAI documents its `pcm` as 24 kHz 16-bit with nothing in the response to say so. ZONOS3's is
 44.1 kHz float32 under the same name. Reading one as the other plays noise or shifts every cue in
 time, so the format that states itself is the one asked for. A WAV written by a streaming server

@@ -131,6 +131,31 @@ public sealed class OpenAiSpeechProviderTests
     }
 
     [Fact]
+    public async Task ARejection_IsSaidInTheServersOwnSentence_NotItsJson()
+    {
+        // As OpenAI answered an unknown voice on 4 December 2026.
+        const string openAi = """
+            {
+              "error": {
+                "message": "Invalid value: 'nope'. Supported values are: 'alloy', 'echo'.",
+                "type": "invalid_request_error",
+                "param": "voice",
+                "code": "invalid_value"
+              }
+            }
+            """;
+        await using var tts = Provider(new StubHandler(_ => Json(openAi, HttpStatusCode.BadRequest)), baseUrl: "https://api.openai.com/v1");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tts.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "nope", "en", AudioFormat.Mono24000Float32)));
+        Assert.Equal("Request rejected (400) by the speech server at api.openai.com: Invalid value: 'nope'. Supported values are: 'alloy', 'echo'.", ex.Message);
+
+        // FastAPI's validation list, and a body that is not JSON, on one line.
+        Assert.Equal("field required; value is not a valid enumeration member",
+            OpenAiSpeechTtsProvider.ReadableDetail("""{"detail":[{"loc":["body","input"],"msg":"field required"},{"msg":"value is not a valid enumeration member"}]}"""));
+        Assert.Equal("bad request here", OpenAiSpeechTtsProvider.ReadableDetail("bad request\n  here\n"));
+    }
+
+    [Fact]
     public async Task ARefusedKey_IsSaidByStatusAndHost_NeverByTheBody()
     {
         var handler = new StubHandler(_ => Json($"{{\"error\":\"key {Key} is not valid\"}}", HttpStatusCode.Unauthorized));
@@ -188,6 +213,36 @@ public sealed class OpenAiSpeechProviderTests
         Assert.Equal("openai-speech/127.0.0.1:19191/v1/zonos3", a.ModelRevision);
         Assert.NotEqual(a.ModelRevision, b.ModelRevision);
         Assert.DoesNotContain(Key, a.ModelRevision);
+    }
+
+    /// <summary>What OpenAI once answered a whole sentence with: 0.3 s at a peak of 0.0019.</summary>
+    private static byte[] NearSilence() => WavCodec.Write(new AudioFormat(24000, 1, SampleFormat.Int16LittleEndian),
+        Enumerable.Range(0, 7200).SelectMany(i => BitConverter.GetBytes((short)(i % 2 == 0 ? 60 : -60))).ToArray());
+
+    [Fact]
+    public async Task ASilentAnswer_IsAskedAgain_AndTheSpokenOneKept()
+    {
+        int call = 0;
+        var handler = new StubHandler(_ => Wav(call++ == 0 ? NearSilence() : Int16Tone(4410)));
+        await using var tts = Provider(handler);
+
+        var result = await tts.SynthesizeAsync(new TtsSynthesisRequest("Finite-sample properties are examined by simulation.", "default_b78b", "en", AudioFormat.Mono24000Float32));
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(4410, result.FrameCount);
+        Assert.Contains(result.Warnings, w => w.Contains("silence once", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SilenceTwice_FailsThePassage_RatherThanKeepIt()
+    {
+        var handler = new StubHandler(_ => Wav(NearSilence()));
+        await using var tts = Provider(handler);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tts.SynthesizeAsync(new TtsSynthesisRequest("Finite-sample properties.", "default_b78b", "en", AudioFormat.Mono24000Float32)));
+        Assert.Contains("silence twice", ex.Message);
+        Assert.Equal(2, handler.Requests.Count);
     }
 
     [Fact]

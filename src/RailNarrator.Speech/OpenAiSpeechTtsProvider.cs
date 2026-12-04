@@ -176,7 +176,46 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         string voice = !string.IsNullOrWhiteSpace(request.VoiceId) ? request.VoiceId
             : _settings.Voices.FirstOrDefault() ?? throw new InvalidOperationException("No voice is set for the speech server. Add one in Settings ▸ Speech.");
 
-        var body = new SpeechRequest(_settings.Model, request.Text, voice, "wav");
+        // A server can answer a sentence with a fraction of a second of near silence (OpenAI did, once
+        // in twelve passages; the same text spoke normally three times after). Cached, it would be
+        // silence in that place for good: ask once more, then fail the passage rather than keep it.
+        bool speaks = request.Text.Any(char.IsLetterOrDigit);
+        var wav = await RequestWavAsync(request.Text, voice, ct).ConfigureAwait(false);
+        var warnings = new List<string>();
+        if (speaks && IsSilent(wav))
+        {
+            wav = await RequestWavAsync(request.Text, voice, ct).ConfigureAwait(false);
+            if (IsSilent(wav))
+                throw new InvalidOperationException($"The speech server at {Host} answered this passage with silence twice.");
+            warnings.Add("The speech server answered with silence once; asked again.");
+        }
+
+        var format = wav.Format;
+        byte[] pcm = wav.Pcm;
+        long frames = wav.FrameCount;
+
+        if (_settings.TrimLeadingSilence)
+        {
+            var (trimmed, leading) = Pcm.TrimLeadingSilence(pcm, format, 0.005f);
+            if (leading > 0)
+            {
+                pcm = trimmed;
+                frames = format.FramesFromBytes(pcm.Length);
+                warnings.Add($"Trimmed {format.ToSeconds(leading) * 1000:F0} ms of leading silence.");
+            }
+        }
+        // No warning for a rate other than the one requested: the contract has no field to ask for
+        // one, so every clip would carry it. The clip keeps the rate that came back and the audio
+        // engine resamples.
+
+        return new TtsSynthesisResult(pcm, format, frames, [], TimingProvenance.None, null, null, warnings);
+    }
+
+    private static bool IsSilent(WavData wav) => Pcm.Peak(wav.Pcm, wav.Format) < ProviderSelfTestResult.SilencePeakThreshold;
+
+    private async Task<WavData> RequestWavAsync(string text, string voice, CancellationToken ct)
+    {
+        var body = new SpeechRequest(_settings.Model, text, voice, "wav");
         using var http = Authorised(new HttpRequestMessage(HttpMethod.Post, "audio/speech")
         {
             Content = JsonContent.Create(body, options: JsonOptions),
@@ -193,28 +232,8 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
             string type = response.Content.Headers.ContentType?.MediaType ?? "no content type";
             throw new InvalidOperationException($"The speech server at {Host} did not return usable WAV audio ({type}): {ex.Message}", ex);
         }
-
-        var format = wav.Format;
-        byte[] pcm = wav.Pcm;
-        long frames = wav.FrameCount;
-        if (frames == 0) throw new InvalidOperationException($"The speech server at {Host} returned no audio.");
-
-        var warnings = new List<string>();
-        if (_settings.TrimLeadingSilence)
-        {
-            var (trimmed, leading) = Pcm.TrimLeadingSilence(pcm, format, 0.005f);
-            if (leading > 0)
-            {
-                pcm = trimmed;
-                frames = format.FramesFromBytes(pcm.Length);
-                warnings.Add($"Trimmed {format.ToSeconds(leading) * 1000:F0} ms of leading silence.");
-            }
-        }
-        // No warning for a rate other than the one requested: the contract has no field to ask for
-        // one, so every clip would carry it. The clip keeps the rate that came back and the audio
-        // engine resamples.
-
-        return new TtsSynthesisResult(pcm, format, frames, [], TimingProvenance.None, null, null, warnings);
+        if (wav.FrameCount == 0) throw new InvalidOperationException($"The speech server at {Host} returned no audio.");
+        return wav;
     }
 
     public async Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default)
@@ -259,6 +278,7 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         string detail;
         try { detail = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { detail = ""; }
+        detail = ReadableDetail(detail);
         if (!string.IsNullOrWhiteSpace(_settings.ApiKey))
             detail = detail.Replace(_settings.ApiKey.Trim(), "[key]", StringComparison.Ordinal);
         detail = detail.Trim();
@@ -266,6 +286,42 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         return detail.Length == 0
             ? $"Request rejected ({status}) by the speech server at {Host}."
             : $"Request rejected ({status}) by the speech server at {Host}: {detail}";
+    }
+
+    /// <summary>
+    /// The sentence a person reads from a rejection: OpenAI's <c>error.message</c>, a FastAPI or
+    /// ZONOS3 <c>detail</c> (a string, or a list whose items carry <c>msg</c>), a bare <c>message</c>;
+    /// else the body as it came, on one line.
+    /// </summary>
+    public static string ReadableDetail(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("error", out var error))
+                {
+                    if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String) return m.GetString()!;
+                    if (error.ValueKind == JsonValueKind.String) return error.GetString()!;
+                }
+                if (root.TryGetProperty("detail", out var detail))
+                {
+                    if (detail.ValueKind == JsonValueKind.String) return detail.GetString()!;
+                    if (detail.ValueKind == JsonValueKind.Array)
+                    {
+                        var messages = detail.EnumerateArray()
+                            .Select(d => d.ValueKind == JsonValueKind.Object && d.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String ? msg.GetString() : null)
+                            .OfType<string>().ToList();
+                        if (messages.Count > 0) return string.Join("; ", messages);
+                    }
+                }
+                if (root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String) return message.GetString()!;
+            }
+        }
+        catch (JsonException) { }
+        return string.Join(' ', body.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
     private string Refusal(HttpStatusCode status) => status switch
