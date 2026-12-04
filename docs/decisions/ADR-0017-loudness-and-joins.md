@@ -24,9 +24,18 @@ Phonon**, and **neither for Kokoro and ZONOS3's native adapter**, whose cached a
 then exactly as before. The reader's choice holds for every engine. The dialogue resolves
 "Automatic" as start-up does (`ServiceRegistry.ResolveProviderId`).
 
-- **The shape is in the audio's revision** (`<engine revision>+shape1:lufs-23,runin10,fade10,pause500`),
+- **The shape is in the audio's revision** (`<engine revision>+shape2:lufs-23,runin10,fade10,pause500`;
+  loudness alone is `…+shape2:lufs-23,ends-as-made`),
   so changing it makes the audio again; an engine with nothing to shape is not wrapped and keeps the
   revision, and the cache, it always had. A saved narration plays as recorded.
+- **A passage is shaped whole.** A passage longer than the engine takes in one request is spoken
+  in pieces; the wrapper splits and joins it itself (`NarrationCoordinator.SynthesizeInPiecesAsync`,
+  the coordinator's own splitting) and reports no limit, so the pieces are shaped once, together.
+  Shaped piece by piece, a long passage had a pause, fades and a step in level mid-sentence.
+- **Loudness alone touches only the level.** Nothing is trimmed, faded or added: a soft onset under
+  the threshold (a breath, an "sh") is part of the word. Version 1 trimmed it.
+- **The pause is measured after the gain**, so low noise at a clip's end that the gain raised above
+  the threshold is not counted as silence; the full pause is added after it.
 - **No cue moves.** The gain and fades change no sample's time; the pause is added after the last
   sample. What is trimmed from the start moves an engine's own word timings back by as much, so
   each still marks its word (Phonon, measured below: every timing identical with and without).

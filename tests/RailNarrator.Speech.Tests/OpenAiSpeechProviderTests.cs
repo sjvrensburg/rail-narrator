@@ -205,6 +205,67 @@ public sealed class OpenAiSpeechProviderTests
     }
 
     [Fact]
+    public async Task AKeyThatMayNotListModels_CanStillSpeak()
+    {
+        // An OpenAI project key restricted to audio: 403 on /models, 200 on /audio/speech.
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/models")
+            ? Json("""{"error":{"message":"insufficient permissions"}}""", HttpStatusCode.Forbidden)
+            : Wav(Int16Tone(4410)));
+        await using var tts = Provider(handler, key: Key, baseUrl: "https://api.openai.com/v1");
+
+        Assert.True((await tts.GetCapabilitiesAsync()).IsAvailable);
+        var result = await tts.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "alloy", "en", AudioFormat.Mono24000Float32));
+        Assert.Equal(4410, result.FrameCount);
+    }
+
+    /// <summary>A body that never finishes: the headers came, then the server stalled.</summary>
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+            => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task AServerThatStallsMidAnswer_FailsThePassageWithinTheTimeout()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StallingStream()) });
+        await using var tts = new OpenAiSpeechTtsProvider(
+            new OpenAiSpeechSettings("http://127.0.0.1:19191/v1", "zonos3", ["v"], RequestTimeout: TimeSpan.FromMilliseconds(300)),
+            new HttpClient(handler));
+
+        // Not a cancellation, which the coordinator would take for a seek and drop quietly.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tts.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "v", "en", AudioFormat.Mono24000Float32)));
+        Assert.Contains("did not finish the passage", ex.Message);
+    }
+
+    [Fact]
+    public void ARejection_LosesAnythingThatMayBeAKey()
+    {
+        const string key = "sk-proj-AbCdEfGh0123456789ZyXwVuTs";
+        Assert.Equal("bad key [key] given", OpenAiSpeechTtsProvider.WithoutSecrets("bad key sk-proj-****VuTs given", null));
+        Assert.Equal("ends in [key]", OpenAiSpeechTtsProvider.WithoutSecrets("ends in ZyXwVuTs", key));   // its last eight
+        Assert.Equal("header [key]", OpenAiSpeechTtsProvider.WithoutSecrets("header Bearer abc.def", null));
+        Assert.Equal("token [key]", OpenAiSpeechTtsProvider.WithoutSecrets("token " + new string('a', 40), null));
+        Assert.Equal("unknown voice 'nope'", OpenAiSpeechTtsProvider.WithoutSecrets("unknown voice 'nope'", key));
+    }
+
+    [Fact]
     public async Task TheRevision_NamesServerAndModel_NotTheKey()
     {
         // The revision is in the audio's cache key: another server or model is other audio.

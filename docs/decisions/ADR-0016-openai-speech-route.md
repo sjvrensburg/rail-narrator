@@ -28,7 +28,14 @@ address only, `OPENAI_API_KEY`, as for maths.
   ends and a pause after each, as for any engine, but on until the reader chooses otherwise.
 - **Failures are said by status and host.** A refused key, quota or server error never carries
   the response body; a rejected request (400, 422) carries the server's detail, which names what
-  to fix ("unknown voice 'nope'"), with the key taken out should the server echo it.
+  to fix ("unknown voice 'nope'"), with anything key-like taken out (the key, its last eight
+  characters, an `sk-` or bearer token, a long run of key characters) should the server echo it.
+- **`GET /models` decides only what it can.** A 404 (no such route) or a 403 (a key allowed to
+  speak but not to list models, as an OpenAI project key restricted to audio) is taken as usable;
+  a key refused outright is then said by the first passage.
+- **The answer is read within the request timeout.** The client's own timeout ends with the
+  headers; a server that sent them and stalled fails the passage as an error, not a cancellation
+  (which the coordinator would take for a seek).
 
 ## Why WAV and no `speed`: what a real server answered
 

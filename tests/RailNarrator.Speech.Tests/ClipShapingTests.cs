@@ -131,6 +131,20 @@ public sealed class ClipShapingTests
     }
 
     [Fact]
+    public void NoiseTheGainMadeAudible_IsNotCountedAsThePause()
+    {
+        const int rate = 24000;
+        // A quiet clip (raised the full 12 dB) ending in 300 ms of noise just under the threshold:
+        // raised, it is audible, so the whole minimum pause is added after it as real silence.
+        var rng = new Random(7);
+        float[] x = [.. Tone(rate, 1, (220, 0.02)), .. Enumerable.Range(0, 7200).Select(_ => (float)(rng.NextDouble() * 2 - 1) * 0.004f)];
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.Default);
+
+        Assert.Equal(12, shaped.GainDb!.Value, 1);
+        Assert.Equal(4800, shaped.PauseFramesAdded);
+    }
+
+    [Fact]
     public void AClipWithItsOwnPause_KeepsIt()
     {
         const int rate = 24000;
@@ -170,9 +184,8 @@ public sealed class ClipShapingTests
         Assert.Equal(TimeSpan.FromMilliseconds(350), kokoro.MinPauseAfterOrDefault);
 
         var levelOnly = ClipShape.For(true, false, 200, SpeechProviderIds.Kokoro)!;
-        Assert.Equal(TimeSpan.Zero, levelOnly.FadeOrDefault);
-        Assert.Equal(TimeSpan.Zero, levelOnly.MinPauseAfterOrDefault);
-        Assert.Equal(TimeSpan.Zero, levelOnly.RunInOrDefault);
+        Assert.False(levelOnly.ShapeEnds);
+        Assert.Contains("ends-as-made", levelOnly.Revision);
 
         var joinsOnly = ClipShape.For(false, true, 200, SpeechProviderIds.Kokoro)!;
         Assert.Null(joinsOnly.TargetLufs);
@@ -182,12 +195,15 @@ public sealed class ClipShapingTests
     [Fact]
     public void JoinsLeftAlone_TheClipKeepsItsLengthAndEnds()
     {
-        var x = Tone(24000, 1, (220, 0.2));
+        // 50 ms of a soft onset under the silence threshold (a breath, an "sh"), then the tone.
+        float[] x = [.. Tone(24000, 0.05, (3000, 0.003)), .. Tone(24000, 1, (220, 0.2))];
         var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.LoudnessOnly);
-        // Trimmed to the threshold only: the sine's first sample, which is exactly 0.
-        Assert.Equal(1, shaped.LeadingFramesTrimmed);
-        Assert.Equal(x.Length - 1, shaped.FrameCount);
+        // Nothing trimmed, faded or added: the onset is part of the word.
+        Assert.Equal(0, shaped.LeadingFramesTrimmed);
+        Assert.Equal(x.Length, shaped.FrameCount);
         Assert.Equal(0, shaped.PauseFramesAdded);
+        float gain = (float)Math.Pow(10, shaped.GainDb!.Value / 20);
+        Assert.Equal(x[10] * gain, Floats(shaped.Pcm)[10], 5);
         // Not faded: the last sample is the tone's, raised by the gain.
         Assert.NotEqual(0f, Floats(shaped.Pcm)[^1]);
     }
@@ -226,6 +242,46 @@ public sealed class ClipShapingTests
         Assert.Equal([2400 - trimmed, 12000 - trimmed], result.Timings.Select(c => c.StartSample));
         Assert.Equal([12000 - trimmed, 26400 - trimmed], result.Timings.Select(c => c.EndSample));
         Assert.Equal(TimingProvenance.NativeDuration, result.TimingProvenance);
+    }
+
+    /// <summary>An engine with a short text limit whose every clip stops mid-sound, as ZONOS3's could.</summary>
+    private sealed class ShortLimitEngine : ITtsProvider
+    {
+        public List<string> Texts { get; } = [];
+        public string ProviderId => "short";
+        public Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
+            => Task.FromResult(new TtsCapabilities("short", "short/1", [AudioFormat.Mono24000Float32], false,
+                TimingProvenance.None, true, 20, ["en"], null));
+        public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<TtsVoice>>([new TtsVoice("v", "v", null, null, true)]);
+        public Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
+        {
+            Texts.Add(request.Text);
+            var clip = Tone(24000, 0.5, (220, 0.2));
+            return Task.FromResult(new TtsSynthesisResult(Bytes(clip), AudioFormat.Mono24000Float32, clip.Length, [],
+                TimingProvenance.None, null, null, []));
+        }
+        public Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task APassageLongerThanTheEngineTakes_IsShapedOnce_Joined()
+    {
+        var engine = new ShortLimitEngine();
+        await using var shaped = new ShapedTtsProvider(engine, ClipShape.Default);
+        Assert.Equal(0, (await shaped.GetCapabilitiesAsync()).MaxTextChars);   // the wrapper splits; the caller need not
+
+        var result = await shaped.SynthesizeAsync(new TtsSynthesisRequest(
+            "First part of it. Second part of it. Third part.", "v", "en", AudioFormat.Mono24000Float32));
+
+        Assert.Equal(3, engine.Texts.Count);
+        Assert.All(engine.Texts, t => Assert.True(t.Length <= 20));
+        // Three 0.5 s pieces back to back, one pause at the end only: no silence and no fade at the joins.
+        var y = Floats(result.Pcm.ToArray());
+        Assert.Equal(3 * 12000 + 4800, result.FrameCount);
+        Assert.True(Math.Abs(y[12000 + 3]) > 0.01f || Math.Abs(y[12000 + 6]) > 0.01f);
+        Assert.True(y.Skip(11000).Take(2000).Max() > 0.1f);
     }
 
     [Fact]

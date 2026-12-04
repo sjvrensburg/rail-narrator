@@ -1729,11 +1729,25 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     /// stopped there for good: every Play reached the same passage. Splitting where a sentence, then a
     /// clause, then a word ends keeps the voice's phrasing; the pieces are one passage to the reader.
     /// </remarks>
-    private async Task<TtsSynthesisResult> SynthesizeWithinLimitAsync(
+    private Task<TtsSynthesisResult> SynthesizeWithinLimitAsync(
         string text, string voice, string language, AudioFormat format, int maxChars, CancellationToken ct)
+        => SynthesizeInPiecesAsync(_tts, new TtsSynthesisRequest(text, voice, language, format, 1.0, Seed: null, _options.RequestTimings), maxChars, ct);
+
+    /// <summary>
+    /// <paramref name="request"/>'s text spoken by <paramref name="tts"/> in pieces of at most
+    /// <paramref name="maxChars"/> (<see cref="SynthesisPieces"/>), joined into one clip whose cues
+    /// point into the whole text. Also used by a wrapper that must see a passage whole (clip shaping,
+    /// ADR-0017), so that it treats the joined clip as one.
+    /// </summary>
+    public static async Task<TtsSynthesisResult> SynthesizeInPiecesAsync(
+        ITtsProvider tts, TtsSynthesisRequest request, int maxChars, CancellationToken ct)
     {
-        TtsSynthesisRequest Request(string piece) => new(piece, voice, language, format, 1.0, Seed: null, _options.RequestTimings);
-        if (text.Length <= maxChars) return await _tts.SynthesizeAsync(Request(text), ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(tts);
+        ArgumentNullException.ThrowIfNull(request);
+        string text = request.Text;
+        if (maxChars <= 0) maxChars = int.MaxValue;
+        TtsSynthesisRequest Request(string piece) => request with { Text = piece };
+        if (text.Length <= maxChars) return await tts.SynthesizeAsync(request, ct).ConfigureAwait(false);
 
         var pieces = SynthesisPieces(text, maxChars);
         var pcm = new List<ReadOnlyMemory<byte>>();
@@ -1744,7 +1758,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         var warnings = new List<string>();
         foreach (var piece in pieces)
         {
-            var part = await _tts.SynthesizeAsync(Request(text.Substring(piece.Start, piece.Length)), ct).ConfigureAwait(false);
+            var part = await tts.SynthesizeAsync(Request(text.Substring(piece.Start, piece.Length)), ct).ConfigureAwait(false);
             if (part.IsSilentOrEmpty) return part;   // reported as silence by the caller, as for a whole passage
             if (produced is { } first && first != part.Format)
                 throw new InvalidOperationException("The speech provider returned the pieces of one passage in different audio formats.");

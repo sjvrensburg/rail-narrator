@@ -585,6 +585,16 @@ public sealed class ServiceRegistry : IAsyncDisposable
     }
 
     /// <summary>How an engine's clips are shaped by the reader's settings, or null for not at all.</summary>
+    /// <summary>
+    /// The engine start-up will speak with: the one the settings name ("automatic" resolved), else,
+    /// when that one is not registered, the first that is (as <see cref="SelectProvider"/> falls back).
+    /// </summary>
+    public static string SpeakingProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
+    {
+        string preferred = ResolveProviderId(settings, registry);
+        return registry.Get(preferred) is not null ? preferred : registry.RegisteredIds.FirstOrDefault() ?? preferred;
+    }
+
     public static ClipShape? ShapeFor(RailNarratorSettings settings, string providerId)
         => ClipShape.For(settings.EvenLoudness, settings.SmoothJoins, settings.PauseBetweenPassagesMs, providerId);
 
@@ -592,7 +602,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
     {
         var provider = registry.Get(preferredId);
         if (provider is not null) return provider;
-        var fallback = registry.RegisteredIds.Select(registry.Get).FirstOrDefault(p => p is not null);
+        var fallback = registry.RegisteredIds.Select(registry.Get).FirstOrDefault(p => p is not null);   // as SpeakingProviderId
         if (fallback is not null)
         {
             notes.Add($"Speech provider '{preferredId}' is not configured; using '{fallback.ProviderId}' instead.");

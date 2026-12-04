@@ -3114,10 +3114,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 }
             }
             else if (snapshot.Message is { } message) StatusMessage = message;
-            if (snapshot.IsAudible && !_wordTimingNoted)
+            // A second into a passage, so that a timed passage is past its first word's start.
+            if (snapshot.IsAudible && snapshot.PositionSeconds >= 1.0 && !_wordTimingNoted)
             {
                 _wordTimingNoted = true;
-                _ = NoteWholePassageHighlightingAsync();
+                // Not when words are being highlighted after all: a saved narration's recorded timing,
+                // or a cached passage the aligner timed before.
+                if (!PlaysSavedNarration && snapshot.CueGranularity != CueGranularity.Word)
+                    _ = NoteWholePassageHighlightingAsync();
             }
             // The section follows the passage on the page being read, not only the page.
             if (snapshot.SegmentId != _sectionSegmentId)

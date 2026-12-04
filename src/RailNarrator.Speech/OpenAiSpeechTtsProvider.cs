@@ -59,7 +59,7 @@ public sealed record OpenAiSpeechSettings(
 /// (<see cref="ShapedTtsProvider"/>), on by default for this one.
 /// </para>
 /// </remarks>
-public sealed class OpenAiSpeechTtsProvider : ITtsProvider
+public sealed partial class OpenAiSpeechTtsProvider : ITtsProvider
 {
     /// <summary>The provider id, in cache keys and settings.</summary>
     public const string Id = "openai-speech";
@@ -75,7 +75,9 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
     private readonly OpenAiSpeechSettings _settings;
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
-    private (TtsCapabilities Value, long FetchedAt)? _cached;
+    // A reference swapped whole: several callers ask at once (the coordinator, the aligner's warm-up,
+    // the notices), and a nullable tuple read while another thread wrote it could tear.
+    private volatile CachedCapabilities? _cached;
     private bool _disposed;
 
     public OpenAiSpeechTtsProvider(OpenAiSpeechSettings settings, HttpClient? httpClient = null)
@@ -120,7 +122,7 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
             MaxTextChars: unavailable is null ? MaxInputChars : 0,
             [],
             unavailable);
-        _cached = (caps, Environment.TickCount64);
+        _cached = new CachedCapabilities(caps, Environment.TickCount64);
         return caps;
     }
 
@@ -128,7 +130,8 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
     /// Null when the server can be used, else why not. <c>GET /models</c> is the probe: a refused key
     /// or a server error says the server cannot be used, a list without the model says the model is
     /// wrong, and a server without the route (404) is taken as reachable, since the route is optional
-    /// for a speech server.
+    /// for a speech server. So is 403: a key may be allowed to speak and not to list models (an OpenAI
+    /// project key restricted to audio); a key refused outright is then said by the first passage.
     /// </summary>
     private async Task<string?> ProbeAsync(CancellationToken ct)
     {
@@ -136,7 +139,7 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         {
             using var request = Authorised(new HttpRequestMessage(HttpMethod.Get, "models"));
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) return null;
             if (!response.IsSuccessStatusCode) return Refusal(response.StatusCode);
 
             var served = await ServedModelsAsync(response, ct).ConfigureAwait(false);
@@ -213,7 +216,24 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
 
     private static bool IsSilent(WavData wav) => Pcm.Peak(wav.Pcm, wav.Format) < ProviderSelfTestResult.SilencePeakThreshold;
 
+    /// <summary>
+    /// One request, the body read within the request timeout too: the client's own timeout ends when
+    /// the headers arrive, and a server that sent them and then stalled held the passage forever.
+    /// </summary>
     private async Task<WavData> RequestWavAsync(string text, string voice, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(_settings.Timeout);
+        try { return await RequestWavWithinAsync(text, voice, limit.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Not a cancellation to the caller, which would take it for a seek and stop quietly.
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"The speech server at {Host} did not finish the passage within {_settings.Timeout.TotalSeconds:0} s."));
+        }
+    }
+
+    private async Task<WavData> RequestWavWithinAsync(string text, string voice, CancellationToken ct)
     {
         var body = new SpeechRequest(_settings.Model, text, voice, "wav");
         using var http = Authorised(new HttpRequestMessage(HttpMethod.Post, "audio/speech")
@@ -278,9 +298,7 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         string detail;
         try { detail = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is HttpRequestException or IOException) { detail = ""; }
-        detail = ReadableDetail(detail);
-        if (!string.IsNullOrWhiteSpace(_settings.ApiKey))
-            detail = detail.Replace(_settings.ApiKey.Trim(), "[key]", StringComparison.Ordinal);
+        detail = WithoutSecrets(ReadableDetail(detail), _settings.ApiKey);
         detail = detail.Trim();
         if (detail.Length > 300) detail = detail[..300] + "…";
         return detail.Length == 0
@@ -323,6 +341,24 @@ public sealed class OpenAiSpeechTtsProvider : ITtsProvider
         catch (JsonException) { }
         return string.Join(' ', body.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
+
+    /// <summary>
+    /// A rejection's text with anything that may be a key taken out: the key itself, a fragment of it
+    /// (its last eight characters, as a masked echo shows them), a bearer token, and any <c>sk-</c>
+    /// token or long unbroken run of key-like characters, masked or not.
+    /// </summary>
+    public static string WithoutSecrets(string text, string? apiKey)
+    {
+        string key = apiKey?.Trim() ?? "";
+        if (key.Length > 0) text = text.Replace(key, "[key]", StringComparison.Ordinal);
+        if (key.Length >= 16) text = text.Replace(key[^8..], "[key]", StringComparison.Ordinal);
+        return SecretLike().Replace(text, "[key]");
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?i)\bbearer\s+\S+|\bsk-[\w\-\*\.]+|[A-Za-z0-9_\-\*]{32,}")]
+    private static partial System.Text.RegularExpressions.Regex SecretLike();
+
+    private sealed record CachedCapabilities(TtsCapabilities Value, long FetchedAt);
 
     private string Refusal(HttpStatusCode status) => status switch
     {

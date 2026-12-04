@@ -104,6 +104,7 @@ public static class LoudnessMeter
 /// <param name="Fade">Raised-cosine fade at each end, so a clip never starts or stops on a step. Zero: none.</param>
 /// <param name="MinPauseAfter">The least silence a clip ends with; a clip that already pauses longer keeps its own pause. Zero: none added.</param>
 /// <param name="SilenceThreshold">Amplitude below which a frame counts as silence.</param>
+/// <param name="ShapeEnds">False leaves both ends as the engine made them: nothing trimmed, faded or added, whatever the run-in, fade and pause say.</param>
 public sealed record ClipShape(
     double? TargetLufs = -23,
     double MaxGainDb = 12,
@@ -111,15 +112,17 @@ public sealed record ClipShape(
     TimeSpan? RunIn = null,
     TimeSpan? Fade = null,
     TimeSpan? MinPauseAfter = null,
-    float SilenceThreshold = 0.005f)
+    float SilenceThreshold = 0.005f,
+    bool ShapeEnds = true)
 {
     /// <summary>Bump when the method changes: it is in the provider's revision, so cached clips are made again.</summary>
-    public const int Version = 1;
+    /// <remarks>2: loudness alone no longer trims the start; silence after a passage is measured after the gain.</remarks>
+    public const int Version = 2;
 
     public static ClipShape Default { get; } = new();
 
     /// <summary>Loudness evened out, the ends left as the engine made them.</summary>
-    public static ClipShape LoudnessOnly { get; } = new(RunIn: TimeSpan.Zero, Fade: TimeSpan.Zero, MinPauseAfter: TimeSpan.Zero);
+    public static ClipShape LoudnessOnly { get; } = new(ShapeEnds: false);
 
     /// <summary>
     /// What an engine gets until the reader chooses, by what was measured (ADR-0017). A speech server:
@@ -160,7 +163,7 @@ public sealed record ClipShape(
 
     /// <summary>Names everything that changes the audio, for the cache key.</summary>
     public string Revision => FormattableString.Invariant(
-        $"shape{Version}:{(TargetLufs is { } t ? $"lufs{t:0.#}" : "level-as-made")},runin{RunInOrDefault.TotalMilliseconds:0},fade{FadeOrDefault.TotalMilliseconds:0},pause{MinPauseAfterOrDefault.TotalMilliseconds:0}");
+        $"shape{Version}:{(TargetLufs is { } t ? $"lufs{t:0.#}" : "level-as-made")},{(ShapeEnds ? $"runin{RunInOrDefault.TotalMilliseconds:0},fade{FadeOrDefault.TotalMilliseconds:0},pause{MinPauseAfterOrDefault.TotalMilliseconds:0}" : "ends-as-made")}");
 }
 
 /// <summary>The shaped clip and what was done to it.</summary>
@@ -198,19 +201,18 @@ public static class ClipShaping
         int frames = pcm.Length / (stride * channels);
         if (frames == 0) return new ShapedClip(pcm.ToArray(), 0, 0, null, 0);
 
-        var (leading, trailing) = Pcm.MeasureSilence(pcm, format, shape.SilenceThreshold);
+        var (leading, _) = Pcm.MeasureSilence(pcm, format, shape.SilenceThreshold);
         if (leading >= frames) return new ShapedClip(pcm.ToArray(), frames, 0, null, 0); // all silence: nothing to shape
 
-        // The engine's own leading silence is cut back to the run-in; an engine that already trimmed it keeps every sample.
-        int start = Math.Max(0, leading - Frames(shape.RunInOrDefault, format.SampleRate));
+        // The engine's own leading silence is cut back to the run-in; an engine that already trimmed it
+        // keeps every sample. With the ends left alone, nothing is cut: a soft onset under the
+        // threshold ("sh", a breath) is part of the word.
+        int start = shape.ShapeEnds ? Math.Max(0, leading - Frames(shape.RunInOrDefault, format.SampleRate)) : 0;
         int kept = frames - start;
-        int minPause = Frames(shape.MinPauseAfterOrDefault, format.SampleRate);
-        int pause = Math.Max(0, minPause - trailing);
 
-        var samples = new float[(kept + pause) * channels];
-        for (int i = 0; i < kept * channels; i++)
-            samples[i] = Pcm.ReadSample(pcm, (start * channels + i) * stride, format.SampleFormat);
-        var content = samples.AsSpan(0, kept * channels);
+        var content = new float[kept * channels];
+        for (int i = 0; i < content.Length; i++)
+            content[i] = Pcm.ReadSample(pcm, (start * channels + i) * stride, format.SampleFormat);
 
         double? gainDb = null;
         if (shape.TargetLufs is { } target && LoudnessMeter.IntegratedLufs(content, channels, format.SampleRate) is { } measured)
@@ -225,8 +227,18 @@ public static class ClipShaping
             for (int i = 0; i < content.Length; i++) content[i] *= g;
         }
 
+        // The pause is measured after the gain: low noise at the end that the gain made audible is not
+        // counted as silence, so the pause added after it is real silence of the full length.
+        int pause = 0;
+        if (shape.ShapeEnds)
+        {
+            int quietEnd = 0;
+            while (quietEnd < kept && FrameIsSilent(content, kept - 1 - quietEnd, channels, shape.SilenceThreshold)) quietEnd++;
+            pause = Math.Max(0, Frames(shape.MinPauseAfterOrDefault, format.SampleRate) - quietEnd);
+        }
+
         // Raised-cosine fades over the original content only; the appended pause is already silence.
-        int fade = Math.Min(Frames(shape.FadeOrDefault, format.SampleRate), kept / 2);
+        int fade = shape.ShapeEnds ? Math.Min(Frames(shape.FadeOrDefault, format.SampleRate), kept / 2) : 0;
         for (int f = 0; f < fade; f++)
         {
             float w = (float)(0.5 - 0.5 * Math.Cos(Math.PI * f / fade));
@@ -237,9 +249,16 @@ public static class ClipShaping
             }
         }
 
-        var bytes = new byte[samples.Length * stride];
-        for (int i = 0; i < samples.Length; i++) Pcm.WriteSample(bytes, i * stride, format.SampleFormat, samples[i]);
+        var bytes = new byte[(kept + pause) * channels * stride];   // the pause is the zeros after the content
+        for (int i = 0; i < content.Length; i++) Pcm.WriteSample(bytes, i * stride, format.SampleFormat, content[i]);
         return new ShapedClip(bytes, kept + pause, start, gainDb, pause);
+    }
+
+    private static bool FrameIsSilent(float[] samples, int frame, int channels, float threshold)
+    {
+        for (int c = 0; c < channels; c++)
+            if (Math.Abs(samples[frame * channels + c]) >= threshold) return false;
+        return true;
     }
 
     private static int Frames(TimeSpan span, int rate) => (int)Math.Round(span.TotalSeconds * rate);
@@ -266,14 +285,18 @@ public sealed class ShapedTtsProvider(ITtsProvider inner, ClipShape shape) : ITt
     public async Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
     {
         var caps = await Inner.GetCapabilitiesAsync(ct).ConfigureAwait(false);
-        return caps with { ModelRevision = $"{caps.ModelRevision}+{Shape.Revision}" };
+        // No limit of its own: a long passage is split here and shaped once, joined (see SynthesizeAsync).
+        return caps with { ModelRevision = $"{caps.ModelRevision}+{Shape.Revision}", MaxTextChars = 0 };
     }
 
     public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default) => Inner.ListVoicesAsync(ct);
 
     public async Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
     {
-        var result = await Inner.SynthesizeAsync(request, ct).ConfigureAwait(false);
+        // A passage longer than the engine takes is spoken in pieces and joined before it is shaped:
+        // shaped piece by piece, it had a pause, fades and a step in level in the middle of a sentence.
+        var caps = await Inner.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+        var result = await NarrationCoordinator.SynthesizeInPiecesAsync(Inner, request, caps.MaxTextChars, ct).ConfigureAwait(false);
         if (result.IsSilentOrEmpty) return result;
         var shaped = ClipShaping.Apply(result.Pcm.Span, result.Format, Shape);
         long lead = shaped.LeadingFramesTrimmed;

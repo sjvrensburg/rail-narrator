@@ -13,7 +13,7 @@ namespace RailNarrator.Domain;
 /// a synthesis-rate change re-renders the audio, a playback-rate change time-stretches what exists.
 /// A provider that rejects a rate field must report false here rather than silently ignoring it.
 /// </param>
-/// <param name="MaxTextChars">Longest text the provider accepts in one request. Longer segments are split by the caller.</param>
+/// <param name="MaxTextChars">Longest text the provider accepts in one request. Longer segments are split by the caller. Zero: no limit.</param>
 /// <param name="Languages">Languages the provider claims. Claimed support is not evidence of correct reading order or RTL handling.</param>
 /// <param name="Unavailable">Human-readable reason the provider cannot be used, or null when it can.</param>
 public sealed record TtsCapabilities(

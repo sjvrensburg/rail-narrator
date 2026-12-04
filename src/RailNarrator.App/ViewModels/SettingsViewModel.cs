@@ -483,9 +483,9 @@ public sealed class SettingsViewModel : ViewModelBase
 
     // ---- Between passages: any engine, after a restart ----------------------------------------
 
-    /// <summary>What the chosen engine gets until the reader chooses ("automatic" resolved as at start-up).</summary>
+    /// <summary>What the engine that will speak gets until the reader chooses (chosen as at start-up, fallback included).</summary>
     private (bool Loudness, bool Joins) EngineDefaults
-        => ClipShape.DefaultsFor(ServiceRegistry.ResolveProviderId(_s, _services.SpeechProviders));
+        => ClipShape.DefaultsFor(ServiceRegistry.SpeakingProviderId(_s, _services.SpeechProviders));
 
     public bool EvenLoudness { get => _s.EvenLoudness ?? EngineDefaults.Loudness; set => SaveChoice(s => s with { EvenLoudness = value }); }
 
@@ -494,7 +494,8 @@ public sealed class SettingsViewModel : ViewModelBase
     public double PauseBetweenPassagesMs
     {
         get => _s.PauseBetweenPassagesMs;
-        set => Save(s => s with { PauseBetweenPassagesMs = (int)Math.Clamp(Math.Round(value / 10) * 10, 0, 2000) });
+        // Raised after saving so the box shows the value kept (rounded to 10 ms), not the one typed.
+        set => SaveChoice(s => s with { PauseBetweenPassagesMs = (int)Math.Clamp(Math.Round(value / 10) * 10, 0, 2000) });
     }
 
     /// <summary>The aligner is installed where the settings say, or where its set-up script puts it.</summary>
