@@ -180,11 +180,22 @@ public sealed record RailNarratorSettings
     public string? OpenAiSpeechApiKey { get; init; }
 
     /// <summary>
-    /// Bring every passage from that server to one loudness (−23 LUFS). Its clips are otherwise as loud
-    /// as the server made each one: 5.6 LU apart by passage from ZONOS3. The ends are faded and a pause
-    /// kept after each passage either way.
+    /// Bring every passage to one loudness (−23 LUFS), for any engine. Null: the engine's default, on
+    /// for a speech server (ZONOS3's passages were 5.6 LU apart) and off for an engine on this computer.
     /// </summary>
-    public bool OpenAiSpeechEvenLoudness { get; init; } = true;
+    public bool? EvenLoudness { get; init; }
+
+    /// <summary>
+    /// Fade each passage in and out and keep at least <see cref="PauseBetweenPassagesMs"/> after it, for
+    /// any engine. Null: the engine's default, as for <see cref="EvenLoudness"/>.
+    /// </summary>
+    public bool? SmoothJoins { get; init; }
+
+    /// <summary>The least pause after a passage when the joins are smoothed; a longer pause of the engine's own is kept.</summary>
+    public int PauseBetweenPassagesMs { get; init; } = 500;
+
+    /// <summary>The aligner's program: the one set here, else where <c>tools/setup-word-alignment.sh</c> installs it.</summary>
+    public string AlignerExecutable() => MfaExecutable ?? Path.Combine(XdgPaths.Data, "alignment", "runtime", "bin", "mfa");
 
     /// <summary>The speech server is configured: an address, a model and at least one voice.</summary>
     public bool HasOpenAiSpeech() => !string.IsNullOrWhiteSpace(OpenAiSpeechBaseUrl) && !string.IsNullOrWhiteSpace(OpenAiSpeechModel)

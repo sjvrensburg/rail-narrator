@@ -96,13 +96,13 @@ public static class LoudnessMeter
     }
 }
 
-/// <summary>What is done to a clip from a speech server before it is cached and played.</summary>
+/// <summary>What is done to each clip from a speech engine before it is cached and played.</summary>
 /// <param name="TargetLufs">Integrated loudness every clip is brought to; null leaves the level as it came.</param>
 /// <param name="MaxGainDb">The most the level is raised or lowered, so an odd clip is not pumped up.</param>
 /// <param name="PeakCeilingDbfs">No sample is raised above this; the gain is lowered to keep under it. Sample peak, not true peak, hence the margin below 0.</param>
-/// <param name="RunIn">Kept before the first sample above the threshold, so a soft onset is not cut off.</param>
-/// <param name="Fade">Raised-cosine fade at each end, so a clip never starts or stops on a step.</param>
-/// <param name="MinPauseAfter">The least silence a clip ends with; a clip that already pauses longer keeps its own pause.</param>
+/// <param name="RunIn">Kept before the first sample above the threshold, so a soft onset is not cut off. Zero trims to the threshold.</param>
+/// <param name="Fade">Raised-cosine fade at each end, so a clip never starts or stops on a step. Zero: none.</param>
+/// <param name="MinPauseAfter">The least silence a clip ends with; a clip that already pauses longer keeps its own pause. Zero: none added.</param>
 /// <param name="SilenceThreshold">Amplitude below which a frame counts as silence.</param>
 public sealed record ClipShape(
     double? TargetLufs = -23,
@@ -118,13 +118,36 @@ public sealed record ClipShape(
 
     public static ClipShape Default { get; } = new();
 
+    /// <summary>Loudness evened out, the ends left as the engine made them.</summary>
+    public static ClipShape LoudnessOnly { get; } = new(RunIn: TimeSpan.Zero, Fade: TimeSpan.Zero, MinPauseAfter: TimeSpan.Zero);
+
+    /// <summary>
+    /// The reader's choices, or the engine's defaults where they made none: on for a speech server
+    /// (measured: 5.6 LU between passages, 0 to 227 ms of pause, clips that stop mid-sound), off for
+    /// an engine on this computer until it is measured. Null when neither applies: the engine's
+    /// clips are then used as they come, under the revision they always had.
+    /// </summary>
+    /// <param name="evenLoudness">Bring every passage to one loudness; null for the engine's default.</param>
+    /// <param name="smoothJoins">Fade both ends and keep a pause after each passage; null for the engine's default.</param>
+    /// <param name="pauseMs">The least pause after a passage when the joins are smoothed.</param>
+    /// <param name="isSpeechServer">The engine is a server that speaks each passage on its own.</param>
+    public static ClipShape? For(bool? evenLoudness, bool? smoothJoins, int pauseMs, bool isSpeechServer)
+    {
+        bool level = evenLoudness ?? isSpeechServer, joins = smoothJoins ?? isSpeechServer;
+        if (!level && !joins) return null;
+        var shape = joins
+            ? Default with { MinPauseAfter = TimeSpan.FromMilliseconds(Math.Clamp(pauseMs, 0, 2000)) }
+            : LoudnessOnly;
+        return level ? shape : shape with { TargetLufs = null };
+    }
+
     public TimeSpan RunInOrDefault => RunIn ?? TimeSpan.FromMilliseconds(10);
     public TimeSpan FadeOrDefault => Fade ?? TimeSpan.FromMilliseconds(10);
     public TimeSpan MinPauseAfterOrDefault => MinPauseAfter ?? TimeSpan.FromMilliseconds(200);
 
     /// <summary>Names everything that changes the audio, for the cache key.</summary>
     public string Revision => FormattableString.Invariant(
-        $"shape{Version}-{(TargetLufs is { } t ? $"{t:0.#}lufs" : "level")}-{RunInOrDefault.TotalMilliseconds:0}-{FadeOrDefault.TotalMilliseconds:0}-{MinPauseAfterOrDefault.TotalMilliseconds:0}");
+        $"shape{Version}:{(TargetLufs is { } t ? $"lufs{t:0.#}" : "level-as-made")},runin{RunInOrDefault.TotalMilliseconds:0},fade{FadeOrDefault.TotalMilliseconds:0},pause{MinPauseAfterOrDefault.TotalMilliseconds:0}");
 }
 
 /// <summary>The shaped clip and what was done to it.</summary>
@@ -165,6 +188,7 @@ public static class ClipShaping
         var (leading, trailing) = Pcm.MeasureSilence(pcm, format, shape.SilenceThreshold);
         if (leading >= frames) return new ShapedClip(pcm.ToArray(), frames, 0, null, 0); // all silence: nothing to shape
 
+        // The engine's own leading silence is cut back to the run-in; an engine that already trimmed it keeps every sample.
         int start = Math.Max(0, leading - Frames(shape.RunInOrDefault, format.SampleRate));
         int kept = frames - start;
         int minPause = Frames(shape.MinPauseAfterOrDefault, format.SampleRate);
@@ -206,4 +230,50 @@ public static class ClipShaping
     }
 
     private static int Frames(TimeSpan span, int rate) => (int)Math.Round(span.TotalSeconds * rate);
+}
+
+/// <summary>
+/// Any speech engine, its clips shaped (<see cref="ClipShaping"/>) before they reach the cache. The
+/// shape is in the revision, so turning it on or off makes the audio again; an engine with nothing to
+/// shape is not wrapped at all and keeps the revision, and the cached audio, it always had.
+/// </summary>
+/// <remarks>
+/// An engine's own word timings (Phonon's attention, Kokoro's durations) are samples of the clip it
+/// returned: they move back by what is trimmed from its start, so each still marks its word. The
+/// wrapper does not own the engine; the registry disposes it.
+/// </remarks>
+public sealed class ShapedTtsProvider(ITtsProvider inner, ClipShape shape) : ITtsProvider
+{
+    public ITtsProvider Inner { get; } = inner ?? throw new ArgumentNullException(nameof(inner));
+
+    public ClipShape Shape { get; } = shape ?? throw new ArgumentNullException(nameof(shape));
+
+    public string ProviderId => Inner.ProviderId;
+
+    public async Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
+    {
+        var caps = await Inner.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+        return caps with { ModelRevision = $"{caps.ModelRevision}+{Shape.Revision}" };
+    }
+
+    public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default) => Inner.ListVoicesAsync(ct);
+
+    public async Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
+    {
+        var result = await Inner.SynthesizeAsync(request, ct).ConfigureAwait(false);
+        if (result.IsSilentOrEmpty) return result;
+        var shaped = ClipShaping.Apply(result.Pcm.Span, result.Format, Shape);
+        long lead = shaped.LeadingFramesTrimmed;
+        var timings = lead == 0 ? result.Timings : result.Timings
+            .Select(c => c with { StartSample = Math.Max(0, c.StartSample - lead), EndSample = Math.Max(0, c.EndSample - lead) })
+            .ToArray();
+        var warnings = lead == 0 ? result.Warnings
+            : result.Warnings.Append($"Trimmed {result.Format.ToSeconds(lead) * 1000:F0} ms of leading silence.").ToArray();
+        return result with { Pcm = shaped.Pcm, FrameCount = shaped.FrameCount, Timings = timings, Warnings = warnings };
+    }
+
+    public Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default) => Inner.SelfTestAsync(voiceId, ct);
+
+    /// <summary>Nothing of its own to release: the engine belongs to the registry.</summary>
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

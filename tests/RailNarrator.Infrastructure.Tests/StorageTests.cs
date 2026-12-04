@@ -437,14 +437,24 @@ public sealed class OpenAiSpeechSettingsTests
     }
 
     [Fact]
-    public void EvenLoudness_IsOn_AlsoForAFileWrittenBeforeItExisted()
+    public void LoudnessAndJoins_AreTheEnginesDefault_UntilTheReaderChooses()
     {
+        // Null is "the engine's default", also for a file written before the settings existed.
         string path = Path.Combine(Path.GetTempPath(), "rn-settings-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             File.WriteAllText(path, """{"OpenAiSpeechBaseUrl":"http://127.0.0.1:19191/v1","OpenAiSpeechModel":"zonos3"}""");
-            Assert.True(new RailNarrator.Infrastructure.SettingsStore(path).Load().OpenAiSpeechEvenLoudness);
-            Assert.True(RailNarrator.Infrastructure.RailNarratorSettings.Default.OpenAiSpeechEvenLoudness);
+            var loaded = new RailNarrator.Infrastructure.SettingsStore(path).Load();
+            Assert.Null(loaded.EvenLoudness);
+            Assert.Null(loaded.SmoothJoins);
+            Assert.Equal(500, loaded.PauseBetweenPassagesMs); // about what Phonon leaves on its own
+
+            var store = new RailNarrator.Infrastructure.SettingsStore(path);
+            store.Save(loaded with { EvenLoudness = false, SmoothJoins = true, PauseBetweenPassagesMs = 400 });
+            var chosen = store.Load();
+            Assert.False(chosen.EvenLoudness);
+            Assert.True(chosen.SmoothJoins);
+            Assert.Equal(400, chosen.PauseBetweenPassagesMs);
         }
         finally { File.Delete(path); }
     }

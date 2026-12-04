@@ -471,8 +471,33 @@ public sealed class SettingsViewModel : ViewModelBase
         // "zonos3" is what this dialogue saved for ZONOS3 before it used the provider's own id.
         get => SpeechProviders.FirstOrDefault(o => o.Value == (_s.SpeechProviderId == "zonos3" ? SpeechProviderIds.Zonos : _s.SpeechProviderId))
                ?? SpeechProviders[0];
-        set { if (value is not null) SaveChoice(s => s with { SpeechProviderId = value.Value }); }
+        set
+        {
+            if (value is null) return;
+            SaveChoice(s => s with { SpeechProviderId = value.Value });
+            // Until the reader chooses, these follow the engine.
+            OnPropertyChanged(nameof(EvenLoudness));
+            OnPropertyChanged(nameof(SmoothJoins));
+        }
     }
+
+    // ---- Between passages: any engine, after a restart ----------------------------------------
+
+    /// <summary>The engine chosen is a speech server, whose loudness and joins are evened out unless the reader says otherwise.</summary>
+    private bool SpeechServerChosen => _s.SpeechProviderId == SpeechProviderIds.OpenAiSpeech;
+
+    public bool EvenLoudness { get => _s.EvenLoudness ?? SpeechServerChosen; set => SaveChoice(s => s with { EvenLoudness = value }); }
+
+    public bool SmoothJoins { get => _s.SmoothJoins ?? SpeechServerChosen; set => SaveChoice(s => s with { SmoothJoins = value }); }
+
+    public double PauseBetweenPassagesMs
+    {
+        get => _s.PauseBetweenPassagesMs;
+        set => Save(s => s with { PauseBetweenPassagesMs = (int)Math.Clamp(Math.Round(value / 10) * 10, 0, 2000) });
+    }
+
+    /// <summary>The aligner is installed where the settings say, or where its set-up script puts it.</summary>
+    public bool AlignerInstalled => File.Exists(_s.AlignerExecutable());
 
     public IReadOnlyList<SettingOption<SpeechAcceleration>> SpeechAccelerations { get; } =
     [
@@ -511,7 +536,6 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public string OpenAiSpeechApiKey { get => _s.OpenAiSpeechApiKey ?? ""; set => Save(s => s with { OpenAiSpeechApiKey = Blank(value) }); }
 
-    public bool OpenAiSpeechEvenLoudness { get => _s.OpenAiSpeechEvenLoudness; set => Save(s => s with { OpenAiSpeechEvenLoudness = value }); }
 
     // ---- Maths: after a restart --------------------------------------------------------------
 

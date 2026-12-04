@@ -44,11 +44,11 @@ public sealed class OpenAiSpeechProviderTests
     }
 
     /// <summary>16-bit mono tone at 44.1 kHz, what ZONOS3 returns for <c>response_format: wav</c>; loud from its first frame, so nothing is trimmed.</summary>
-    private static byte[] Int16Tone(int frames, int sampleRate = 44100, int amplitude = 10000)
+    private static byte[] Int16Tone(int frames, int sampleRate = 44100)
     {
         var pcm = new byte[frames * 2];
         for (int i = 0; i < frames; i++)
-            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2), (short)(amplitude * Math.Cos(2 * Math.PI * 220 * i / sampleRate)));
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2), (short)(10000 * Math.Cos(2 * Math.PI * 220 * i / sampleRate)));
         return WavCodec.Write(new AudioFormat(sampleRate, 1, SampleFormat.Int16LittleEndian), pcm);
     }
 
@@ -82,7 +82,7 @@ public sealed class OpenAiSpeechProviderTests
         var result = await tts.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "default_b78b", "en", AudioFormat.Mono24000Float32));
 
         Assert.Equal(new AudioFormat(44100, 1, SampleFormat.Int16LittleEndian), result.Format);
-        Assert.Equal(4410 + 8820, result.FrameCount); // the tone, and the 200 ms pause it ended without
+        Assert.Equal(4410, result.FrameCount);
         Assert.Equal(TimingProvenance.None, result.TimingProvenance);
         Assert.Empty(result.Timings);
         Assert.DoesNotContain(result.Warnings, w => w.Contains("Hz", StringComparison.Ordinal));
@@ -100,7 +100,7 @@ public sealed class OpenAiSpeechProviderTests
         var result = await tts.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "alloy", "en", AudioFormat.Mono24000Float32));
 
         Assert.Equal(24000, result.Format.SampleRate);
-        Assert.Equal(2400 + 4800, result.FrameCount);
+        Assert.Equal(2400, result.FrameCount);
     }
 
     [Fact]
@@ -185,31 +185,9 @@ public sealed class OpenAiSpeechProviderTests
         // The revision is in the audio's cache key: another server or model is other audio.
         await using var a = Provider(new StubHandler(_ => Json("{}")), key: Key);
         await using var b = Provider(new StubHandler(_ => Json("{}")), model: "kokoro", key: Key);
-        Assert.Equal($"openai-speech/127.0.0.1:19191/v1/zonos3/{ClipShape.Default.Revision}", a.ModelRevision);
+        Assert.Equal("openai-speech/127.0.0.1:19191/v1/zonos3", a.ModelRevision);
         Assert.NotEqual(a.ModelRevision, b.ModelRevision);
         Assert.DoesNotContain(Key, a.ModelRevision);
-    }
-
-    [Fact]
-    public async Task PassagesAsLoudAsTheServerMadeThem_ComeOutAtOneLevel()
-    {
-        // ZONOS3's passages were 5.6 LU apart by passage; here 16 dB.
-        int call = 0;
-        var handler = new StubHandler(_ => Wav(Int16Tone(44100, amplitude: call++ == 0 ? 2000 : 12000)));
-        await using var tts = Provider(handler);
-        var request = new TtsSynthesisRequest("Hello.", "default_b78b", "en", AudioFormat.Mono24000Float32);
-
-        foreach (var result in new[] { await tts.SynthesizeAsync(request), await tts.SynthesizeAsync(request) })
-        {
-            var x = new float[44100]; // the speech, not the pause appended after it
-            for (int i = 0; i < x.Length; i++) x[i] = Pcm.ReadSample(result.Pcm.Span, i * 2, result.Format.SampleFormat);
-            Assert.Equal(-23, LoudnessMeter.IntegratedLufs(x, 1, 44100)!.Value, 0.2);
-        }
-
-        // Turned off, the level is the server's: another revision, so other audio in the cache.
-        await using var asMade = new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings("http://127.0.0.1:19191/v1", "zonos3", ["v"],
-            Shape: ClipShape.Default with { TargetLufs = null }), new HttpClient(handler));
-        Assert.NotEqual(tts.ModelRevision, asMade.ModelRevision);
     }
 
     [Fact]

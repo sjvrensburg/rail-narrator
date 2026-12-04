@@ -23,12 +23,8 @@ address only, `OPENAI_API_KEY`, as for maths.
 - **The audio's revision is the server and the model** (`openai-speech/<host:port><path>/<model>`),
   never the key, so another server or model is other audio in the cache. A server that changes
   the model behind the same name is not seen.
-- **Each clip is shaped before it is cached** (`ClipShaping`, added 4 December 2026): leading
-  silence trimmed to 10 ms before the speech, one gain to −23 LUFS (BS.1770, at most ±12 dB, no
-  sample raised above −1.5 dBFS), 10 ms raised-cosine fades at both ends, and at least 200 ms of
-  pause after; a longer pause of the server's own is kept. No sample moves in time before the
-  speech starts, so no cue moves. The shaping is in the revision (`ClipShape.Revision`), so a change
-  makes the audio again. `OpenAiSpeechEvenLoudness` (on by default) turns off the gain only.
+- **Its clips are evened out by default** (ADR-0017): one loudness for every passage, fades at both
+  ends and a pause after each, as for any engine, but on until the reader chooses otherwise.
 - **Failures are said by status and host.** A refused key, quota or server error never carries
   the response body; a rejected request (400, 422) carries the server's detail, which names what
   to fix ("unknown voice 'nope'"), with the key taken out should the server echo it.
@@ -52,7 +48,7 @@ OpenAI documents its `pcm` as 24 kHz 16-bit with nothing in the response to say 
 time, so the format that states itself is the one asked for. A WAV written by a streaming server
 with its sizes unset (`0xFFFFFFFF`) is read to the end of the body (`WavCodec.Parse`).
 
-## Why the level is set here: what the server's own fields did
+## Why the level is set in the application: what the server's own fields did
 
 Ten passages through ZONOS3's route, once each (4 December 2026), integrated loudness by passage:
 
@@ -62,7 +58,7 @@ Ten passages through ZONOS3's route, once each (4 December 2026), integrated lou
 | + `condition_values: {loudness: -18}` | −22.9 LUFS | 5.4 LU |
 | + `decoder: "full_mr"` | −25.1 LUFS | 3.8 LU |
 | + both | −24.5 LUFS | 4.1 LU |
-| The contract's fields, then `ClipShaping` | −23.0 LUFS | 0.1 LU (16 passages) |
+| The contract's fields, then shaped (ADR-0017) | −23.0 LUFS | 0.1 LU (16 passages) |
 
 The route accepts all of `/v2/generate`'s generation fields, but the loudness condition moved the
 level and not the spread, and OpenAI's own API refuses fields it does not know. A gain set from a
@@ -75,7 +71,7 @@ minimum pause remove.
 - For ZONOS3 the native adapter (ADR-0002) is still the better choice for the sound. Through the
   generic route the server uses its default decoder (`keep2_plain`, which the operator heard as
   having an "edge"). Before the shaping, two pages of the GARCH paper came out between −28.0 and
-  −19.3 LUFS by passage (8.7 LU); with it, within 0.1 LU.
+  −19.3 LUFS by passage (8.7 LU); with it (ADR-0017), within 0.1 LU.
 - The level is one gain per clip: a passage that fades within itself still does.
 - The voice list shows the configured ids as they are: the contract gives a voice no name.
 - Measurements are in `docs/status.md`, "A speech server through OpenAI's speech route".

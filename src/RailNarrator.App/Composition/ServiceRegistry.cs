@@ -242,7 +242,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
                 var openAiSpeech = new OpenAiSpeechTtsProvider(new OpenAiSpeechSettings(
                     settings.OpenAiSpeechBaseUrl!, settings.OpenAiSpeechModel!.Trim(),
                     OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices), settings.ResolveOpenAiSpeechApiKey(),
-                    Shape: settings.OpenAiSpeechEvenLoudness ? ClipShape.Default : ClipShape.Default with { TargetLufs = null }));
+                    // With the joins smoothed the shaping trims, keeping 10 ms before the speech that its own trim would cut.
+                    TrimLeadingSilence: ShapeFor(settings, OpenAiSpeechTtsProvider.Id) is not { RunInOrDefault.Ticks: > 0 }));
                 registry.Register(openAiSpeech);
                 notes.Add($"Speech server: each passage is sent to {settings.OpenAiSpeechBaseUrl!.Trim()} to be spoken by '{settings.OpenAiSpeechModel!.Trim()}' when that engine is chosen.");
             }
@@ -388,7 +389,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
         string alignmentRoot = Path.Combine(XdgPaths.Data, "alignment");
         IForcedAligner? aligner = settings.WordHighlighting ? new MfaForcedAligner(new MfaAlignerSettings(
-            settings.MfaExecutable ?? Path.Combine(alignmentRoot, "runtime", "bin", "mfa"),
+            settings.AlignerExecutable(),
             settings.MfaDictionaryPath ?? Path.Combine(alignmentRoot, "models", "dictionary", "english_uk_mfa.dict"),
             settings.MfaAcousticModelPath ?? Path.Combine(alignmentRoot, "models", "acoustic", "english_mfa.zip"),
             Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
@@ -402,6 +403,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // The configured provider, or a fake that reports unavailability. The coordinator and the
         // voice list both use this one.
         var speechProvider = SelectProvider(registry, ResolveProviderId(settings, registry), notes);
+        // Loudness and joins, for whichever engine it is (ADR-0017); not wrapped when neither applies.
+        if (ShapeFor(settings, speechProvider.ProviderId) is { } shape) speechProvider = new ShapedTtsProvider(speechProvider, shape);
         var coordinator = new NarrationCoordinator(
             speechProvider,
             audioEngine,
@@ -579,6 +582,11 @@ public sealed class ServiceRegistry : IAsyncDisposable
                   $"(Docling Heron, {ModelManifest.LayoutHeronInt8.HumanSize}) enables them.");
         return ExtractionBackend.ModelFree(ocrFactory);
     }
+
+    /// <summary>How an engine's clips are shaped by the reader's settings, or null for not at all.</summary>
+    public static ClipShape? ShapeFor(RailNarratorSettings settings, string providerId)
+        => ClipShape.For(settings.EvenLoudness, settings.SmoothJoins, settings.PauseBetweenPassagesMs,
+            isSpeechServer: providerId == OpenAiSpeechTtsProvider.Id);
 
     private static ITtsProvider SelectProvider(SpeechProviderRegistry registry, string preferredId, List<string> notes)
     {

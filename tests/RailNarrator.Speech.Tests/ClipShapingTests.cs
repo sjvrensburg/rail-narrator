@@ -152,4 +152,103 @@ public sealed class ClipShapingTests
     [Fact]
     public void TheRevision_ChangesWithTheTarget()
         => Assert.NotEqual(ClipShape.Default.Revision, (ClipShape.Default with { TargetLufs = null }).Revision);
+
+    [Fact]
+    public void ByDefault_ASpeechServerIsShaped_AnEngineOnThisComputerIsNot()
+    {
+        Assert.Equal(ClipShape.Default.Revision, ClipShape.For(null, null, 200, isSpeechServer: true)!.Revision);
+        Assert.Null(ClipShape.For(null, null, 200, isSpeechServer: false));
+
+        // The reader's choice holds for any engine.
+        Assert.Null(ClipShape.For(false, false, 200, isSpeechServer: true));
+        var phonon = ClipShape.For(true, true, 350, isSpeechServer: false)!;
+        Assert.Equal(-23, phonon.TargetLufs);
+        Assert.Equal(TimeSpan.FromMilliseconds(350), phonon.MinPauseAfterOrDefault);
+
+        var levelOnly = ClipShape.For(true, false, 200, isSpeechServer: false)!;
+        Assert.Equal(TimeSpan.Zero, levelOnly.FadeOrDefault);
+        Assert.Equal(TimeSpan.Zero, levelOnly.MinPauseAfterOrDefault);
+        Assert.Equal(TimeSpan.Zero, levelOnly.RunInOrDefault);
+
+        var joinsOnly = ClipShape.For(false, true, 200, isSpeechServer: false)!;
+        Assert.Null(joinsOnly.TargetLufs);
+        Assert.Equal(TimeSpan.FromMilliseconds(10), joinsOnly.FadeOrDefault);
+    }
+
+    [Fact]
+    public void JoinsLeftAlone_TheClipKeepsItsLengthAndEnds()
+    {
+        var x = Tone(24000, 1, (220, 0.2));
+        var shaped = ClipShaping.Apply(Bytes(x), AudioFormat.Mono24000Float32, ClipShape.LoudnessOnly);
+        // Trimmed to the threshold only: the sine's first sample, which is exactly 0.
+        Assert.Equal(1, shaped.LeadingFramesTrimmed);
+        Assert.Equal(x.Length - 1, shaped.FrameCount);
+        Assert.Equal(0, shaped.PauseFramesAdded);
+        // Not faded: the last sample is the tone's, raised by the gain.
+        Assert.NotEqual(0f, Floats(shaped.Pcm)[^1]);
+    }
+
+    /// <summary>An engine with timings of its own, as Phonon and Kokoro return them.</summary>
+    private sealed class TimedEngine(float[] clip, IReadOnlyList<TimedCue> timings) : ITtsProvider
+    {
+        public string ProviderId => "timed";
+        public Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
+            => Task.FromResult(new TtsCapabilities("timed", "timed/1", [AudioFormat.Mono24000Float32], false,
+                TimingProvenance.NativeDuration, true, 1000, ["en"], null));
+        public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<TtsVoice>>([new TtsVoice("v", "v", null, null, true)]);
+        public Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
+            => Task.FromResult(new TtsSynthesisResult(Bytes(clip), AudioFormat.Mono24000Float32, clip.Length, timings,
+                TimingProvenance.NativeDuration, null, null, []));
+        public Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default) => throw new NotSupportedException();
+        public bool Disposed { get; private set; }
+        public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
+    }
+
+    private static TimedCue Word(long start, long end) => new(start, end, null, [], CueGranularity.Word, null, []);
+
+    [Fact]
+    public async Task AnEnginesOwnWordTimings_MoveWithWhatIsTrimmed()
+    {
+        // 100 ms of silence before the speech: the shaping keeps 10 ms of it, so 90 ms (2160 frames) go.
+        float[] clip = [.. new float[2400], .. Tone(24000, 1, (220, 0.2))];
+        var engine = new TimedEngine(clip, [Word(2400, 12000), Word(12000, 26400)]);
+        await using var shaped = new ShapedTtsProvider(engine, ClipShape.Default);
+
+        var result = await shaped.SynthesizeAsync(new TtsSynthesisRequest("Two words.", "v", "en", AudioFormat.Mono24000Float32));
+
+        var (first, _) = Pcm.MeasureSilence(Bytes(clip), AudioFormat.Mono24000Float32);
+        long trimmed = first - 240;
+        Assert.Equal([2400 - trimmed, 12000 - trimmed], result.Timings.Select(c => c.StartSample));
+        Assert.Equal([12000 - trimmed, 26400 - trimmed], result.Timings.Select(c => c.EndSample));
+        Assert.Equal(TimingProvenance.NativeDuration, result.TimingProvenance);
+    }
+
+    [Fact]
+    public async Task TheWrapper_IsTheEngineUnderAnotherRevision_AndLeavesItToTheRegistry()
+    {
+        var engine = new TimedEngine(Tone(24000, 1, (220, 0.2)), []);
+        var shaped = new ShapedTtsProvider(engine, ClipShape.Default);
+
+        var caps = await shaped.GetCapabilitiesAsync();
+        Assert.Equal("timed", shaped.ProviderId);
+        Assert.Equal($"timed/1+{ClipShape.Default.Revision}", caps.ModelRevision);
+        Assert.Equal(TimingProvenance.NativeDuration, caps.NativeTiming);
+        Assert.Equal("v", Assert.Single(await shaped.ListVoicesAsync()).Id);
+
+        await shaped.DisposeAsync();
+        Assert.False(engine.Disposed);
+    }
+
+    [Fact]
+    public async Task PassagesAsLoudAsTheEngineMadeThem_ComeOutAtOneLevel()
+    {
+        foreach (double amplitude in new[] { 0.03, 0.3 })
+        {
+            await using var shaped = new ShapedTtsProvider(new TimedEngine(Tone(24000, 2, (220, amplitude)), []), ClipShape.Default);
+            var result = await shaped.SynthesizeAsync(new TtsSynthesisRequest("Hello.", "v", "en", AudioFormat.Mono24000Float32));
+            var speech = Floats(result.Pcm.ToArray()).Take(48000).ToArray(); // not the pause after it
+            Assert.Equal(-23, LoudnessMeter.IntegratedLufs(speech, 1, 24000)!.Value, 0.2);
+        }
+    }
 }

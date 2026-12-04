@@ -1784,6 +1784,28 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private StatusNotice? _notice;
     private string? _lastNoticedError;
 
+    private bool _wordTimingNoted;
+
+    /// <summary>
+    /// Once a run, at the first sound: word highlighting is on, but the engine times no words of its
+    /// own (a speech server, ZONOS3, Kokoro without its word-timing model) and there is no aligner, so
+    /// passages are highlighted whole. Asked after a clip exists, because Kokoro says whether it times
+    /// words only once it has made one.
+    /// </summary>
+    private async Task NoteWholePassageHighlightingAsync()
+    {
+        if (!_services.CurrentSettings.WordHighlighting) return;
+        try
+        {
+            var caps = await _services.SpeechProvider.GetCapabilitiesAsync();
+            if (!caps.IsAvailable || caps.NativeTiming != TimingProvenance.None) return;
+            if (_services.Aligner is { } aligner && await aligner.IsAvailableAsync()) return;
+            ShowNotice("This voice does not time its own words, so passages are highlighted whole. The optional aligner times them.",
+                "Reading settings…", () => SettingsRequested?.Invoke("Reading"));
+        }
+        catch (Exception) { /* a notice, not worth an error of its own */ }
+    }
+
     /// <summary>A notice that takes over the status bar until dismissed or acted on, as RailReader2's toasts.</summary>
     public StatusNotice? Notice { get => _notice; private set { if (Set(ref _notice, value)) { OnPropertyChanged(nameof(HasNotice)); OnPropertyChanged(nameof(ShowsCurrentSection)); } } }
 
@@ -3092,6 +3114,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 }
             }
             else if (snapshot.Message is { } message) StatusMessage = message;
+            if (snapshot.IsAudible && !_wordTimingNoted)
+            {
+                _wordTimingNoted = true;
+                _ = NoteWholePassageHighlightingAsync();
+            }
             // The section follows the passage on the page being read, not only the page.
             if (snapshot.SegmentId != _sectionSegmentId)
             {

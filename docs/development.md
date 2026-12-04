@@ -101,6 +101,7 @@ Recorded in `docs/decisions/`, each with the measurement that drove it:
 - **[ADR-0013](decisions/ADR-0013-engine-word-timing.md)** — word timing from the speech engine itself, beside the aligner: Phonon from the attention head that follows its text (30 ms mean from the aligner), Kokoro from its phoneme durations (16 ms)
 - **[ADR-0014](decisions/ADR-0014-review-annotations.md)** — review annotations: pause, note what was just read, carry on; RailReader2's tools through Core's model, kept by content hash beside (never in) the PDF, exported as Markdown, an annotated copy or RailReader2 JSON, and carried to a revised PDF by the words they are on
 - **[ADR-0015](decisions/ADR-0015-hosted-maths-by-default.md)** — a hosted language model for maths by default: Claude for a new installation, OpenAI a service of its own, None a choice
+- **[ADR-0017](decisions/ADR-0017-loudness-and-joins.md)** — one loudness and clean joins for any engine: a BS.1770 gain to −23 LUFS, 10 ms run-in and fades, a 500 ms least pause; on by default for a speech server, off for the engines on this computer
 - **[ADR-0016](decisions/ADR-0016-openai-speech-route.md)** — any server with OpenAI's `/v1/audio/speech` as the voice: contract fields only, WAV read by its header, no `speed`, voices from settings
 
 ## Building a release
