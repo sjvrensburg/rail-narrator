@@ -360,6 +360,36 @@ public sealed record RailNarratorSettings
     /// <summary>The pen's and the rectangle's line, by tool name, as an index into Core's three thicknesses (thin, normal, thick).</summary>
     public IReadOnlyDictionary<string, int>? AnnotationThicknessIndices { get; init; }
 
+    /// <summary>
+    /// What a drag over text marks in annotate mode: <c>Word</c> (every word it touches, whole; the
+    /// default), <c>Sentence</c> (every sentence it touches, as the narration reads them) or
+    /// <c>Character</c> (exactly the characters dragged over). Ctrl held while dragging marks the
+    /// characters, whatever this says.
+    /// </summary>
+    public string MarkupSnap { get; init; } = "Word";
+
+    /// <summary>
+    /// In annotate mode, a click on text with a markup tool marks the sentence there, and a double
+    /// click its passage. On by default; off, a click only selects.
+    /// </summary>
+    public bool ClickMarksSentence { get; init; } = true;
+
+    /// <summary>
+    /// N or H pressed less than this many seconds after a new sentence began goes on the sentence
+    /// before it (with Shift, the passage before), the one the reader was most likely reacting to.
+    /// 2 by default; 0 is off.
+    /// </summary>
+    public double NoteLookBackSeconds { get; init; } = 2;
+
+    /// <summary>The colour H highlights with, as an index into the five; yellow (0) by default.</summary>
+    public int QuickHighlightColourIndex { get; init; }
+
+    /// <summary>
+    /// After a pause for a note (N), the next Play goes back this many seconds within the passage, so
+    /// the reader hears the words again before the new ones. 0 by default: reading carries on.
+    /// </summary>
+    public double StepBackAfterNoteSeconds { get; init; }
+
     /// <summary>Dark theme for the window. Light by default, as RailReader2.</summary>
     public bool DarkMode { get; init; }
 

@@ -120,6 +120,109 @@ public sealed class ReviewTargetTests
     }
 
     [Fact]
+    public void APassageCueWithNoTimingInsideIt_IsTheWholePassage_NotItsLongestSentence()
+    {
+        // The whole-clip cue names every sentence's anchors; choosing the one with most of them
+        // would put the note on whichever sentence is longest, not the one heard.
+        var target = Find("s0", ["a0", "a1"]);
+
+        Assert.Null(target.UnitId);
+        Assert.Equal(Line0 + " " + Line1, target.QuotedText);
+        var (_, plan) = Fixture();
+        Assert.Null(ReviewTarget.HeardUnit(plan, "s0", ["a0", "a1"]));
+        Assert.Equal("u1", ReviewTarget.HeardUnit(plan, "s0", ["a1"]));
+        Assert.Equal("u2", ReviewTarget.HeardUnit(plan, "s1", null));   // a passage of one sentence is that sentence
+    }
+
+    [Fact]
+    public void SentencesChosenByTheReader_OneIsASentence_AllOfAPassageIsThePassage_AnyOtherRunIsMarkedByHand()
+    {
+        var (snapshot, plan) = Fixture();
+        var cache = new PageTextCache(snapshot);
+
+        var one = ReviewTarget.ForUnits(plan, snapshot, cache, ["u1"])!;
+        Assert.Equal(("s0", "u1", false), (one.SegmentId, one.UnitId, one.ByHand));
+
+        var passage = ReviewTarget.ForUnits(plan, snapshot, cache, ["u0", "u1"])!;
+        Assert.Equal(("s0", (string?)null, false), (passage.SegmentId, passage.UnitId, passage.ByHand));
+        Assert.Equal(Find("s0", null).Pages.Single().Rects, passage.Pages.Single().Rects);
+
+        // Into the next passage and over the page break: one target on both pages, never taken for s0's own mark.
+        var run = ReviewTarget.ForUnits(plan, snapshot, cache, ["u1", "u2"])!;
+        Assert.True(run.ByHand);
+        Assert.Equal(("s0", (string?)null), (run.SegmentId, run.UnitId));
+        Assert.Equal([0, 1], run.Pages.Select(p => p.PageIndex));
+        Assert.Equal(Line1 + " " + Line2 + " " + Over, run.QuotedText);
+        Assert.Equal(["u1", "u2"], run.UnitIds(plan, Identity));
+        Assert.Equal(["u0", "u1"], passage.UnitIds(plan, Identity));
+        Assert.Equal(["u1"], one.UnitIds(plan, Identity));
+
+        Assert.Null(ReviewTarget.ForUnits(plan, snapshot, cache, ["nope"]));
+    }
+
+    [Fact]
+    public void AMarkMovedToOtherSentencesKeepsItsNoteKindAndId_InOneUndoableStep()
+    {
+        var (snapshot, plan) = Fixture();
+        var cache = new PageTextCache(snapshot);
+        var (session, _) = Session(out var document);
+        var made = session.Markup(Find("s0", ["a0"]), AnnotationTool.Underline, "Why?", "#00FF00", 1f);
+        string id = made.NativeId!;
+
+        var moved = session.Retarget(made, ReviewTarget.ForUnits(plan, snapshot, cache, ["u1", "u2"])!);
+
+        Assert.Equal(id, moved.NativeId);
+        Assert.IsType<UnderlineAnnotation>(moved);
+        Assert.Equal(("Why?", "#00FF00"), (moved.Contents, moved.Color));
+        Assert.Same(moved, session.Selected);
+        Assert.Equal([0, 1], document.File.Pages.Where(p => p.Value.Count > 0).Select(p => p.Key).Order());
+        var link = document.Links[id];
+        Assert.Equal((id, Line1 + " " + Line2 + " " + Over, true), (link.GroupId, link.QuotedText, link.ByHand));
+        Assert.Equal(2, document.Links.Count);
+        Assert.Null(document.File.Pages[1].Single().Contents);   // the note is on the first page's
+
+        session.Undo();
+        var back = Assert.Single(document.File.Pages.SelectMany(p => p.Value));
+        Assert.Same(made, back);
+        Assert.Equal(("s0", "u0"), (document.Links[id].SegmentId, document.Links[id].UnitId));
+        Assert.Single(document.Links);
+    }
+
+    [Fact]
+    public void AMarkOverSeveralSentencesIsNotThePassagesOwnHighlight()
+    {
+        var (snapshot, plan) = Fixture();
+        var (session, _) = Session(out _);
+        session.Highlight(ReviewTarget.ForUnits(plan, snapshot, new PageTextCache(snapshot), ["u1", "u2"])!);
+
+        Assert.Null(session.MadeOn(Find("s0", null)));
+        Assert.Null(session.MadeOn(Find("s0", ["a1"])));
+    }
+
+    [Fact]
+    public void WordsInsideAMarkAreCovered_OnEveryPage_AndWordsPartlyOutsideItAreNot()
+    {
+        var (snapshot, plan) = Fixture();
+        var cache = new PageTextCache(snapshot);
+        var (session, _) = Session(out _);
+        ReviewTarget Units(params string[] ids) => ReviewTarget.ForUnits(plan, snapshot, cache, ids, byHand: true)!;
+        var across = session.Markup(Units("u2"), AnnotationTool.Highlight, null, "#FFFF00", 0.4f);
+        var first = session.Markup(Units("u0"), AnnotationTool.Highlight, null, "#FFFF00", 0.4f);
+
+        // A sentence across a page break is one mark per page: covered by the group's first.
+        Assert.Equal(2, Units("u2").Pages.Count);
+        Assert.Same(across, session.CoveredBy(Units("u2")));
+        Assert.Same(first, session.CoveredBy(Units("u0")));
+        Assert.Null(session.CoveredBy(Units("u0", "u1")));   // the passage is only half marked
+        Assert.Null(session.CoveredBy(Units("u1")));
+
+        // A passage marked whole covers each of its sentences.
+        var whole = session.Markup(Units("u0", "u1"), AnnotationTool.Underline, null, "#00FF00", 1f);
+        Assert.Same(whole, session.CoveredBy(Units("u1")));
+        Assert.Null(session.MadeOn(Units("u0", "u1")));   // by hand: not the passage's own highlight
+    }
+
+    [Fact]
     public void ASentenceAcrossAPageBreakIsOnBothPages()
     {
         var target = Find("s1", ["a2"]);

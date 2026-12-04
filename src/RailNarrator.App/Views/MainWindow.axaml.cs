@@ -371,6 +371,12 @@ public partial class MainWindow : Window
                 NoteEditorBox.CaretIndex = NoteEditorBox.Text?.Length ?? 0;
             }, Avalonia.Threading.DispatcherPriority.Loaded);
         };
+        _viewModel.NoteTargetMoved += () =>
+        {
+            if (_viewModel.NoteAnchor is { } anchor && Surface.ScreenRectOf(anchor.Page, anchor.Rect) is null)
+                Surface.GoToPage(anchor.Page, anchor.Rect);
+            Avalonia.Threading.Dispatcher.UIThread.Post(PlaceNoteCard, Avalonia.Threading.DispatcherPriority.Loaded);
+        };
         NoteEditorBox.AddHandler(KeyDownEvent, OnNoteEditorKeyDown, RoutingStrategies.Tunnel);
         _viewModel.AnnotationFocusRequested += (page, rect) => Surface.GoToPage(page, rect);
         _viewModel.PropertyChanged += (_, e) =>
@@ -414,6 +420,10 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             _viewModel.CancelNote.Execute(null);
+            e.Handled = true;
+        }
+        else if (StepTargetKey(e))
+        {
             e.Handled = true;
         }
         else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
@@ -706,6 +716,8 @@ public partial class MainWindow : Window
             if (colour >= 0) { _viewModel.UseColour(colour); return true; }
             if (e.Key == Key.Escape) { _viewModel.AnnotateMode = false; return true; }
         }
+        // Not in a list, tree or slider, whose own Ctrl+arrows move the focus.
+        if (!InArrowKeyControl(focused) && StepTargetKey(e)) return true;
         RelayCommand? command = e.Key switch
         {
             Key.N when plain => _viewModel.NoteOnSentence,
@@ -723,6 +735,27 @@ public partial class MainWindow : Window
         command.Execute(null);
         return true;
     }
+
+    /// <summary>
+    /// Ctrl+Up and Ctrl+Down move a new note's target, or the selected mark, by a sentence; with
+    /// Shift they take in one more (<see cref="MainViewModel.StepTarget"/>).
+    /// </summary>
+    private bool StepTargetKey(KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Up or Key.Down)) return false;
+        // Not Alt: Alt shows the menu's access keys and, released, leaves the menu with the keyboard.
+        bool extend = e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift);
+        if (e.KeyModifiers != KeyModifiers.Control && !extend) return false;
+        return _viewModel.StepTarget(e.Key == Key.Up ? -1 : +1, extend);
+    }
+
+    /// <summary>
+    /// Focus in a list, tree, slider or drop-down, which use the arrow keys themselves. Asked of the
+    /// focused element's ancestors as well: a click on an outline heading leaves the focus on a part
+    /// of the tree item's template (a Border), not on the item.
+    /// </summary>
+    private static bool InArrowKeyControl(Avalonia.Input.IInputElement? focused)
+        => focused is Avalonia.Visual visual && Avalonia.VisualTree.VisualExtensions.GetSelfAndVisualAncestors(visual).Any(v => v is ListBox or TreeView or Slider or ComboBox);
 
     private static bool IsInsideOpenDropDown(Avalonia.Input.IInputElement? focused)
         => focused is ComboBox { IsDropDownOpen: true } or ComboBoxItem or MenuItem;

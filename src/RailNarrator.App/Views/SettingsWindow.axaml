@@ -169,6 +169,33 @@
                        HorizontalAlignment="Left" MinWidth="260" />
             </Grid>
 
+            <TextBlock Classes="section" Text="Marking while you listen" />
+            <TextBlock Classes="hint" Text="N writes a note on the sentence just read and H highlights it (Shift for the whole passage). With the note card open, or on a selected mark (H selects the one it makes), Ctrl+Up and Ctrl+Down move it to the sentence before or after, and Ctrl+Shift+Up and Ctrl+Shift+Down take in one more." />
+            <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+              <TextBlock Classes="label" Text="Look back" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <NumericUpDown Value="{Binding NoteLookBackSeconds}" Minimum="0" Maximum="10" Increment="0.5"
+                               FormatString="F1" Width="130" AutomationProperties.Name="Look-back in seconds" />
+                <TextBlock Classes="label" Text="seconds (0: off)" />
+              </StackPanel>
+              <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="N or H pressed this soon after a new sentence begins goes on the sentence before it, the one you were most likely reacting to (with Shift, the passage before). Time paused does not count." />
+              <TextBlock Grid.Row="2" Classes="label" Text="H highlights in" />
+              <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding QuickHighlightColours}" SelectedItem="{Binding QuickHighlightColour}" MinWidth="260" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Classes="hint" Text="H does not pause the reading: use a colour of its own to mark a sentence now and write its note later from Review notes." />
+              <TextBlock Grid.Row="4" Classes="label" Text="Step back after a note" />
+              <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <NumericUpDown Value="{Binding StepBackAfterNoteSeconds}" Minimum="0" Maximum="30" Increment="1"
+                               FormatString="F0" Width="130" AutomationProperties.Name="Step back in seconds" />
+                <TextBlock Classes="label" Text="seconds (0: carry on)" />
+              </StackPanel>
+              <TextBlock Grid.Row="5" Grid.Column="1" Classes="hint" Text="After a pause for a note (N), the next Play goes back this far, to hear the last words again before the new ones. It goes back no further than the start of the passage." />
+              <TextBlock Grid.Row="6" Classes="label" Text="A drag marks" />
+              <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding MarkupSnapOptions}" SelectedItem="{Binding MarkupSnap}" MinWidth="260" />
+              <TextBlock Grid.Row="7" Grid.Column="1" Classes="hint" Text="{Binding MarkupSnap.Description, StringFormat={}In annotate mode. {0} Hold Ctrl while dragging to mark exactly the characters.}" />
+            </Grid>
+            <CheckBox IsChecked="{Binding ClickMarksSentence}" Content="A click on text in annotate mode marks its sentence (a double click, its passage)" />
+            <TextBlock Classes="hint" Text="Off, a click only selects an annotation. A click on an annotation always selects it." />
+
             <TextBlock Classes="section" Text="What the colours mean" />
             <TextBlock Classes="hint" Text="Five colours, the same as RailReader2's. Name them for how you review (an error, a question, a good point); the names are shown on the toolbar and in exported notes. Keys 1 to 5 choose a colour in annotate mode." />
             <ItemsControl ItemsSource="{Binding AnnotationColours}">

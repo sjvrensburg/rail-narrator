@@ -39,8 +39,12 @@ public sealed class MarkupDrag
     private int _current;
     private bool _moved;
 
-    private MarkupDrag(PageTextIndex page, AnnotationTool tool, string colour, float opacity, int anchor, float x, float y)
+    private readonly Func<TextRange, TextRange>? _snap;
+
+    private MarkupDrag(PageTextIndex page, AnnotationTool tool, string colour, float opacity, int anchor, float x, float y,
+        Func<TextRange, TextRange>? snap)
     {
+        _snap = snap;
         _page = page;
         Tool = tool;
         Colour = colour;
@@ -58,10 +62,16 @@ public sealed class MarkupDrag
 
     public int PageIndex => _page.PageIndex;
 
-    /// <summary>The text covered now; null until the pointer has moved.</summary>
-    public TextRange? Range => _moved
+    /// <summary>The characters dragged over; null until the pointer has moved.</summary>
+    public TextRange? RawRange => _moved
         ? new TextRange(Math.Min(_anchor, _current), Math.Abs(_current - _anchor) + 1)
         : null;
+
+    /// <summary>The text covered now, snapped as the reader chose (<see cref="TextSnap"/>); null until the pointer has moved.</summary>
+    public TextRange? Range => RawRange is { } raw ? _snap?.Invoke(raw) ?? raw : null;
+
+    /// <summary>The character the press landed on.</summary>
+    public int PressedAt => _anchor;
 
     /// <summary>The markup the drag would make now, to draw while dragging; null until it has moved.</summary>
     public TextMarkupAnnotation? Preview { get; private set; }
@@ -70,14 +80,15 @@ public sealed class MarkupDrag
     /// Starts a drag where the pointer was pressed. Null, with the reason, when it cannot start:
     /// a page with no text, or a press off every line.
     /// </summary>
+    /// <param name="snap">Widens the dragged characters to what is marked (whole words, whole sentences); null marks them exactly.</param>
     public static (MarkupDrag? Drag, string? Refusal) Begin(PageTextIndex page, AnnotationTool tool, string colour, float opacity,
-        float x, float y)
+        float x, float y, Func<TextRange, TextRange>? snap = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         if (!AnnotationInteractionHandler.IsTextMarkupTool(tool)) throw new ArgumentException($"{tool} is not a text markup.", nameof(tool));
         if (!page.Text.CharBoxes.Any(HasInk)) return (null, "No selectable text on this page.");
         if (NearestOnLine(page, x, y) is not { } index) return (null, null);
-        return (new MarkupDrag(page, tool, colour, opacity, index, x, y), null);
+        return (new MarkupDrag(page, tool, colour, opacity, index, x, y, snap), null);
     }
 
     /// <summary>The pointer moved to (x, y).</summary>

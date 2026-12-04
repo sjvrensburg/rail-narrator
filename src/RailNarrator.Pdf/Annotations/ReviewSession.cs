@@ -103,6 +103,48 @@ public sealed class ReviewSession
         return made[0].Annotation;
     }
 
+    /// <summary>
+    /// Moves a text markup (and the others made with it) onto another target, as one undoable step:
+    /// the reader marked the sentence after the one they meant, or wants the next one too. The mark
+    /// keeps its kind, colour, note, author and id (so replies stay with it), and takes the target's
+    /// boxes, pages, quote and link.
+    /// </summary>
+    /// <returns>The mark now carrying the note (the first page's).</returns>
+    public TextMarkupAnnotation Retarget(Annotation annotation, ReviewTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        ArgumentNullException.ThrowIfNull(target);
+        var group = GroupOf(annotation);
+        if (group[0].Annotation is not TextMarkupAnnotation head || head.NativeId is null)
+            throw new ArgumentException("Only a text markup made here can be moved onto other text.", nameof(annotation));
+        var removed = group.Select(g => g.Annotation.NativeId is { } id && Document.Links.TryGetValue(id, out var l) ? l : null)
+            .OfType<ReviewLink>().ToList();
+        var created = removed.FirstOrDefault(l => l.NativeId == head.NativeId)?.CreatedUtc ?? head.CreatedUtc ?? _now();
+        var time = _now();
+
+        var made = new List<(int Page, TextMarkupAnnotation Annotation)>();
+        foreach (var page in target.Pages)
+        {
+            var copy = (TextMarkupAnnotation)ReviewAnnotationJson.Clone(head);
+            copy.NativeId = made.Count == 0 ? head.NativeId : Guid.NewGuid().ToString();
+            if (made.Count > 0) copy.Contents = null;   // the note is on the first
+            copy.Rects = [.. page.Rects];
+            copy.ModifiedUtc = time;
+            made.Add((page.PageIndex, copy));
+        }
+        string? groupId = made.Count > 1 ? head.NativeId : null;
+        var added = made.Select(m => new ReviewLink(
+            m.Annotation.NativeId!, target.SegmentId, target.UnitId, target.ExtractionRevision,
+            target.Pages.Single(p => p.PageIndex == m.Page).Ranges, target.QuotedText, created)
+            { GroupId = groupId, ByHand = target.ByHand }).ToList();
+
+        var actions = group.Select(g => (IUndoAction)new RemoveAnnotationAction(g.Page, g.Annotation))
+            .Concat(made.Select(m => (IUndoAction)new AddAnnotationAction(m.Page, m.Annotation))).ToList();
+        Apply(new Step(actions, added, removed));
+        Selected = made[0].Annotation;
+        return made[0].Annotation;
+    }
+
     /// <summary>Core's opacity for a sticky note.</summary>
     public const float NoteOpacity = 0.9f;
 
@@ -424,6 +466,27 @@ public sealed class ReviewSession
         return Document.File.Pages.Values.SelectMany(p => p).First(a => a.NativeId == link.NativeId);
     }
 
+    /// <summary>
+    /// A mark already over these words, made while listening or by hand: every range of the target's
+    /// text lies inside the text of one mark (on whichever of its pages). Its group's first; null when
+    /// none, or when the target has no text behind it (an equation drawn as paths) to compare.
+    /// </summary>
+    public Annotation? CoveredBy(ReviewTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var wanted = target.Pages.SelectMany(p => p.Ranges).ToList();
+        if (wanted.Count == 0) return null;
+        foreach (var head in Document.Links.Values.Where(l => l.GroupId is null || l.GroupId == l.NativeId))
+        {
+            if (Document.File.Pages.Values.SelectMany(p => p).FirstOrDefault(a => a.NativeId == head.NativeId) is not { } annotation)
+                continue;
+            var held = GroupLinks(annotation).SelectMany(l => l.Ranges).ToList();
+            if (wanted.All(r => held.Any(h => h.PageIndex == r.PageIndex && h.Start <= r.Start && r.Start + r.Length <= h.Start + h.Length)))
+                return annotation;
+        }
+        return null;
+    }
+
     /// <summary>The page an annotation is on; null when it is not in the document.</summary>
     public int? PageOf(Annotation annotation)
     {
@@ -434,6 +497,10 @@ public sealed class ReviewSession
 
     /// <summary>The annotation made with <paramref name="annotation"/> that carries the group's note: the first.</summary>
     public Annotation Head(Annotation annotation) => GroupOf(annotation)[0].Annotation;
+
+    /// <summary>The links of an annotation and of the others made with it, in page order.</summary>
+    public IReadOnlyList<ReviewLink> GroupLinks(Annotation annotation)
+        => GroupOf(annotation).Select(g => LinkOf(g.Annotation)).OfType<ReviewLink>().ToList();
 
     /// <summary>The link of an annotation, or of its group's head.</summary>
     public ReviewLink? LinkOf(Annotation annotation)

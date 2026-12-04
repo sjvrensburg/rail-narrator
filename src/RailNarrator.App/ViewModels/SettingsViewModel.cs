@@ -397,6 +397,64 @@ public sealed class SettingsViewModel : ViewModelBase
         names[index] = string.IsNullOrWhiteSpace(name) ? ReviewPalette.DefaultNames[index] : name.Trim();
         SaveLive(s => s with { AnnotationColourNames = names.SequenceEqual(ReviewPalette.DefaultNames) ? null : names });
         _main.RefreshPalette();
+        OnPropertyChanged(nameof(QuickHighlightColours));
+        OnPropertyChanged(nameof(QuickHighlightColour));
+    }
+
+    // ---- Annotations while listening: apply at once ------------------------------------------
+
+    public IReadOnlyList<SettingOption<string>> MarkupSnapOptions { get; } =
+    [
+        new("Word", "Whole words", "A drag marks every word it touches, whole, however roughly it starts and ends."),
+        new("Sentence", "Whole sentences", "A drag marks every sentence it touches, as the narration reads it, on as many pages as the sentence runs to. Text the narration does not read (a running head) is marked by whole words."),
+        new("Character", "Exactly what is dragged over", "A drag marks the characters it passes over and no more."),
+    ];
+
+    /// <summary>What a drag over text marks in annotate mode.</summary>
+    public SettingOption<string>? MarkupSnap
+    {
+        get => MarkupSnapOptions.FirstOrDefault(o => o.Value == _s.MarkupSnap) ?? MarkupSnapOptions[0];
+        set
+        {
+            if (value is null) return;
+            SaveLive(s => s with { MarkupSnap = value.Value });
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ClickMarksSentence
+    {
+        get => _s.ClickMarksSentence;
+        set => SaveLive(s => s with { ClickMarksSentence = value });
+    }
+
+    /// <summary>Seconds into a new sentence during which N and H still go on the sentence before; 0 is off.</summary>
+    public double NoteLookBackSeconds
+    {
+        get => _s.NoteLookBackSeconds;
+        set => SaveLive(s => s with { NoteLookBackSeconds = Math.Clamp(Math.Round(value * 2) / 2, 0, 10) });
+    }
+
+    /// <summary>The colours H may highlight with, named as the reader named them.</summary>
+    public IReadOnlyList<SettingOption<int>> QuickHighlightColours => Enumerable.Range(0, ReviewPalette.Count)
+        .Select(i => new SettingOption<int>(i, $"{ReviewPalette.ColourWords[i]} ({ReviewPalette.NameOf(_s, i)})")).ToList();
+
+    public SettingOption<int>? QuickHighlightColour
+    {
+        get => QuickHighlightColours.FirstOrDefault(o => o.Value == _s.QuickHighlightColourIndex) ?? QuickHighlightColours[0];
+        set
+        {
+            if (value is null) return;
+            SaveLive(s => s with { QuickHighlightColourIndex = value.Value });
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Seconds Play goes back after a pause for a note; 0 carries on where it stopped.</summary>
+    public double StepBackAfterNoteSeconds
+    {
+        get => _s.StepBackAfterNoteSeconds;
+        set => SaveLive(s => s with { StepBackAfterNoteSeconds = Math.Clamp(Math.Round(value), 0, 30) });
     }
 
     // ---- Reading: applies at once ------------------------------------------------------------
@@ -707,6 +765,11 @@ public sealed class SettingsViewModel : ViewModelBase
             UiFontScale = _s.UiFontScale,
             AnnotationAuthor = _s.AnnotationAuthor,
             AnnotationColourNames = _s.AnnotationColourNames,
+            MarkupSnap = _s.MarkupSnap,
+            ClickMarksSentence = _s.ClickMarksSentence,
+            NoteLookBackSeconds = _s.NoteLookBackSeconds,
+            QuickHighlightColourIndex = _s.QuickHighlightColourIndex,
+            StepBackAfterNoteSeconds = _s.StepBackAfterNoteSeconds,
         };
     }
 
@@ -766,6 +829,11 @@ public sealed class SettingsViewModel : ViewModelBase
             AnnotationColourNames = null,
             AnnotationColourIndices = null,
             AnnotationThicknessIndices = null,
+            MarkupSnap = "Word",
+            ClickMarksSentence = true,
+            NoteLookBackSeconds = 2,
+            QuickHighlightColourIndex = 0,
+            StepBackAfterNoteSeconds = 0,
         });
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

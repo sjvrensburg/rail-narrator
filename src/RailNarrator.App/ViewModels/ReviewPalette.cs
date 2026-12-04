@@ -16,6 +16,9 @@ public static class ReviewPalette
     /// <summary>What the colours mean until the reader says otherwise: yellow, green, red, blue, black.</summary>
     public static IReadOnlyList<string> DefaultNames { get; } = ["Note", "Good", "Error", "Question", "Other"];
 
+    /// <summary>The colours as they look, in Core's order, beside what they mean.</summary>
+    public static IReadOnlyList<string> ColourWords { get; } = ["Yellow", "Green", "Red", "Blue", "Black"];
+
     public static string Hex(int index) => AnnotationInteractionHandler.AnnotationColors[Math.Clamp(index, 0, Count - 1)];
 
     public static string NameOf(RailNarratorSettings settings, int index)
