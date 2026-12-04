@@ -1,10 +1,10 @@
 # Next steps and open decisions
 
-Handover note, 3 December 2026, at 0.1.15: maths no longer holding back the reading (PR #117),
-release file modes (PR #116), and the rest of the performance review's leftovers (PR #118;
-`status.md` items 140 and 141; before them, 0.1.14's PRs #113 to #115). It builds with 0
-warnings; the test runner reports 1160 passed and 17 skipped.
-`status.md` gives 1155 passing and 22 opt-in, because it
+Handover note, 4 December 2026, at 0.1.16: a speech server as the voice and loudness and joins for
+any engine (PR #121), marking sentences while listening (PR #122; `status.md` item 142) and
+RailReaderCore 0.101.0 (PR #123). It builds with 0 warnings; the test runner reports 1218 passed
+and 17 skipped.
+`status.md` gives 1213 passing and 22 opt-in, because it
 counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
