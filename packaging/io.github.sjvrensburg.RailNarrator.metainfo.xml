@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.16" date="2026-12-04">
+      <description>
+        <p>Any server with OpenAI's speech route can be the voice, and passages can be evened out in loudness with clean joins, for any engine. Notes and highlights made while listening go on whole sentences: a key pressed just after a sentence ends goes on that sentence, Ctrl+Up and Ctrl+Down move a note to the sentence before or after, and in annotate mode a click marks a sentence and a double click its passage.</p>
+      </description>
+    </release>
     <release version="0.1.15" date="2026-12-03">
       <description>
         <p>Reading no longer pauses at maths it has not yet interpreted: the passages after an equation are prepared while it is interpreted, and a maths service at an internet address is asked three passages at a time. Stop and Play no longer throw away speech being prepared, the speech models are not read through at every launch, and kept speech is spread over many folders.</p>
