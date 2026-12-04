@@ -104,21 +104,67 @@ public sealed record ReviewTarget(
         if (units.Count == 0) return null;
 
         ReadingUnit? sentence = null;
-        if (!wholePassage)
-        {
-            if (units.Count == 1) sentence = units[0];
-            else if (cueAnchorIds is { Count: > 0 })
-            {
-                var cue = cueAnchorIds.ToHashSet(StringComparer.Ordinal);
-                var best = units.Select(u => (Unit: u, Hits: u.AnchorIds.Count(cue.Contains)))
-                    .Where(x => x.Hits > 0)
-                    .OrderByDescending(x => x.Hits)
-                    .FirstOrDefault();
-                sentence = best.Unit;
-            }
-        }
+        if (!wholePassage && HeardUnit(plan, segmentId, cueAnchorIds) is { } heard) sentence = plan.Unit(heard);
         var chosen = sentence is null ? units : [sentence];
+        return Build(plan, snapshot, pageText, segment, chosen, sentence?.Id, byHand: false);
+    }
 
+    /// <summary>
+    /// The sentence a cue was reading: the passage's only sentence, else the one holding most of the
+    /// cue's anchors. Null when the cue does not say (no cue yet, or the whole-passage cue of a passage
+    /// with no timing inside it, which names every sentence's anchors and so none of them).
+    /// </summary>
+    public static string? HeardUnit(NarrationPlan plan, string segmentId, IReadOnlyList<string>? cueAnchorIds)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.Segment(segmentId) is not { } segment) return null;
+        var units = segment.ReadingUnitIds.Select(plan.Unit).OfType<ReadingUnit>().ToList();
+        if (units.Count == 1) return units[0].Id;
+        if (cueAnchorIds is not { Count: > 0 }) return null;
+        var cue = cueAnchorIds.ToHashSet(StringComparer.Ordinal);
+        var hits = units.Select(u => (Unit: u, Hits: u.AnchorIds.Count(cue.Contains))).Where(x => x.Hits > 0).ToList();
+        if (hits.Count == 0) return null;
+        // Every sentence's anchors at once: the cue is the passage's, not a sentence's.
+        if (hits.Count > 1 && units.All(u => u.AnchorIds.All(cue.Contains))) return null;
+        return hits.OrderByDescending(x => x.Hits).First().Unit.Id;
+    }
+
+    /// <summary>
+    /// Sentences (reading units) the reader chose, in reading order: one sentence, a run of them,
+    /// or a whole passage, which may run on into the next passage and onto the next page.
+    /// </summary>
+    /// <param name="byHand">Marked by hand (annotate mode) rather than with N or H on what was just read.</param>
+    /// <returns>
+    /// Null when no unit is in the plan or none has anything on a page. One sentence is a sentence
+    /// target, every sentence of one passage a passage target; any other run is kept as marked by
+    /// hand, so it is never taken for the passage's or a sentence's own mark (<see cref="ReviewSession.MadeOn"/>).
+    /// </returns>
+    public static ReviewTarget? ForUnits(NarrationPlan plan, ExtractionSnapshot snapshot, PageTextCache pageText,
+        IReadOnlyList<string> unitIds, bool byHand = false)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(pageText);
+        ArgumentNullException.ThrowIfNull(unitIds);
+        var chosen = unitIds.Distinct(StringComparer.Ordinal).Select(plan.Unit).OfType<ReadingUnit>().ToList();
+        if (chosen.Count == 0) return null;
+        var segments = chosen.Select(u => plan.Segments.FirstOrDefault(s => s.ReadingUnitIds.Contains(u.Id)))
+            .OfType<NarrationSegment>().Distinct().ToList();
+        if (segments.Count == 0) return null;
+        var first = segments[0];
+        string? unitId = chosen.Count == 1 ? chosen[0].Id : null;
+        bool wholePassage = segments.Count == 1 && chosen.Count > 1
+            && first.ReadingUnitIds.ToHashSet(StringComparer.Ordinal).SetEquals(chosen.Select(u => u.Id));
+        bool ownMark = chosen.Count == 1 || wholePassage;
+        var context = segments.SelectMany(s => s.ReadingUnitIds).Select(plan.Unit).OfType<ReadingUnit>().ToList();
+        return Build(plan, snapshot, pageText, first, chosen, unitId, byHand || !ownMark, context);
+    }
+
+    private static ReviewTarget? Build(NarrationPlan plan, ExtractionSnapshot snapshot, PageTextCache pageText,
+        NarrationSegment segment, IReadOnlyList<ReadingUnit> chosen, string? unitId, bool byHand,
+        IReadOnlyList<ReadingUnit>? context = null)
+    {
+        context ??= segment.ReadingUnitIds.Select(plan.Unit).OfType<ReadingUnit>().ToList();
         var byPage = new SortedDictionary<int, (List<HighlightRect> Rects, List<LinkedRange> Ranges)>();
         foreach (var anchor in chosen.SelectMany(u => u.Anchors))
         {
@@ -141,19 +187,38 @@ public sealed record ReviewTarget(
         // Anchors may be as small as a word. Joined into one band per line, as the narration's own
         // highlight draws the passage (HighlightLines.Passage): a gutter, or a word of the passage
         // that is not in the target, is never bridged.
-        var segmentBoxes = units.SelectMany(u => u.Anchors).ToList();
+        var segmentBoxes = context.SelectMany(u => u.Anchors).ToList();
         var pages = byPage.Where(p => p.Value.Rects.Count > 0)
             .Select(p =>
             {
                 var own = p.Value.Rects.Select(r => new PageRect(r.X, r.Y, r.X + r.W, r.Y + r.H)).ToList();
-                var context = segmentBoxes.Where(a => a.PageIndex == p.Key).SelectMany(a => a.Rects).Concat(own).ToList();
-                var joined = HighlightLines.Passage(own, context)
+                var around = segmentBoxes.Where(a => a.PageIndex == p.Key).SelectMany(a => a.Rects).Concat(own).ToList();
+                var joined = HighlightLines.Passage(own, around)
                     .Select(r => new HighlightRect(r.Left, r.Top, r.Width, r.Height)).ToList();
                 return new ReviewTargetPage(p.Key, joined, p.Value.Ranges);
             }).ToList();
         if (pages.Count == 0) return null;
         string quoted = string.Join(" ", chosen.Select(QuoteOf).Where(t => t.Length > 0));
-        return new ReviewTarget(segment.Id, sentence?.Id, pages, quoted, snapshot.Identity.ExtractionRevision);
+        return new ReviewTarget(segment.Id, unitId, pages, quoted, snapshot.Identity.ExtractionRevision) { ByHand = byHand };
+    }
+
+    /// <summary>The reading units of a target, in reading order: its sentence, its passage's, or those its ranges lie in.</summary>
+    public IReadOnlyList<string> UnitIds(NarrationPlan plan)
+        => UnitIdsOf(plan, SegmentId, UnitId, ByHand, Pages.SelectMany(p => p.Ranges).ToList());
+
+    /// <summary>
+    /// The reading units a mark is on, in reading order: its sentence, its whole passage, or (marked
+    /// by hand, or over several sentences) the sentences its ranges of page text lie in.
+    /// </summary>
+    public static IReadOnlyList<string> UnitIdsOf(NarrationPlan plan, string? segmentId, string? unitId, bool byHand,
+        IReadOnlyList<LinkedRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(ranges);
+        if (unitId is not null && plan.Unit(unitId) is not null) return [unitId];
+        if (!byHand && segmentId is not null && plan.Segment(segmentId) is { } s) return s.ReadingUnitIds;
+        return SentenceSteps.Order(plan).Where(id => plan.Unit(id) is { } u && u.Anchors.Any(a => a.SourceCharRange is { } r
+            && ranges.Any(l => l.PageIndex == a.PageIndex && r.Start < l.Start + l.Length && l.Start < r.End))).ToList();
     }
 }
 

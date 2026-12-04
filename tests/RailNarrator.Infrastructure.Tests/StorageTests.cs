@@ -458,6 +458,29 @@ public sealed class OpenAiSpeechSettingsTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void MarkingWhileListening_HasItsDefaults_InAFileWrittenBeforeItExisted_AndKeepsTheReadersChoice()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "rn-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{"AnnotationAuthor":"SJ"}""");
+            var store = new RailNarrator.Infrastructure.SettingsStore(path);
+            var loaded = store.Load();
+            Assert.Equal(("Word", true, 2.0, 0, 0.0),
+                (loaded.MarkupSnap, loaded.ClickMarksSentence, loaded.NoteLookBackSeconds, loaded.QuickHighlightColourIndex,
+                 loaded.StepBackAfterNoteSeconds));
+
+            store.Save(loaded with { MarkupSnap = "Sentence", ClickMarksSentence = false, NoteLookBackSeconds = 0,
+                QuickHighlightColourIndex = 3, StepBackAfterNoteSeconds = 4 });
+            var chosen = store.Load();
+            Assert.Equal(("Sentence", false, 0.0, 3, 4.0),
+                (chosen.MarkupSnap, chosen.ClickMarksSentence, chosen.NoteLookBackSeconds, chosen.QuickHighlightColourIndex,
+                 chosen.StepBackAfterNoteSeconds));
+        }
+        finally { File.Delete(path); }
+    }
 }
 
 /// <summary>The welcome screen's recent documents: newest first, bounded, progress kept in place.</summary>

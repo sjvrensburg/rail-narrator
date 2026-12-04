@@ -122,6 +122,45 @@ Not reused:
   audio; notes stay in the data directory, keyed by the PDF's hash, and the headless `narrate` and
   `export` commands neither read nor write them.
 
+## Marking while listening: sentences, and a moment late (2026-12-04)
+
+Two things got in the way of reviewing by ear (the reader, 2026-12-04): a mark made by hand often
+covered a word or part of one, when the sentence was meant; and the importance of a sentence, or
+its mistake, is often noticed only after the narrator has moved on. Each change is a setting
+(Settings ▸ Annotations), applied at once:
+
+- **What was heard is remembered** (`HeardHistory`, Pdf project): each sentence (or, with no word
+  timing, each passage) as its cue arrives, with when it began in listening time, a stopwatch that
+  runs only while the narration is audible. N or H pressed less than `NoteLookBackSeconds` (2 by
+  default; 0 off) after a new sentence began goes on the sentence before it, with Shift the passage
+  before, but only when that was heard straight before in reading order, so after a seek nothing
+  from elsewhere is taken. The note card's title says so, and H a notice with *Use the next one*:
+  the status line gives way to the reading at once and cannot say it.
+- **A whole-passage cue says no sentence.** With no timing inside a passage, the cue names every
+  sentence's anchors; the target was the sentence with the most of them, so usually the longest.
+  It is now the passage (`ReviewTarget.HeardUnit`).
+- **A target moves by sentences** (`SentenceSteps`, in the narration's reading order across
+  passages and pages): Ctrl+Up and Ctrl+Down with the note card open move a new note's target, or
+  move the selected mark of the reader's own (H selects the one it makes); with Shift they take in
+  the sentence before or after. From several sentences, Ctrl+Up keeps the last and Ctrl+Down the
+  first. A mark moved is `ReviewSession.Retarget`: one undoable step that keeps its kind, colour,
+  note, author and id, so replies stay with it. A run of sentences that is neither one sentence
+  nor one whole passage is kept as marked by hand, so it is never taken for a sentence's or a
+  passage's own mark (`MadeOn`). Not Alt: it shows the menu's access keys and, released outside a
+  text box, gives the menu the keyboard.
+- **Marks by hand are whole words by default** (`MarkupSnap`: `Word`, `Sentence`, `Character`;
+  Ctrl while dragging gives the characters). A word hyphenated at a line end is one word. With
+  `Sentence`, a drag marks every sentence it touches, from the first to the last, on as many pages
+  as they run to; text the narration does not read is marked by words. A click on text with a
+  markup tool marks its sentence, and a double click grows that mark to the passage
+  (`ClickMarksSentence`, on by default); a click on an annotation still selects it.
+- **H's colour** is `QuickHighlightColourIndex` (yellow by default): H does not pause, so a colour
+  of its own is a mark made now for a note written later from Review notes.
+- **After a pause for a note**, the next Play may go back `StepBackAfterNoteSeconds` within the
+  passage (0 by default), only if the reading is still where the note paused it.
+
+None of this touches the plan, a cache key, the generation or a version constant.
+
 ## Consequences
 
 - Annotations made here open in RailReader2 by export and import. They do not appear there on

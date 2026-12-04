@@ -988,7 +988,8 @@ public sealed class PdfSurface : Control
                 && vm.ClickAnnotation(CurrentPage, notePageX, notePageY, e.ClickCount >= 2)) { e.Handled = true; return; }
 
             // Annotate mode: the left button marks text and selects; it never reads from there or pans.
-            if (vm.AnnotatePress(CurrentPage, notePageX, notePageY, e.ClickCount >= 2, properties.IsEraser))
+            if (vm.AnnotatePress(CurrentPage, notePageX, notePageY, e.ClickCount >= 2, properties.IsEraser,
+                    exact: e.KeyModifiers.HasFlag(KeyModifiers.Control)))
             {
                 // Marking the page while it is read: the camera holds still under the pointer (and
                 // resumes as after browsing), or a drag would slide with the reading.

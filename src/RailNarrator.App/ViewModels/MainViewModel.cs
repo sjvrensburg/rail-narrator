@@ -255,6 +255,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set
         {
             if (!Set(ref _playback, value)) return;
+            // Listening time: how long ago a sentence began, for a note made a moment late (HeardHistory).
+            if (value.IsAudible) _listened.Start(); else _listened.Stop();
             OnPropertyChanged(nameof(IsPreparing));
             OnPropertyChanged(nameof(PlayButtonText));
             OnPropertyChanged(nameof(PlayButtonLabel));
@@ -381,10 +383,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Play: from the heading chosen in the outline if there is one, else from where reading stands.</summary>
     private Task StartReadingAsync()
     {
+        var stepBack = Interlocked.Exchange(ref _stepBackFrom, null);
         if (Interlocked.Exchange(ref _pendingStartSegmentId, null) is { } segmentId)
             return _services.Coordinator.GoToSegmentAsync(segmentId);
+        // After a pause for a note, back a few seconds within the passage (Settings ▸ Annotations), if
+        // the reading is still where the note paused it.
+        double seconds = _services.CurrentSettings.StepBackAfterNoteSeconds;
+        if (stepBack is not null && seconds > 0 && _services.Coordinator.Snapshot is { } now
+            && now.SegmentId == stepBack.SegmentId && Math.Abs(now.PositionSeconds - stepBack.PositionSeconds) < 0.25)
+            return _services.Coordinator.GoToSegmentAsync(stepBack.SegmentId, Math.Max(0, stepBack.PositionSeconds - seconds));
         return _services.Coordinator.PlayAsync();
     }
+
+    /// <summary>Where a note paused the reading, for the next Play to step back from.</summary>
+    private sealed record StepBack(string SegmentId, double PositionSeconds);
+
+    private StepBack? _stepBackFrom;
 
     /// <summary>The play button's words, beside its icon: Play, Pause, or Cancel while a start is waiting.</summary>
     public string PlayButtonLabel => IsStarting ? "Cancel" : _playback.IsAudible ? "Pause" : "Play";
@@ -526,6 +540,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private ReviewSession? _session;
     private PageTextCache? _pageText;
     private ActiveCue? _lastCue;
+    private HeardHistory? _heard;
+    private readonly System.Diagnostics.Stopwatch _listened = new();
+    private Annotation? _clickMark;
     private NoteDraft? _draft;
     private string _noteEditorText = "";
 
@@ -541,7 +558,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <param name="Target">What a new note goes on; null when editing.</param>
     /// <param name="Existing">The annotation whose note is edited; null for a new one.</param>
     /// <param name="Placement">Where a new sticky note or text box goes, when it is placed by hand.</param>
-    private sealed record NoteDraft(ReviewTarget? Target, Annotation? Existing, string Quote, Placement? Placement = null);
+    /// <param name="LookedBack">The key came just after a new sentence began, so the note is on the one before (until moved).</param>
+    private sealed record NoteDraft(ReviewTarget? Target, Annotation? Existing, string Quote, Placement? Placement = null,
+        bool LookedBack = false);
 
     /// <summary>A sticky note (at a point) or a text box (a box) placed by hand in annotate mode.</summary>
     private sealed record Placement(AnnotationTool Kind, int Page, float X, float Y, float W, float H, string Colour);
@@ -560,6 +579,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         { Existing: not null } => "Edit note",
         { Placement.Kind: AnnotationTool.FreeText } => "Text on the page",
         { Placement: not null } => "New note",
+        { LookedBack: true } => "Note on the sentence before (Ctrl+Down: the next)",
         _ => "Note on what was just read",
     };
 
@@ -914,6 +934,62 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>The note card opened: the window places it and gives it the keyboard.</summary>
     public event Action? NoteEditorOpened;
 
+    /// <summary>The new note's target moved (Ctrl+Up, Ctrl+Down): the window shows it and places the card again.</summary>
+    public event Action? NoteTargetMoved;
+
+    /// <summary>
+    /// Ctrl+Up and Ctrl+Down (with Shift, to take in one more): moves what a note is on by a sentence,
+    /// in reading order. With the note card open on a new note, its target; otherwise the selected
+    /// text mark of the reader's own (the one H just made, say), as one undoable step.
+    /// </summary>
+    /// <param name="direction">-1 for the sentence before, +1 for the one after.</param>
+    /// <returns>False when there is nothing to move, so the key is left to others.</returns>
+    public bool StepTarget(int direction, bool extend)
+    {
+        if (_session is null || _pageText is null || Plan is not { } plan || _snapshot is not { } snapshot) return false;
+        if (_draft is { Target: { } target, Existing: null, Placement: null } draft)
+        {
+            var units = SentenceSteps.Step(plan, target.UnitIds(plan), direction, extend);
+            if (units is null || ReviewTarget.ForUnits(plan, snapshot, _pageText, units) is not { } moved)
+            {
+                StatusMessage = direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.";
+                return true;
+            }
+            _draft = draft with { Target = moved, Quote = moved.QuotedText, LookedBack = false };
+            OnPropertyChanged(nameof(NoteEditorQuote));
+            OnPropertyChanged(nameof(NoteEditorTitle));
+            OnPropertyChanged(nameof(NoteTarget));
+            OnPropertyChanged(nameof(NoteAnchor));
+            InvalidateSurface?.Invoke();
+            NoteTargetMoved?.Invoke();
+            return true;
+        }
+        if (_draft is not null || _session.Selected is not TextMarkupAnnotation selected || _review?.IsFromPdf(selected) == true) return false;
+        var links = _session.GroupLinks(selected);
+        var head = links.FirstOrDefault(l => l.NativeId == _session.Head(selected).NativeId);
+        if (head is null) return false;
+        if (head.ExtractionRevision != snapshot.Identity.ExtractionRevision)
+        {
+            StatusMessage = "This mark was made on another reading of the pages; it can be moved by hand only.";
+            return true;
+        }
+        var current = ReviewTarget.UnitIdsOf(plan, head.SegmentId, head.UnitId, head.ByHand, links.SelectMany(l => l.Ranges).ToList());
+        if (current.Count == 0)
+        {
+            StatusMessage = "The narration reads none of the text under this mark.";
+            return true;
+        }
+        var next = SentenceSteps.Step(plan, current, direction, extend);
+        if (next is null || ReviewTarget.ForUnits(plan, snapshot, _pageText, next, head.ByHand) is not { } onto)
+        {
+            StatusMessage = direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.";
+            return true;
+        }
+        _session.Retarget(selected, onto);
+        StatusMessage = $"Moved to “{Shorten(onto.QuotedText)}”. Ctrl+Z puts it back.";
+        return true;
+    }
+
     public RelayCommand NoteOnSentence { get; private set; } = null!;
     public RelayCommand NoteOnPassage { get; private set; } = null!;
     public RelayCommand HighlightSentence { get; private set; } = null!;
@@ -973,7 +1049,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (!Set(ref _annotateMode, value)) return;
             CancelAnnotateDrag();
             StatusMessage = value
-                ? "Annotate mode: drag over text to mark it; click an annotation to select it. Escape or Ctrl+E leaves."
+                ? (_services.CurrentSettings.ClickMarksSentence
+                    ? "Annotate mode: drag over text to mark it, click a sentence to mark it whole (double click: its passage); click an annotation to select it. Escape or Ctrl+E leaves."
+                    : "Annotate mode: drag over text to mark it; click an annotation to select it. Escape or Ctrl+E leaves.")
                 : "Annotate mode off: a click reads from there again.";
             InvalidateSurface?.Invoke();
         }
@@ -1125,12 +1203,16 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// A left press on the page in annotate mode, in page points. True when it is taken (always, in
     /// annotate mode: a click there selects; it never reads from there).
     /// </summary>
-    public bool AnnotatePress(int pageIndex, double pageX, double pageY, bool doubleClick = false, bool eraserTip = false)
+    /// <param name="exact">Ctrl held: a drag marks exactly the characters, whatever <c>MarkupSnap</c> says.</param>
+    public bool AnnotatePress(int pageIndex, double pageX, double pageY, bool doubleClick = false, bool eraserTip = false,
+        bool exact = false)
     {
         if (!_annotateMode || _session is null) return false;
         CancelAnnotateDrag();
         float x = (float)pageX, y = (float)pageY;
         _pressedAt = (pageIndex, x, y);
+        _pressDouble = doubleClick;
+        _pressExact = exact;
         // The eraser, or a stylus turned to its eraser end whatever the tool: what it touches goes.
         if (_tool == AnnotationTool.Eraser || eraserTip)
         {
@@ -1169,11 +1251,63 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_tool == AnnotationTool.TextNote) return true;   // placed on release
         if (_pageText?.For(pageIndex) is { } page)
         {
-            var (drag, refusal) = MarkupDrag.Begin(page, _tool, ReviewPalette.Hex(ColourIndexOf(_tool)), ReviewPalette.OpacityFor(_tool), x, y);
+            var (drag, refusal) = MarkupDrag.Begin(page, _tool, ReviewPalette.Hex(ColourIndexOf(_tool)), ReviewPalette.OpacityFor(_tool), x, y,
+                SnapFor(page, exact));
             _drag = drag;
             if (refusal is not null) StatusMessage = refusal;
         }
         else if (PagesStillBeingRead) StatusMessage = PagesStillBeingReadMessage;
+        return true;
+    }
+
+    private bool _pressDouble, _pressExact;
+
+    private MarkupSnap Snap => Enum.TryParse<MarkupSnap>(_services.CurrentSettings.MarkupSnap, ignoreCase: true, out var snap)
+        ? snap : MarkupSnap.Word;
+
+    /// <summary>How a drag on a page widens what it covers: by the reader's setting, or not at all with Ctrl.</summary>
+    private Func<TextRange, TextRange>? SnapFor(PageTextIndex page, bool exact)
+    {
+        if (exact) return null;
+        var plan = Plan;
+        string text = page.Text.Text;
+        return Snap switch
+        {
+            MarkupSnap.Word => range => TextSnap.ToWords(text, range),
+            MarkupSnap.Sentence => range => TextSnap.ToSentences(plan, page.PageIndex, text, range),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// A click on text with a markup tool (setting <c>ClickMarksSentence</c>): marks the sentence
+    /// there; a double click, its passage (the sentence the first click marked grows to it). False
+    /// when the click is for selecting: on an annotation, or on text the narration does not read.
+    /// </summary>
+    private bool MarkSentenceAt(MarkupDrag drag, (int Page, float X, float Y) at, bool doubleClick)
+    {
+        if (_session is null || _pageText is null || Plan is not { } plan || _snapshot is not { } snapshot) return false;
+        var units = TextSnap.Sentences(plan, drag.PageIndex, new TextRange(drag.PressedAt, 1));
+        if (units.Count == 0) return false;
+        _session.Author = Author;
+        if (doubleClick)
+        {
+            if (plan.Segments.FirstOrDefault(s => s.ReadingUnitIds.Contains(units[0])) is not { } segment
+                || ReviewTarget.ForUnits(plan, snapshot, _pageText, segment.ReadingUnitIds, byHand: true) is not { } passage) return false;
+            // The first click of the two marked a sentence of this passage: that mark grows to it. (The
+            // page clears the selection on the second press, so the mark is known by _clickMark.)
+            if (_clickMark is TextMarkupAnnotation first && _session.PageOf(first) is not null
+                && _session.LinkOf(first)?.UnitId is { } firstUnit && segment.ReadingUnitIds.Contains(firstUnit))
+                _session.Retarget(first, passage);
+            else _session.Markup(passage, drag.Tool, null, drag.Colour, drag.Opacity);
+            _clickMark = null;
+            StatusMessage = $"Marked the passage: “{Shorten(passage.QuotedText)}”. Ctrl+Z undoes it.";
+            return true;
+        }
+        if (AnnotationAt(at.Page, at.X, at.Y) is not null) return false;
+        if (ReviewTarget.ForUnits(plan, snapshot, _pageText, units, byHand: true) is not { } sentence) return false;
+        _clickMark = _session.Markup(sentence, drag.Tool, null, drag.Colour, drag.Opacity);
+        StatusMessage = $"Marked: “{Shorten(sentence.QuotedText)}”. A double click takes the passage; Ctrl+Up and Ctrl+Down move it.";
         return true;
     }
 
@@ -1278,15 +1412,36 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 ReviewPalette.Hex(ColourIndexOf(AnnotationTool.TextNote)))), "");
             return;
         }
+        bool exact = _pressExact, doubleClick = _pressDouble;
+        _pressExact = _pressDouble = false;
         if (drag?.Range is { } range && _snapshot is { } snapshot && _pageText?.For(drag.PageIndex) is { } page
-            && ReviewTarget.ForRange(Plan, snapshot, page, range, _pageText.Ligatures) is { } target)
+            && DragTarget(drag, range, exact, snapshot, page) is { } target)
         {
             _session.Author = Author;
+            _clickMark = null;
             _session.Markup(target, drag.Tool, null, drag.Colour, drag.Opacity);
             StatusMessage = $"Marked: “{Shorten(target.QuotedText)}”. N on it writes a note; Delete removes it.";
         }
-        else if (pressed is { } at) SelectAt(at.Page, at.X, at.Y);
+        else if (pressed is { } at)
+        {
+            if (drag is not null && drag.RawRange is null && !exact && _services.CurrentSettings.ClickMarksSentence
+                && MarkSentenceAt(drag, at, doubleClick)) { }
+            else SelectAt(at.Page, at.X, at.Y);
+        }
         InvalidateSurface?.Invoke();
+    }
+
+    /// <summary>
+    /// What a finished drag marks: with <see cref="MarkupSnap.Sentence"/>, the sentences it touches,
+    /// whole and on every page they run to; otherwise the (snapped) range of this page's text.
+    /// </summary>
+    private ReviewTarget? DragTarget(MarkupDrag drag, TextRange range, bool exact, ExtractionSnapshot snapshot, PageTextIndex page)
+    {
+        if (!exact && Snap == MarkupSnap.Sentence && Plan is { } plan && _pageText is { } cache && drag.RawRange is { } raw
+            && TextSnap.Sentences(plan, drag.PageIndex, raw) is { Count: > 0 } units
+            && ReviewTarget.ForUnits(plan, snapshot, cache, units, byHand: true) is { } sentences)
+            return sentences;
+        return ReviewTarget.ForRange(Plan, snapshot, page, range, _pageText!.Ligatures);
     }
 
     public void CancelAnnotateDrag()
@@ -1355,14 +1510,38 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// What was just read: the sentence of the last cue heard (or its whole passage), else the
     /// passage the reader is at. Null when there is nothing to put a note on.
     /// </summary>
-    private ReviewTarget? JustRead(bool wholePassage)
+    /// <remarks>
+    /// A key pressed less than the reader's look-back after a new sentence began (Settings ▸
+    /// Annotations, <c>NoteLookBackSeconds</c>) is for the sentence before it, heard straight before
+    /// (<see cref="HeardHistory"/>); <c>LookedBack</c> says so.
+    /// </remarks>
+    private (ReviewTarget? Target, bool LookedBack) JustRead(bool wholePassage)
     {
-        if (_session is null || _pageText is null || Plan is not { } plan || _snapshot is not { } snapshot) return null;
+        if (_session is null || _pageText is null || Plan is not { } plan || _snapshot is not { } snapshot) return (null, false);
         if (_lastCue is { } cue && cue.Generation == Coordinator.Generation && plan.Segment(cue.SegmentId) is not null)
-            return ReviewTarget.Find(plan, snapshot, _pageText, cue.SegmentId, cue.AnchorIds, wholePassage);
+        {
+            var lookBack = TimeSpan.FromSeconds(Math.Max(0, _services.CurrentSettings.NoteLookBackSeconds));
+            if (ReferenceEquals(_heard?.Plan, plan) && _heard.Pick(_listened.Elapsed, lookBack, wholePassage) is { } pick)
+            {
+                var target = pick.UnitId is { } unit && !wholePassage
+                    ? ReviewTarget.ForUnits(plan, snapshot, _pageText, [unit])
+                    : ReviewTarget.Find(plan, snapshot, _pageText, pick.SegmentId, null, wholePassage);
+                if (target is not null) return (target, pick.LookedBack);
+            }
+            return (ReviewTarget.Find(plan, snapshot, _pageText, cue.SegmentId, cue.AnchorIds, wholePassage), false);
+        }
         var position = Coordinator.Snapshot;
-        if (position.SegmentId is not { } segmentId) return null;
-        return ReviewTarget.Find(plan, snapshot, _pageText, segmentId, position.ActiveAnchorIds, wholePassage);
+        if (position.SegmentId is not { } segmentId) return (null, false);
+        return (ReviewTarget.Find(plan, snapshot, _pageText, segmentId, position.ActiveAnchorIds, wholePassage), false);
+    }
+
+    /// <summary>What the status line says of a target found a moment late, or of a passage taken whole.</summary>
+    private static string Describe(ReviewTarget target, bool lookedBack, bool wholePassage)
+    {
+        string what = wholePassage ? "passage" : target.UnitId is null ? "whole passage (no word timing says which sentence)" : "sentence";
+        return lookedBack
+            ? $"On the {(wholePassage ? "passage" : "sentence")} before: the key came just after it ended. Ctrl+Up and Ctrl+Down move it."
+            : $"On the {what}. Ctrl+Up and Ctrl+Down move it to the sentence before or after.";
     }
 
     /// <summary>
@@ -1379,22 +1558,30 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
         // Found before pausing: the pause must not move what "just read" means.
-        if (JustRead(wholePassage) is not { } target)
+        var (found, lookedBack) = JustRead(wholePassage);
+        if (found is not { } target)
         {
             StatusMessage = PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to put a note on.";
             return;
         }
-        if (_playback.IsAudible) await Coordinator.PauseAsync();
+        if (_playback.IsAudible)
+        {
+            await Coordinator.PauseAsync();
+            if (Coordinator.Snapshot is { SegmentId: { } pausedIn } paused)
+                _stepBackFrom = new StepBack(pausedIn, paused.PositionSeconds);
+        }
         // Already marked: its note is the one to write or change.
         if (_session?.MadeOn(target) is { } existing) { OpenNoteEditorFor(existing); return; }
-        OpenNoteEditor(new NoteDraft(target, null, target.QuotedText), "");
+        OpenNoteEditor(new NoteDraft(target, null, target.QuotedText, LookedBack: lookedBack), "");
+        StatusMessage = Describe(target, lookedBack, wholePassage);
     }
 
     /// <summary>H (Shift+H for the passage): highlights what was just read, without stopping.</summary>
     private void HighlightJustRead(bool wholePassage)
     {
         if (_session is null) return;
-        if (JustRead(wholePassage) is not { } target)
+        var (found, lookedBack) = JustRead(wholePassage);
+        if (found is not { } target)
         {
             StatusMessage = PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to highlight.";
             return;
@@ -1406,8 +1593,24 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return;
         }
         _session.Author = Author;
-        _session.Highlight(target);
-        StatusMessage = wholePassage ? "Passage highlighted." : "Sentence highlighted.";
+        int colour = Math.Clamp(_services.CurrentSettings.QuickHighlightColourIndex, 0, ReviewPalette.Count - 1);
+        var made = _session.Highlight(target, null, ReviewPalette.Hex(colour));
+        if (lookedBack)
+        {
+            // Said where it stays seen: the status line gives way to the reading at once.
+            ShowDone($"Highlighted the {(wholePassage ? "passage" : "sentence")} before: the key came just after it ended.",
+                "Use the next one", () =>
+                {
+                    if (_session?.PageOf(made) is null || Plan is not { } plan || _snapshot is not { } snapshot || _pageText is null) return;
+                    _session.Selected = made;
+                    if (!wholePassage) { StepTarget(+1, extend: false); return; }
+                    int at = plan.Segments.ToList().FindIndex(s => s.Id == target.SegmentId);
+                    if (at < 0 || at + 1 >= plan.Segments.Count
+                        || ReviewTarget.ForUnits(plan, snapshot, _pageText, plan.Segments[at + 1].ReadingUnitIds) is not { } next) return;
+                    _session.Retarget(made, next);
+                });
+        }
+        else StatusMessage = "Highlighted. " + Describe(target, lookedBack, wholePassage);
     }
 
     /// <summary>Opens the note card on an annotation already made (its group's first, which holds the note).</summary>
@@ -1473,7 +1676,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (place.Kind == AnnotationTool.FreeText) _session.AddText(place.Page, place.X, place.Y, place.W, place.H, text, place.Colour);
             else _session.AddNote(place.Page, place.X, place.Y, text, place.Colour);
         }
-        else if (draft.Target is { } target && !string.IsNullOrWhiteSpace(text)) _session.Highlight(target, text);
+        else if (draft.Target is { } target && !string.IsNullOrWhiteSpace(text))
+        {
+            // Moved (Ctrl+Up) onto a sentence already highlighted: the note is that highlight's.
+            if (_session.MadeOn(target) is { } marked && string.IsNullOrWhiteSpace(marked.Contents)) _session.SetNote(marked, text);
+            else _session.Highlight(target, text);
+        }
         CloseNoteEditor(string.IsNullOrWhiteSpace(text) && draft.Existing is null ? "No note written; nothing was added." : null);
         if (resume && !_playback.IsAudible && CanRead())
         {
@@ -1642,6 +1850,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         OnPropertyChanged(nameof(AnnotateMode));
         _pageText = null;
         _lastCue = null;
+        _heard = null;
+        _clickMark = null;
+        _stepBackFrom = null;
         RebuildReviewNotes();
         RefreshReviewCommands();
     }
@@ -3226,6 +3437,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (cue.Generation != Coordinator.Generation) return;
             _lastCue = cue;
+            if (Plan is { } plan && plan.Segment(cue.SegmentId) is not null)
+            {
+                if (!ReferenceEquals(_heard?.Plan, plan)) _heard = new HeardHistory(plan);
+                _heard.Record(cue.SegmentId, ReviewTarget.HeardUnit(plan, cue.SegmentId, cue.AnchorIds), _listened.Elapsed);
+            }
             TimingSummary = cue.Granularity == CueGranularity.Word ? "Word highlighting · aligned to speech"
                 : $"{cue.Granularity} highlighting" + (cue.Diagnostics.Count > 0 ? ": " + cue.Diagnostics[0] : "");
             InvalidateSurface?.Invoke();

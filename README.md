@@ -28,7 +28,7 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
   page. With the layout model installed, it also leaves out running heads, page numbers,
   footnotes, references, figures and table cells.
 - **Lets you take notes as you listen.** Press N to note what was just read, or H to highlight
-  it. Annotate mode (Ctrl+E) gives you highlighters, underline, strikeout, sticky notes, a pen
+  it; pressed just after the next sentence starts, they still mean the one you heard. Annotate mode (Ctrl+E) gives you highlighters, underline, strikeout, sticky notes, a pen
   and boxes. Your notes stay beside the PDF, never inside it. You can export them as Markdown, as
   an annotated copy of the PDF, or for RailReader2, and they follow you to a revised version of
   the same paper.
@@ -148,6 +148,7 @@ computer, and what one paper cost.
 | Ctrl+F | Follow the reading on or off |
 | F9 | Resume following after you scroll away |
 | N / H | Note / highlight what was just read |
+| Ctrl+↑ / Ctrl+↓ | Move that note or highlight to the sentence before or after |
 | Ctrl+E | Annotate mode |
 | C | Next colour filter (high contrast, amber, invert) |
 | F6 | Sidebar: outline, script, maths review, notes |
