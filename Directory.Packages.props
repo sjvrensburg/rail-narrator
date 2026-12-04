@@ -5,26 +5,26 @@
     csproj is what makes "the build is reproducible" a checkable claim: one file lists every
     third-party version this product ships with.
 
-    RailReaderCore is pinned to 0.99.0, the version published on nuget.org from upstream commit
-    500f5627c08a1882a075a1f8a2473797cf6a54dd (tag v0.99.0). The investigation in docs/Rail Narrator
+    RailReaderCore is pinned to 0.101.0, the version published on nuget.org from upstream commit
+    4b6a2832540ddbd59cfc98a28378e8927b0997b0 (tag v0.101.0). The investigation in docs/Rail Narrator
     implementation investigation.md inspected 0.89.0 (e7d41208). See docs/decisions/ADR-0001.
   -->
   <ItemGroup>
     <!-- PDF foundation: RailReaderCore. Never replaced by a second PDF stack. -->
-    <PackageVersion Include="RailReader.Core" Version="0.99.0" />
-    <PackageVersion Include="RailReader.Core.Pdfium" Version="0.99.0" />
-    <PackageVersion Include="RailReader.Renderer.Skia" Version="0.99.0" />
-    <PackageVersion Include="RailReader.Core.Analysis" Version="0.99.0" />
+    <PackageVersion Include="RailReader.Core" Version="0.101.0" />
+    <PackageVersion Include="RailReader.Core.Pdfium" Version="0.101.0" />
+    <PackageVersion Include="RailReader.Renderer.Skia" Version="0.101.0" />
+    <PackageVersion Include="RailReader.Core.Analysis" Version="0.101.0" />
     <!-- Opt-out GPU layout analysis (ONNX Runtime WebGPU plugin EP 0.6, matched to ORT 1.32). See ADR-0006. -->
-    <PackageVersion Include="RailReader.Core.Analysis.WebGpu" Version="0.99.0" />
-    <PackageVersion Include="RailReader.Core.Ocr.RapidOcr" Version="0.99.0" />
-    <PackageVersion Include="RailReader.Core.Vlm.OpenAI" Version="0.99.0" />
+    <PackageVersion Include="RailReader.Core.Analysis.WebGpu" Version="0.101.0" />
+    <PackageVersion Include="RailReader.Core.Ocr.RapidOcr" Version="0.101.0" />
+    <PackageVersion Include="RailReader.Core.Vlm.OpenAI" Version="0.101.0" />
     <!-- Claude for maths, by the reader's choice of provider: Core's IVlmService for the transcriber
          (its own HTTP transport since 0.96.0, no SDK), and the official Anthropic SDK for interpretation. -->
-    <PackageVersion Include="RailReader.Core.Vlm.Anthropic" Version="0.99.0" />
+    <PackageVersion Include="RailReader.Core.Vlm.Anthropic" Version="0.101.0" />
     <PackageVersion Include="Anthropic" Version="13.10.0" />
     <!-- The formula model (PP-FormulaNet_plus-M, ADR-0011) runs in-process on the ONNX Runtime that
-         RailReader.Core.Analysis 0.99.0 already brings; pinned here so it stays that one. -->
+         RailReader.Core.Analysis 0.101.0 already brings; pinned here so it stays that one. -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
 
     <!-- Pinned to the same 3.119.* RailReader.Renderer.Skia uses, so one native binary serves both. -->
