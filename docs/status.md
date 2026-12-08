@@ -2903,12 +2903,32 @@ threads meeting.
      (`RunawayLength`), so every answer speakable before still is when its repair fails. A symbol
      read with more than two marks and indices (`MostMarkedSymbol`) is a problem of style, and
      the repair asks for the bare letter. Cached interpretations are asked for again.
-     *Checked here:* the unit tests only.
-     *Not verified:* no model was asked with the new prompt and nothing was listened to; the
-     factors (1.5, 200, 4, two marks) were not measured on the corpus of issue #109, and the
-     tighter length will send more first answers to a repair, which costs a second request.
-     The judges of issue #109 counted a term left out as "incomplete", the standard of a
-     listener without the page, which this prompt gives up on purpose: measure it again with
-     "wrong" still a failure, "omits" only for what the argument needs, and the length against
-     the rule reader's reading. The fine-tuned model in `rail-narrator-math-e4b` was distilled
-     from answers to v7 and keeps that style until it is distilled again.
+     *Measured* (`rail-narrator-mathbench --jsonl`, new: each passage's request, answer, outcome
+     and requests as a JSON line; v7 as on `main` and v8 run through the same harness; formula
+     model on, evidence both, thinking on equations; papers of the RailDLA corpus): Qwen
+     (`qwen4-max`, token plan) on 364 passages of 8 papers (AR/MA notes pages 1–12, unit-root
+     notes, OLS geometry notes, TimeGMM, CoGenT, MOMENT, neural additive models, an SSRN paper
+     pages 1–10), Claude (Opus 5.5) on 138 passages of 4 of them (789,600 input and 19,711
+     output tokens for both prompts). Scored for both by the branch's validator:
+     | | median length | over 1.5 × the reading | notation words | accepted by v8's checks |
+     |---|---|---|---|---|
+     | Claude v7 → v8 | 219 → 188 | 29% → 11% | 0.22 → 0.12 | 87% → 100% |
+     | Qwen v7 → v8 | 171 → 156 | 13% → 7% | 0.24 → 0.09 | 96% → 100% |
+     Every passage interpreted under both prompts (a first v8 run of the OLS notes met Qwen's
+     endpoint unreachable and was run again); repairs 1–2% under both; a symbol with more than
+     two marks in 1% of v7's answers and none of v8's, so the gain is the prompt's, not that
+     check's. *Judged blind* (six Claude judges, A and B in random order, the brief above's
+     listener; 248 pairs whose answers differ: all 128 of Claude's, 120 of Qwen's at random):
+     v8 preferred 191 times, v7 17, tie 40 (sign test p < 1e-30; for each model and each kind of
+     passage on its own, p ≤ 0.016); judged wrong v7 4, v8 2; "tiring" (1–3) 1.57 → 1.03; no
+     answer of either judged to leave out what the argument needs. Of the 17 passages where v7
+     was preferred, 9 are a name the text goes on to use dropped by v8 ("the contrastive loss
+     and the reconstruction loss" for L sub c and L sub r; "alpha" for alpha one; M sub X, Z sub
+     t, E star): the prompt's "leave out subscripts that only index" was taken to cover a
+     subscript that is part of a name. One v8 answer is wrong (a set of tuples of measures called
+     "the M empirical measures"). Phonon recordings of eight pairs were made for listening.
+     *Not verified:* listened to by a person; the judges are Claude, which also answered half
+     the pairs (as both A and B), and found no omission in 496 answers, which looks lenient;
+     the factors (1.5, 200, 4, two marks) were not tuned on these data. The fine-tuned model in
+     `rail-narrator-math-e4b` was distilled from answers to v7 and keeps that style until it is
+     distilled again.

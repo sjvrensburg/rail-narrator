@@ -33,7 +33,7 @@ tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke all --phonon-di
 
 # Maths interpretation on a real PDF through the real model (no cache; an hour for a whole paper)
 dotnet build tools/RailNarrator.MathBench -c Release
-tools/RailNarrator.MathBench/bin/Release/net10.0/rail-narrator-mathbench paper.pdf PP-DocLayoutV4-int8.onnx [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--provider openai|claude] [--api-key-env NAME] [--pages 2-8] [--only 12,24] [--thinking off|equations|always]
+tools/RailNarrator.MathBench/bin/Release/net10.0/rail-narrator-mathbench paper.pdf PP-DocLayoutV4-int8.onnx [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--provider openai|claude] [--api-key-env NAME] [--pages 2-8] [--only 12,24] [--thinking off|equations|always] [--jsonl out.jsonl]
 # …with the formula model (its inference.yml beside it): what the language model is given, or no language model at all (about a minute for a paper)
 tools/RailNarrator.MathBench/bin/Release/net10.0/rail-narrator-mathbench paper.pdf PP-DocLayoutV4-int8.onnx --formula-model PP-FormulaNet_plus-M.onnx [--evidence image|latex|both] [--no-llm] [--dump-crops DIR]
 

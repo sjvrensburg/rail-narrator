@@ -26,9 +26,12 @@ using RailReader.Core.Models;
 //   --formula-config PATH its inference.yml, when it is elsewhere
 //   --evidence WHAT      what the language model is given with a formula model: image | latex | both (default both)
 //   --no-llm             no language model: display equations read by rule from the formula model
+//   --jsonl PATH         also write each passage as a JSON line: its request as the application sends it
+//                        (kind, text layer, context, formula LaTeX; no images), what is spoken, the outcome,
+//                        warnings and requests, for scoring answers apart from the run (prompts compared)
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("usage: rail-narrator-mathbench <pdf> <layout.onnx> [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--provider openai|claude] [--endpoint URL] [--api-key-env NAME] [--model NAME] [--pages A-B] [--only i,j] [--thinking off|equations|always] [--max-tokens N] [--no-images] [--no-reader] [--repair-no-thinking] [--formula-model PATH [--formula-config PATH] [--evidence image|latex|both] [--no-llm] [--dump-crops DIR]]");
+    Console.Error.WriteLine("usage: rail-narrator-mathbench <pdf> <layout.onnx> [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--provider openai|claude] [--endpoint URL] [--api-key-env NAME] [--model NAME] [--pages A-B] [--only i,j] [--thinking off|equations|always] [--max-tokens N] [--no-images] [--no-reader] [--repair-no-thinking] [--formula-model PATH [--formula-config PATH] [--evidence image|latex|both] [--no-llm] [--dump-crops DIR]] [--jsonl PATH]");
     return 2;
 }
 
@@ -110,9 +113,18 @@ Console.WriteLine($"layout {layout}: {plan.Segments.Count} segments, {allPending
 
 var times = new List<double>();
 var outcomes = new Dictionary<ScriptProvenance, int>();
+using var jsonl = Option("--jsonl") is { } jsonlPath ? new StreamWriter(jsonlPath, append: false) : null;
 foreach (var (segment, index) in pending)
 {
     var unit = plan.Units.First(u => u.Id == segment.ReadingUnitIds[0]);
+    // The request as sent, read before the passage is resolved; its formula reads are not counted twice.
+    PreparedMathRequest? prepared = null;
+    if (jsonl is not null)
+    {
+        int formulasBefore = formulas?.All.Count ?? 0;
+        prepared = await resolver.PrepareAsync(plan, segment);
+        formulas?.All.RemoveRange(formulasBefore, formulas.All.Count - formulasBefore);
+    }
     formulas?.Read.Clear();
     trace.Calls.Clear();
     formulas?.Passage = index;
@@ -134,6 +146,43 @@ foreach (var (segment, index) in pending)
     trace.All.AddRange(trace.Calls.Select(c => (Call: c, result.Provenance, Index: index, Passage: segment.ReadingUnitIds.Count > 1 ? "lead-in" : unit.Kind == ReadingUnitKind.DisplayMath ? "equation" : "sentence")));
     foreach (var warning in result.Warnings.Where(w => !w.StartsWith("Interpreted by", StringComparison.Ordinal)))
         Console.WriteLine($"  !! {warning}");
+    if (jsonl is not null)
+    {
+        var request = prepared?.Request;
+        var record = new System.Text.Json.Nodes.JsonObject
+        {
+            ["pdf"] = Path.GetFileName(pdf),
+            ["index"] = index,
+            ["page"] = unit.PageIndex + 1,
+            ["passage"] = kind,
+            ["provenance"] = result.Provenance.ToString(),
+            ["source"] = printed,
+            ["spoken"] = result.SpokenText,
+            ["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 2),
+            ["warnings"] = new System.Text.Json.Nodes.JsonArray([.. result.Warnings.Select(w => (System.Text.Json.Nodes.JsonNode)w)]),
+            ["requests"] = new System.Text.Json.Nodes.JsonArray([.. trace.Calls.Select(c => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+            {
+                ["kind"] = c.Kind, ["thinking"] = c.Thinking, ["seconds"] = Math.Round(c.Seconds, 2),
+                ["output_tokens"] = c.CompletionTokens, ["input_tokens"] = c.InputTokens + c.CacheWriteTokens + c.CacheReadTokens, ["finish"] = c.Finish,
+            })]),
+            ["request"] = request is null ? null : new System.Text.Json.Nodes.JsonObject
+            {
+                ["kind"] = request.Kind.ToString(),
+                ["text_layer"] = request.TextLayer,
+                ["context_before"] = request.ContextBefore,
+                ["context_after"] = request.ContextAfter,
+                ["has_display_equation"] = request.HasDisplayEquation,
+                ["images"] = request.Images.Count,
+                ["formulas"] = new System.Text.Json.Nodes.JsonArray([.. request.Formulas.Select(f => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["latex"] = f.Latex, ["text_layer"] = f.TextLayer, ["disagrees"] = f.Disagrees,
+                    ["notes"] = new System.Text.Json.Nodes.JsonArray([.. f.Notes.Select(n => (System.Text.Json.Nodes.JsonNode)n)]),
+                })]),
+            },
+        };
+        await jsonl.WriteLineAsync(record.ToJsonString());
+        await jsonl.FlushAsync();
+    }
 }
 
 if (times.Count == 0) return 0;
