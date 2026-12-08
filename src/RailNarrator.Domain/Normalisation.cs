@@ -146,6 +146,11 @@ internal sealed class OutputRangeIndex
     internal static void Add(List<TextRange> result, TextMapping m, TextRange outputRange)
     {
         if (!m.Output.Overlaps(outputRange)) return;
+        // Output that came from nothing (the one space written for a run of whitespace) contributes
+        // no source. Its empty range sits at offset 0 once composed, and counting it gave "et al."
+        // read as "and others" a source from the start of the passage to "al.": every word before
+        // it was then linked as far as "others", and the highlight grew from the first word.
+        if (m.Input.IsEmpty) return;
         if (result.Count > 0 && result[^1].End == m.Input.Start) result[^1] = TextRange.FromBounds(result[^1].Start, m.Input.End);
         else result.Add(m.Input);
     }

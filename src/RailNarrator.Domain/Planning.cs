@@ -42,6 +42,13 @@ public static class NarrationVersions
 
     /// <summary>Bump when the prose normalisation pipeline changes.</summary>
     public const string ProsePipeline = "prose/19-whole-characters";
+
+    /// <summary>
+    /// Bump when the links from spoken text to the source change and the spoken text does not. It
+    /// is in a plan's fingerprint only, so saved plans are built again and the audio, which is the
+    /// same, is kept.
+    /// </summary>
+    public const string SourceLinks = "links/2-no-source-from-nothing";
 }
 
 /// <summary>Planner configuration.</summary>
@@ -138,6 +145,7 @@ public sealed class NarrationPlanner
           .Append(";interpret=").Append(options.DefersMaths ? 'y' : 'n')
           .Append(";prompt=").Append(NarrationVersions.MathPrompt)
           .Append(";prose=").Append(NarrationVersions.ProsePipeline)
+          .Append(";links=").Append(NarrationVersions.SourceLinks)
           .Append(";local=").Append(NarrationVersions.LocalMathReader)
           .Append(";filters=")
           .Append(filters.ExcludeRunningHeaders ? 'H' : '-').Append(filters.ExcludeFooters ? 'F' : '-')

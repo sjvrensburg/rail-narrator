@@ -10,13 +10,15 @@ namespace RailNarrator.Domain.Tests;
 /// </summary>
 public sealed class ComposeEquivalenceTests
 {
-    // The implementation before the index, kept verbatim as the reference.
+    // The implementation before the index, kept as the reference. One line is newer than the index:
+    // output that came from nothing gives no source (WordLinkTests has the passage that showed why).
     private static IReadOnlyList<TextRange> LinearSourceRanges(TransformedText t, TextRange outputRange)
     {
         var result = new List<TextRange>();
         foreach (var m in t.Mappings)
         {
             if (!m.Output.Overlaps(outputRange)) continue;
+            if (m.Input.IsEmpty) continue;
             if (result.Count > 0 && result[^1].End == m.Input.Start) result[^1] = TextRange.FromBounds(result[^1].Start, m.Input.End);
             else result.Add(m.Input);
         }
