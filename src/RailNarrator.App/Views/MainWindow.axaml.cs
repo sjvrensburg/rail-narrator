@@ -67,9 +67,11 @@ public partial class MainWindow : Window
                 // ink jumps up and down as the reading moves along the line), and the boxes joined
                 // into one shape, so a passage lit all at once is not a stack of overlapping boxes.
                 // The coordinator's plan holds the segment as resolved: a pending maths passage is
-                // known to be a paraphrase only once it has been interpreted.
+                // known to be a paraphrase only once it has been interpreted. A word of the page it
+                // keeps is shown as read; what it says between such words, as a paraphrase.
                 var segment = _viewModel.Coordinator.Plan?.Segment(cue.SegmentId) ?? map.Segment(cue.SegmentId);
-                bool paraphrase = segment?.Provenance is ScriptProvenance.ModelGenerated or ScriptProvenance.LocalRule;
+                bool paraphrase = segment?.Provenance is ScriptProvenance.ModelGenerated or ScriptProvenance.LocalRule
+                    && cue.Granularity != CueGranularity.Word;
                 Surface.SetHighlightMultiPage(pages.ToDictionary(
                     p => p.Key,
                     p => HighlightLines.Passage(p.Value, map.UnitRects(cue.SegmentId, p.Key))), paraphrase);

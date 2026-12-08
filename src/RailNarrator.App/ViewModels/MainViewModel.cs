@@ -3433,8 +3433,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 if (_heard?.Follow(plan) != true) _heard = new HeardHistory(plan);
                 _heard.Record(cue.SegmentId, ReviewTarget.HeardUnit(plan, cue.SegmentId, cue.AnchorIds), _listened.Elapsed);
             }
-            TimingSummary = cue.Granularity == CueGranularity.Word ? "Word highlighting · aligned to speech"
-                : $"{cue.Granularity} highlighting" + (cue.Diagnostics.Count > 0 ? ": " + cue.Diagnostics[0] : "");
+            TimingSummary = cue.Granularity switch
+            {
+                CueGranularity.Word => "Word highlighting · aligned to speech",
+                CueGranularity.Phrase when cue.Cue is not null => "Explained in other words · the part of the page it explains",
+                _ => $"{cue.Granularity} highlighting" + (cue.Diagnostics.Count > 0 ? ": " + cue.Diagnostics[0] : ""),
+            };
             InvalidateSurface?.Invoke();
             UpdateMathsReview(cue.SegmentId);
             MarkAsMaths.RaiseCanExecuteChanged();

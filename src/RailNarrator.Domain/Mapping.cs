@@ -258,11 +258,17 @@ public sealed class CueScheduler
     /// <param name="asset">The synthesised clip.</param>
     /// <param name="validated">Cues already checked against the clip's real frame count and the plan's anchor ids.</param>
     /// <param name="diagnostics">Why a finer granularity is unavailable, when it is.</param>
-    public void AttachClip(SpeechAsset asset, IReadOnlyList<TimedCue> validated, IReadOnlyList<string>? diagnostics = null)
+    /// <param name="spoken">
+    /// The passage as it was spoken, when it differs from the plan this scheduler was made from: a
+    /// maths passage is interpreted after the plan is loaded, and its cues are ranges of the words
+    /// the model gave, not of the fallback the plan holds.
+    /// </param>
+    public void AttachClip(SpeechAsset asset, IReadOnlyList<TimedCue> validated, IReadOnlyList<string>? diagnostics = null,
+        NarrationSegment? spoken = null)
     {
         ArgumentNullException.ThrowIfNull(asset);
         validated ??= [];
-        var segment = _sourceMap.Segment(asset.SegmentId);
+        var segment = spoken ?? _sourceMap.Segment(asset.SegmentId);
         var checkedCues = TimedCueValidator.Validate(validated, asset.FrameCount, segment?.SpokenText ?? "",
             _sourceMap.KnownAnchorIds, provenance: asset.TimingProvenance);
         var notes = new List<string>(diagnostics ?? []);

@@ -187,7 +187,15 @@ public enum ScriptProvenance
 /// reached through an anchor, so a model that emits plausible-looking numbers cannot move a
 /// highlight: it can only cite an id that either exists or is rejected.
 /// </remarks>
-public sealed record SourceLink(TextRange SpokenRange, IReadOnlyList<string> AnchorIds);
+public sealed record SourceLink(TextRange SpokenRange, IReadOnlyList<string> AnchorIds)
+{
+    /// <summary>
+    /// True when the span says what its anchors mean rather than reading their words: a paraphrase
+    /// of an equation, or of the maths between two words it does read (<see cref="ParaphraseLinks"/>).
+    /// Its cues are highlighted as a region, never as a word.
+    /// </summary>
+    public bool About { get; init; }
+}
 
 /// <summary>
 /// A piece of the narration script: the text that will be spoken, and exactly which parts of the

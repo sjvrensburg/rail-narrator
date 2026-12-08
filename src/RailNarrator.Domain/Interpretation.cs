@@ -304,9 +304,24 @@ public sealed class MathInterpretationResolver : ISegmentResolver
         return (request, warnings);
     }
 
+    /// <summary>
+    /// The passage resolved, and when it is spoken in other words than the page's, linked back to
+    /// the page word by word where it keeps the page's words (<see cref="ParaphraseLinks"/>).
+    /// </summary>
     private async Task<NarrationSegment> InterpretAsync(NarrationPlan plan, NarrationSegment segment, bool refresh, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        var resolved = await ResolvePassageAsync(plan, segment, refresh, ct).ConfigureAwait(false);
+        if (resolved.Provenance is not (ScriptProvenance.ModelGenerated or ScriptProvenance.LocalRule)
+            || PassageOf(plan, segment) is not { } passage) return resolved;
+        // The passage as it was linked (its printed reading, or the paraphrase it replaces) is what
+        // the new words are matched against; a display equation is a region, never words.
+        var equations = passage.Parts.Where(p => p.Kind == ReadingUnitKind.DisplayMath).SelectMany(p => p.AnchorIds).ToHashSet();
+        return resolved with { SourceLinks = ParaphraseLinks.Map(segment, resolved.SpokenText, equations) };
+    }
+
+    private async Task<NarrationSegment> ResolvePassageAsync(NarrationPlan plan, NarrationSegment segment, bool refresh, CancellationToken ct)
+    {
 
         if (PassageOf(plan, segment) is not { } passage) return Fallback(segment, null, "The passage's source unit is not in the plan.");
         var unit = passage.Unit;
@@ -389,14 +404,13 @@ public sealed class MathInterpretationResolver : ISegmentResolver
             : images.Count == 0
                 ? "Interpreted by a language model from a formula model's transcription of the equation and its context; check it against the original."
                 : "Interpreted by a language model from the page image, a formula model's transcription and the context; check it against the original.");
-        // A paraphrase has no word-for-word correspondence with the glyphs, so the whole passage is
-        // linked to the whole utterance (ADR-0004: no invented word timings).
+        // Linked whole here; InterpretAsync links the words it keeps of the page to the page.
         return segment with
         {
             SpokenText = spoken,
             Provenance = ScriptProvenance.ModelGenerated,
             ScriptRevision = segment.ScriptRevision + 1,
-            SourceLinks = segment.AnchorIds.Count > 0 ? [new SourceLink(new TextRange(0, spoken.Length), segment.AnchorIds)] : [],
+            SourceLinks = segment.AnchorIds.Count > 0 ? [new SourceLink(new TextRange(0, spoken.Length), segment.AnchorIds) { About = true }] : [],
             // Distinct: a regenerated passage already carries the provenance note.
             Warnings = segment.Warnings.Concat(warnings).Distinct().ToArray(),
         };
@@ -440,7 +454,7 @@ public sealed class MathInterpretationResolver : ISegmentResolver
         return read with
         {
             SpokenText = text,
-            SourceLinks = [.. segment.SourceLinks.Take(segment.SourceLinks.Count - 1), new SourceLink(new TextRange(start, read.SpokenText.Length), equationLink.AnchorIds)],
+            SourceLinks = [.. segment.SourceLinks.Take(segment.SourceLinks.Count - 1), new SourceLink(new TextRange(start, read.SpokenText.Length), equationLink.AnchorIds) { About = true }],
             Warnings = read.Warnings.Append("The sentence before the equation is read as printed.").Distinct().ToArray(),
         };
     }
@@ -469,7 +483,7 @@ public sealed class MathInterpretationResolver : ISegmentResolver
             SpokenText = spoken,
             Provenance = ScriptProvenance.LocalRule,
             ScriptRevision = segment.ScriptRevision + 1,
-            SourceLinks = segment.AnchorIds.Count > 0 ? [new SourceLink(new TextRange(0, spoken.Length), segment.AnchorIds)] : [],
+            SourceLinks = segment.AnchorIds.Count > 0 ? [new SourceLink(new TextRange(0, spoken.Length), segment.AnchorIds) { About = true }] : [],
             Warnings = segment.Warnings.Concat([reason, label]).Distinct().ToArray(),
         };
     }
