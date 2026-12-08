@@ -86,6 +86,18 @@ same CPU.
 
 ## Not done, and risks
 
+- **The carried layout model reads differently on a processor without VNNI.** Found by the pull
+  request's workflow. On the Linux runner (AMD EPYC 7763: AVX2, no VNNI) the INT8 file found no
+  display equation on the website's sample note and made 8 headings and 15 text blocks of it; on
+  the machine this was written on (AVX-VNNI) the same file gives 3 display equations, 6 headings
+  and 9 text blocks, exactly as the FP32 export does. A synthetic two-column page that plans to
+  6 passages here planned to none there. One real page and one runner: enough to say the INT8
+  file's output depends on the processor, not how often or how badly. The note was still read
+  (25 passages, all word-timed), with its equations as prose. This is the file the application
+  has recommended since ADR-0008, so the release is no worse than a set-up download was, but it
+  is now what every reader gets. To settle with the choice between Heron and PP-DocLayoutV4:
+  compare INT8 and FP32 of each on such a processor, and carry FP32, an INT8 export that does
+  not saturate there, or choose by processor.
 - **Little seen in the window.** The first start was watched as far as the main window opening.
   Settings, the Models and endpoints menu and set-up from Help without Kokoro's entries were
   built and not looked at, and nothing was played in the window.

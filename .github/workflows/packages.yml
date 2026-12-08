@@ -234,6 +234,8 @@ jobs:
 
       # For information, never failing: what the carried layout model makes of the note and of a
       # synthetic two-column page on this runner's processor (blocks by kind, passages planned).
+      # The INT8 model's blocks depend on the processor: on a runner without VNNI the note's three
+      # display equations were not found and the synthetic page planned to nothing (ADR-0019).
       - name: Layout model on this runner
         if: always()
         continue-on-error: true

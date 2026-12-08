@@ -363,6 +363,7 @@ warning, "ggplot2", "ERA5", "25th" and "1980s" each given a time; 9 s waiting fo
 
 | Gap | Why | What would close it |
 |---|---|---|
+| **The layout model on a processor without VNNI** | On the pull request's Linux runner (AVX2 only) the carried INT8 Heron file found none of the three display equations on the website's sample note, which it finds here and on the Windows runner, as FP32 does (item 146). One page, one runner | Survey a set of real pages on such a processor with INT8 and FP32 of Heron and of PP-DocLayoutV4; then carry FP32, an INT8 export that does not saturate there, or choose by processor |
 | **The new word aligner where it matters** | Measured against MFA and the reference only (above) | Watch the highlight at high zoom on a paper with the aligner's files installed; listen at a few of the words MFA refused; run the opt-in tests on Windows |
 | **Audible playback by a human ear** | The signal reaching the output device was recorded and matches the synthesised clips, but nobody has listened, and the Bluetooth leg after the sink was not captured | Play a document through speakers and confirm speech is intelligible and correctly paced |
 | **Audible-to-visible delay** | Highlights agree with the device's own DAC timestamps; whether those timestamps are right for a given device is unmeasured | Loopback microphone plus display capture, at several speeds and on wired and Bluetooth outputs |
@@ -2734,9 +2735,21 @@ threads meeting.
      file is left in the package. Started on a virtual display (Xvfb) with a PDF and another
      empty profile, the packaged application opened its main window with the document, not
      set-up, with Maeve chosen in the voice list.
+     The pull request's workflow (PR #128) then narrated the website's sample note from the
+     packaged copy in an empty profile on both runners, with no key set (its maths read as
+     printed, nothing sent to a model): on Windows, where Phonon had not spoken before, 22
+     passages, 2 min of audio in 83 s, 22 of 22 word-timed; from the AppImage on Ubuntu 22.04,
+     25 passages in 62 s, 25 of 25 word-timed.
+     *Found there, and open:* the carried INT8 layout model reads differently on a processor
+     without VNNI. On the Linux runner (AMD EPYC 7763, AVX2 only) it found no display equation
+     on the note (8 headings, 15 text blocks, a header; hence 25 passages, the equations read as
+     prose), where here (AVX-VNNI) and on the Windows runner it gives the 3 equations, as the
+     FP32 export does here (6 headings, 9 text blocks, a header). A synthetic two-column page
+     that plans to 6 passages here planned to none there, which is why the step narrates a real
+     page. One page and one runner; how often and how badly is not measured. The file is the
+     one set-up has downloaded since ADR-0008.
      *Not verified:* the rest of the window (Settings, the Models and endpoints menu and the
      set-up window from Help without Kokoro's entries were built, not looked at; nothing was
-     played there); the Windows package, where Phonon has not spoken before the pull request's
-     "A fresh install reads aloud" step, which narrates the same PDF from the packaged copy on
-     both runners; the AppImage as a mounted read-only image; a settings file that names
+     played there); the Windows package beyond that step and the installer round trip; the
+     AppImage as a mounted read-only image (the step extracts it); a settings file that names
      `kokoro` opened in the window (tests cover the file loading and the id read as Phonon).

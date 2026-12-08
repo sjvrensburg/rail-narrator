@@ -124,8 +124,13 @@ Since PR #10:
   looked for after the reader's own. The packaged application narrated a PDF in an empty
   profile with nothing downloaded: Phonon, the layout model, 6 of 6 passages word-timed. Kokoro's
   removal took 104.6 MB out of the package, so the archive grew by 24 MB, not by the models'
-  139 MB. Not yet seen: the window, and the Windows package speaking, which the pull request's
-  workflow now tries. Still to do, decided: following a paraphrased passage by mapping its words
+  139 MB. The pull request's workflow narrated a real page from the packaged copy on both runners:
+  Phonon spoke on Windows for the first time. It also found that **the carried INT8 layout
+  model reads differently on a processor without VNNI**: on the Linux runner it missed all three
+  display equations of the sample note, which it finds here and on the Windows runner
+  (`status.md` item 146). That is the next thing to settle, together with the choice of layout
+  model below: measure INT8 and FP32 on such a processor. Not yet seen: most of the window.
+  Still to do, decided: following a paraphrased passage by mapping its words
   to the page's. Open: whether the carried layout model should be PP-DocLayoutV4 (Core 0.101.0
   runs it; it has the reference and equation-number classes Heron lacks; not yet compared
   here), and whether the formula model is worth keeping (ADR-0011 measured its speed and its
