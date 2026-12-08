@@ -132,10 +132,9 @@ Since PR #10:
   model reads differently on a processor without VNNI**: on the Linux runner it missed all three
   display equations of the sample note, which it finds here, as the FP32 export does
   (`status.md` item 146), which the next item settles. Not yet seen: most of the window.
-  For the next release: its notes and the metainfo entry should say that
-  the download is larger, that nothing is left to download for reading, and that Kokoro is no
-  longer an engine; the website still describes two engines, a set-up window at first start
-  and the engines' own timing, as the release it documents has; change it with the release.
+  Released in 0.1.17, whose notes and metainfo entry say so. The website was changed with it,
+  and its samples were made again with the published 0.1.17 (Phonon voices only, every word
+  timed by the aligner, paraphrases followed; `site/samples/README.md`).
 - **PP-DocLayoutV4 is the layout model** (ADR-0020, `feat/pp-doclayout-v4`, `status.md` item
   148). A release carries its INT8 file (63 MB) in place of Heron's; the automatic setting takes
   it first, wherever it is, then Heron, then PP-DocLayoutV3. On 44 papers it reads as Heron does
