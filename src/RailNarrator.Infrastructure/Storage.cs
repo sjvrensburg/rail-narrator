@@ -194,9 +194,6 @@ public sealed record RailNarratorSettings
     /// <summary>The least pause after a passage when the joins are smoothed; a longer pause of the engine's own is kept.</summary>
     public int PauseBetweenPassagesMs { get; init; } = 500;
 
-    /// <summary>The aligner's program: the one set here, else where <c>tools/setup-word-alignment.sh</c> installs it.</summary>
-    public string AlignerExecutable() => MfaExecutable ?? Path.Combine(XdgPaths.Data, "alignment", "runtime", "bin", "mfa");
-
     /// <summary>The speech server is configured: an address, a model and at least one voice.</summary>
     public bool HasOpenAiSpeech() => !string.IsNullOrWhiteSpace(OpenAiSpeechBaseUrl) && !string.IsNullOrWhiteSpace(OpenAiSpeechModel)
         && (OpenAiSpeechVoices ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;
@@ -212,18 +209,6 @@ public sealed record RailNarratorSettings
         return ResolveApiKey(OpenAiSpeechApiKey, OpenAiSpeechApiKeyEnvVar, openAisOwn ? LlmProvider.OpenAi : LlmProvider.OpenAiCompatible);
     }
     public bool WordHighlighting { get; init; } = true;
-
-    /// <summary>
-    /// Whose word timing is used when the speech engine reports its own (Phonon from its
-    /// attention, Kokoro from its durations): the aligner's when installed, or the engine's, which
-    /// needs nothing installed and comes with the audio but is coarser.
-    /// </summary>
-    public WordTimingSource WordTiming { get; init; } = WordTimingSource.Aligner;
-    public string? MfaExecutable { get; init; }
-    public string? MfaDictionaryPath { get; init; }
-    public string? MfaAcousticModelPath { get; init; }
-    public string? MfaG2pModelPath { get; init; }
-    public string MfaRuntimeRevision { get; init; } = "3.3.9";
 
     public MathMode MathMode { get; init; } = MathMode.Interpret;
     public MathFallbackPolicy MathFallback { get; init; } = MathFallbackPolicy.AnnounceUnreadable;

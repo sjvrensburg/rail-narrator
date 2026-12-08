@@ -28,7 +28,7 @@ public sealed class SetupViewModel : ViewModelBase
     private SetupState _state;
     private RailNarratorSettings _mathsDraft;
     private SetupVoice _voice;
-    private bool _kokoroWordTiming, _layoutModel, _formulaModel, _wantsMathsModel, _dontShowAgain;
+    private bool _layoutModel, _formulaModel, _wantsMathsModel, _dontShowAgain;
     private int _step;
     private bool _downloading, _failed;
     private double _progress;
@@ -49,7 +49,6 @@ public sealed class SetupViewModel : ViewModelBase
         _state = _opened = ReadState();
         var recommended = FirstRunSetup.Recommended(_state);
         _voice = recommended.Voice;
-        _kokoroWordTiming = recommended.KokoroWordTiming;
         _layoutModel = recommended.LayoutModel;
         _formulaModel = recommended.FormulaModel;
         _error = settingsProblem;
@@ -145,12 +144,6 @@ public sealed class SetupViewModel : ViewModelBase
 
     public string KokoroTitle => "Kokoro · " + Installed(_state.KokoroModel, ModelManifest.KokoroFp16.HumanSize);
 
-    public string KokoroWordTimingText => _state.KokoroTimedModel
-        ? "Highlight each word as it is spoken (installed)"
-        : $"Highlight each word as it is spoken ({ModelManifest.KokoroTimed.HumanSize} more)";
-
-    public bool KokoroWordTiming { get => _kokoroWordTiming; set => Set(ref _kokoroWordTiming, value); }
-
     public string NoVoiceTitle => _state.HasVoice ? "Keep the voice in use" : "No voice for now";
 
     public string NoVoiceText => _state.HasVoice
@@ -213,7 +206,7 @@ public sealed class SetupViewModel : ViewModelBase
         {
             var lines = new List<string>();
             if (_voice == SetupVoice.Phonon && _state.PhononRuntime) lines.Add("Voice: Phonon.");
-            if (_voice == SetupVoice.Kokoro) lines.Add(_kokoroWordTiming ? "Voice: Kokoro, with its own word timing." : "Voice: Kokoro.");
+            if (_voice == SetupVoice.Kokoro) lines.Add("Voice: Kokoro.");
             if (_wantsMathsModel)
                 lines.Add(_mathsDraft.MathLlmProvider switch
                 {
@@ -291,7 +284,7 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool DontShowAgain { get => _dontShowAgain; set => Set(ref _dontShowAgain, value); }
 
-    private SetupChoices Choices => new(_voice, _kokoroWordTiming, _layoutModel, _formulaModel);
+    private SetupChoices Choices => new(_voice, _layoutModel, _formulaModel);
 
     private void RefreshDownloads()
     {
@@ -389,7 +382,7 @@ public sealed class SetupViewModel : ViewModelBase
             SetupVoice.Kokoro when _state.KokoroModel => SetupVoice.Kokoro,
             _ => SetupVoice.None,
         };
-        var choices = new SetupChoices(voice, _kokoroWordTiming && _state.KokoroTimedModel, _layoutModel, _formulaModel);
+        var choices = new SetupChoices(voice, _layoutModel, _formulaModel);
         bool maths = _wantsMathsModel;
         var draft = _mathsDraft;
         bool skip = _dontShowAgain;

@@ -83,18 +83,11 @@ public sealed class FirstRunSetupTests : IDisposable
     }
 
     [Fact]
-    public void KokoroWithDurationsAlone_IsAVoice_OnlyWhenTimingComesFromTheEngine()
+    public void TheKokoroFileStarted_IsTheReadersOwn_ElseTheDefaultExport()
     {
-        Install(ModelManifest.KokoroTimed);
-
-        Assert.False(Read().KokoroUsable);   // the default export is what these settings start, and it is not there
-        var engine = RailNarratorSettings.Default with { WordTiming = WordTimingSource.Engine };
-        Assert.True(Read(engine).KokoroUsable);
-        Assert.EndsWith(ModelManifest.KokoroTimed.FileName, FirstRunSetup.KokoroModelPath(engine, _models));
-
-        // The reader's own file wins over both.
+        Assert.EndsWith(ModelManifest.KokoroFp16.FileName, FirstRunSetup.KokoroModelPath(RailNarratorSettings.Default, _models));
         string own = Path.Combine(_root, "my-kokoro.onnx");
-        Assert.Equal(own, FirstRunSetup.KokoroModelPath(engine with { KokoroModelPath = own }, _models));
+        Assert.Equal(own, FirstRunSetup.KokoroModelPath(RailNarratorSettings.Default with { KokoroModelPath = own }, _models));
     }
 
     [Fact]
@@ -119,7 +112,7 @@ public sealed class FirstRunSetupTests : IDisposable
     public void Downloads_ListOnlyWhatIsMissing_WithSizeLicenceAndSource()
     {
         File.WriteAllText(_library, "x");
-        var everything = new SetupChoices(SetupVoice.Phonon, KokoroWordTiming: true, LayoutModel: true, FormulaModel: true);
+        var everything = new SetupChoices(SetupVoice.Phonon, LayoutModel: true, FormulaModel: true);
 
         var downloads = FirstRunSetup.Downloads(everything, Read());
 
@@ -141,44 +134,32 @@ public sealed class FirstRunSetupTests : IDisposable
     }
 
     [Fact]
-    public void Kokoro_DownloadsItsWordTimingExportToo_WhenAsked()
+    public void Kokoro_DownloadsItsModel_UnlessItIsThere()
     {
-        var withTiming = new SetupChoices(SetupVoice.Kokoro, KokoroWordTiming: true, LayoutModel: false, FormulaModel: false);
+        var kokoro = new SetupChoices(SetupVoice.Kokoro, LayoutModel: false, FormulaModel: false);
 
-        Assert.Equal([ModelManifest.KokoroFp16, ModelManifest.KokoroTimed],
-            FirstRunSetup.Downloads(withTiming, Read()).SelectMany(d => d.Assets));
-        Assert.Equal([ModelManifest.KokoroFp16],
-            FirstRunSetup.Downloads(withTiming with { KokoroWordTiming = false }, Read()).SelectMany(d => d.Assets));
+        Assert.Equal([ModelManifest.KokoroFp16], FirstRunSetup.Downloads(kokoro, Read()).SelectMany(d => d.Assets));
 
         Install(ModelManifest.KokoroFp16);
-        Assert.Equal([ModelManifest.KokoroTimed], FirstRunSetup.Downloads(withTiming, Read()).SelectMany(d => d.Assets));
+        Assert.Empty(FirstRunSetup.Downloads(kokoro, Read()));
     }
 
     [Fact]
     public void PhononWithoutItsRuntime_DownloadsNothing()
     {
-        var phonon = new SetupChoices(SetupVoice.Phonon, KokoroWordTiming: false, LayoutModel: false, FormulaModel: false);
+        var phonon = new SetupChoices(SetupVoice.Phonon, LayoutModel: false, FormulaModel: false);
 
         Assert.Empty(FirstRunSetup.Downloads(phonon, Read()));   // 71 MB that nothing here could run
     }
 
     [Fact]
-    public void AChoiceOfVoice_NamesItsEngine_AndKokoroWithDurationsTimesItsOwnWords()
+    public void AChoiceOfVoice_NamesItsEngine_AndNoChoiceChangesNothing()
     {
         var settings = RailNarratorSettings.Default;
 
-        var phonon = FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Phonon, true, false, false), "phonon", "kokoro");
-        Assert.Equal("phonon", phonon.SpeechProviderId);
-        Assert.Equal(WordTimingSource.Aligner, phonon.WordTiming);   // Kokoro's tick is not Phonon's business
-
-        var kokoro = FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Kokoro, true, false, false), "phonon", "kokoro");
-        Assert.Equal("kokoro", kokoro.SpeechProviderId);
-        Assert.Equal(WordTimingSource.Engine, kokoro.WordTiming);
-
-        var plain = FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Kokoro, false, false, false), "phonon", "kokoro");
-        Assert.Equal(WordTimingSource.Aligner, plain.WordTiming);
-
-        Assert.Same(settings, FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.None, true, true, true), "phonon", "kokoro"));
+        Assert.Equal("phonon", FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Phonon, false, false), "phonon", "kokoro").SpeechProviderId);
+        Assert.Equal("kokoro", FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Kokoro, false, false), "phonon", "kokoro").SpeechProviderId);
+        Assert.Same(settings, FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.None, true, true), "phonon", "kokoro"));
     }
 
     [Fact]

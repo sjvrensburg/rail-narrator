@@ -2,9 +2,10 @@
 # Builds a reproducible Linux release archive for Rail Narrator.
 #
 # The archive is self-contained by default so it does not depend on the target
-# machine's .NET runtime, and models are deliberately NOT included: they are
-# large, separately licensed, and downloaded on explicit user approval at runtime
-# (see docs/model-manifest.json).
+# machine's .NET runtime. Speech, layout and formula models are deliberately NOT
+# included: they are large, separately licensed, and downloaded on explicit user
+# approval at runtime (see docs/model-manifest.json). The word alignment model is
+# included (ADR-0018; WITH_ALIGNER and ALIGNER_DIR in packaging/common.sh).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,6 +44,8 @@ else
   echo "==> No cargo: the archive leaves out Phonon's runtime (tools/setup-phonon.sh builds it)."
 fi
 
+add_word_aligner "$OUT/$NAME/usr/lib/rail-narrator"
+
 # Layout follows the Filesystem Hierarchy Standard so it can be staged into a
 # prefix, and the launcher resolves its own directory so relocation works.
 mkdir -p "$OUT/$NAME/usr/bin" "$OUT/$NAME/usr/share/applications"
@@ -69,6 +72,9 @@ Required
 Bundled speech data
   Kokoro voices       voices/*.npy, 54 voices, 27 MB, Apache-2.0 (from KokoroSharp's package).
                       The Kokoro model they belong to is not bundled.
+  Word alignment      cohere-aligner/, 231 MB, Apache-2.0: the alignment heads of Cohere
+                      Transcribe 2 Nano (NOTICE.md beside them), which time each word of
+                      any voice for word-by-word highlighting.
 
 Required for scanned documents
   PP-OCRv5 models     Bundled by RailReader.Core.Ocr.RapidOcr beside the application.
@@ -101,7 +107,7 @@ Run:  usr/bin/rail-narrator [file.pdf]
 Install into a prefix, e.g.:
   cp -r usr /usr/local        # or \$HOME/.local
 
-Models are not included. Get a voice first:
+Speech models are not included. Get a voice first:
   Kokoro: Models and endpoints > Download Kokoro speech model, in the app; or
   Phonon: ./install-phonon.sh (about 70 MB; needs curl).
 Each download shows its size and licence before anything is fetched.

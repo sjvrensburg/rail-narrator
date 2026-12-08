@@ -188,6 +188,25 @@ public sealed class SettingsStoreFollowModeTests : IDisposable
         Assert.Equal(1.5, loaded.PlaybackRate);
     }
 
+    /// <summary>The timing source and the MFA paths are settings no longer (ADR-0018); a file that has them is still the reader's settings.</summary>
+    [Fact]
+    public void AFileWithTheRemovedWordTimingSettings_StillLoads_AndTheOtherSettingsSurvive()
+    {
+        string path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, """
+            { "WordTiming": "Engine", "MfaExecutable": "/opt/mfa/bin/mfa", "MfaDictionaryPath": "/opt/mfa/uk.dict",
+              "MfaAcousticModelPath": "/opt/mfa/english_mfa.zip", "MfaG2pModelPath": null, "MfaRuntimeRevision": "3.3.9",
+              "WordHighlighting": false, "PlaybackRate": 1.5 }
+            """);
+        var store = new RailNarrator.Infrastructure.SettingsStore(path);
+
+        var loaded = store.Load();
+
+        Assert.Null(store.LastError);
+        Assert.False(loaded.WordHighlighting);
+        Assert.Equal(1.5, loaded.PlaybackRate);
+    }
+
     [Fact]
     public void TheAnnotationPreferencesComeBackAsSaved_AndAnOlderFileHasNone()
     {

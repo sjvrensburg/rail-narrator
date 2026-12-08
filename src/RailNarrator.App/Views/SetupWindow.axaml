@@ -103,9 +103,7 @@
                      Text="Not available here: this copy of Rail Narrator does not carry Phonon's runtime. A release does." />
 
           <RadioButton GroupName="Voice" IsChecked="{Binding IsKokoro}" Content="{Binding KokoroTitle}" />
-          <TextBlock Classes="about" Margin="28,0,0,2" Text="Another set of voices. Slower than Phonon." />
-          <CheckBox IsChecked="{Binding KokoroWordTiming}" IsEnabled="{Binding IsKokoro}" Margin="28,0,0,10"
-                    Content="{Binding KokoroWordTimingText}" />
+          <TextBlock Classes="about" Margin="28,0,0,10" Text="Another set of voices. Slower than Phonon." />
 
           <RadioButton GroupName="Voice" IsChecked="{Binding IsNoVoice}" Content="{Binding NoVoiceTitle}" />
           <TextBlock Classes="about" Text="{Binding NoVoiceText}" />

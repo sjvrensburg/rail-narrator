@@ -62,6 +62,8 @@ public sealed class CohereForcedAligner : IForcedAligner, IDisposable
     public const string DirectoryName = "cohere-aligner";
 
     public const string EncoderFile = "encoder.onnx";
+    /// <summary>The encoder's weights, which its graph names and ONNX Runtime reads from beside it.</summary>
+    public const string EncoderDataFile = EncoderFile + ".data";
     public const string HeadsFile = "heads.onnx";
     public const string TokenizerFile = "tokenizer.json";
     public const string FrontendFile = "frontend.f32";
@@ -90,7 +92,7 @@ public sealed class CohereForcedAligner : IForcedAligner, IDisposable
     /// <summary>True when every file the aligner reads is in <paramref name="directory"/>.</summary>
     public static bool IsInstalled(string directory)
         => !string.IsNullOrEmpty(directory)
-           && new[] { CohereAlignerManifest.FileName, EncoderFile, HeadsFile, TokenizerFile, FrontendFile }
+           && new[] { CohereAlignerManifest.FileName, EncoderFile, EncoderDataFile, HeadsFile, TokenizerFile, FrontendFile }
                .All(name => File.Exists(Path.Combine(directory, name)));
 
     public string Revision => _revision.Value;

@@ -105,15 +105,21 @@ Since PR #10:
   the maths; the interpret-ahead change measured (180 s for speaking and model together, the
   model's 70 s beside it). Two defects fixed: the description under a Settings list, and the
   count of uninterpreted maths in a saved narration.
-- **A word aligner without a dictionary** (ADR-0018, `feat/cohere-aligner`): the alignment heads of
-  Cohere Transcribe 2 Nano, encoder only, in process (`CohereForcedAligner`), used when its files
-  are in `<models>/cohere-aligner` (made by `tools/cohere-aligner-model.py`, 231 MB) and MFA
-  otherwise. On 495 cached passages every one aligned (MFA, run again on 195 of them, aligned
-  138), word starts a median 10 ms from MFA's. Through `narrate`: 5 of 5 passages timed,
-  "ggplot2" and "25th" among them. Decided and still to do: remove MFA, the engines' own word
-  timing with the patch to Gradium's library, and in-process Kokoro, so that this is the one
-  source of word timing; and how its files reach a reader (a download, or in the release with
-  the other models). Not yet watched in the window.
+- **One word aligner for every voice** (ADR-0018; `feat/cohere-aligner`, then
+  `chore/one-word-timing-source`, `status.md` item 144): the alignment heads of Cohere Transcribe
+  2 Nano, encoder only, in process (`CohereForcedAligner`), reading its files from
+  `<models>/cohere-aligner` (made by `tools/cohere-aligner-model.py`, 231 MB). On 495 cached
+  passages every one aligned (MFA, run again on 195 of them, aligned 138), word starts a median
+  10 ms from MFA's. MFA, the engines' own word timing, the patch to Gradium's library and the
+  setting that chose between them are removed. A release now carries the aligner's files
+  (`status.md` item 145): hosted at `stefanj0/rail-narrator-word-aligner` on Hugging Face,
+  fetched by the package builds with `tools/fetch-word-aligner.sh` (one commit, a SHA-256 per
+  file) into `cohere-aligner/` beside the application. Not yet seen: the workflows with it, the
+  Windows package, the size of the AppImage. Still to do, decided: in-process Kokoro removed (a
+  reader who wants it serves it through the speech route); then following a paraphrased passage
+  by mapping its words to the page's. For the next release: its notes and the metainfo entry
+  should say that the download is about 190 MB larger and why, and the website still describes
+  the engines' own timing, as the release it documents has; change it with the release.
 - **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner

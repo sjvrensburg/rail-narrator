@@ -127,19 +127,12 @@
             </Grid>
             <CheckBox IsChecked="{Binding WordHighlighting}" Content="Highlight word by word"
                       Margin="0,6,0,0" />
-            <TextBlock Classes="hint" Text="Each word is highlighted as it is spoken, from measured timing. A sentence that cannot be timed is highlighted whole; no timing is ever guessed." />
+            <TextBlock Classes="hint" Text="Each word is highlighted as it is spoken, from timing measured on the audio once it is made, for any voice. A passage that cannot be timed, and any maths read in other words than the page's, is highlighted whole; no timing is ever guessed." />
             <TextBlock Classes="hint" IsVisible="{Binding !AlignerInstalled}"
-                       Text="The aligner is not installed. Phonon, and Kokoro with its word-timing model, time their own words; with a speech server, ZONOS3 or Kokoro without that model, passages are highlighted whole until the aligner is installed. It is optional, for Linux, and installed from the source code." />
-            <Button Classes="link" IsVisible="{Binding !AlignerInstalled}" Content="How to install the aligner (documentation)" Click="OnLinkClicked"
+                       Text="The word alignment model is not installed, so passages are highlighted whole." />
+            <Button Classes="link" IsVisible="{Binding !AlignerInstalled}" Content="Word highlighting (documentation)" Click="OnLinkClicked"
                     Tag="{x:Static infra:ProjectLinks.WordHighlighting}" ToolTip.Tip="{x:Static infra:ProjectLinks.WordHighlighting}" />
-            <TextBlock Classes="hint" IsVisible="{Binding AlignerInstalled}"
-                       Text="The aligner is installed: words are timed for every engine, a speech server's included." />
-            <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
-              <TextBlock Classes="label" Text="Word timing from" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding WordTimingOptions}" SelectedItem="{Binding WordTiming}" MinWidth="260" />
-              <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="{Binding WordTiming.Description}" />
-            </Grid>
-            <TextBlock Classes="restart" Text="Word highlighting and its timing source apply after a restart." />
+            <TextBlock Classes="restart" Text="Word highlighting applies after a restart." />
 
             <TextBlock Classes="section" Text="Following" />
             <TextBlock Classes="hint" Text="The view glides with the reading. Scrolling, dragging or turning a page pauses it while you look around." />

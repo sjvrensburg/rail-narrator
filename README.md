@@ -17,8 +17,9 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
 ## What it does
 
 - **Reads aloud with the page in front of you.** The sentence being read is highlighted where it
-  is printed. With a voice that times its words, the highlight moves word by word. The view
-  follows the reading, at any zoom.
+  is printed, and the highlight moves word by word, whichever voice reads: a model that comes
+  with Rail Narrator measures where each word lies in the audio. (A passage of maths read in
+  other words than the page's is highlighted whole.) The view follows the reading, at any zoom.
 - **Reads maths for meaning.** Give it a key for Claude (the default) or OpenAI, or point it at a
   model on your own computer (any OpenAI-compatible server). The model looks at each equation and each
   sentence with maths in it, and the narrator then says what the maths means. Without a model,
@@ -87,10 +88,8 @@ downloads what you chose. Nothing is fetched before its last button, where every
 listed with its size, its licence and where it comes from.
 
 1. **A voice.** Rail Narrator comes without a speech model. You have two choices:
-   - **Phonon** (71 MB, recommended): a fast voice with British and American accents, which
-     highlights each word as it is spoken.
-   - **Kokoro** (164 MB): another set of voices, slower. Tick *Highlight each word as it is
-     spoken* to have its word timing too (163 MB more).
+   - **Phonon** (71 MB, recommended): a fast voice with British and American accents.
+   - **Kokoro** (164 MB): another set of voices, slower.
 2. **The layout model** (69 MB, recommended). It finds headings, figures, tables and equations,
    so the reading skips what it should.
 3. **Maths.** Leave it for later, download the formula model, or set up a language model.
@@ -111,8 +110,8 @@ change made there applies after a restart, which the app offers.
 *Settings* ▸ *Speech*, choose *Speech server (OpenAI's speech route)*, then under the advanced
 settings give its address (the part before `/audio/speech`, such as `http://127.0.0.1:19191/v1`),
 its model, the voices to offer, and a key if it needs one. Each passage's text is sent to that
-server. Its words are highlighted one by one only with the optional aligner installed (Settings ▸
-Reading says whether it is).
+server. Its words are highlighted one by one as any voice's are, from timing measured on the audio
+by a model that comes with Rail Narrator.
 
 **Between passages.** An engine speaks each passage on its own, so passages can differ in loudness
 (Phonon's by up to 6 dB on two pages of a paper), and with a speech server one can run into the
@@ -181,8 +180,6 @@ typed into Settings is stored in the settings file, which only your user can rea
 
 - English only, for now.
 - The Windows build has not yet been run on a Windows PC.
-- The optional forced aligner, which measures word timing more closely, is Linux-only and is
-  installed from the source code ([how](docs/word-highlighting.md)).
 - Pages are shown one at a time, with no continuous scrolling.
 - Scanned PDFs are read through OCR, which has been tried on only a few scans.
 - How quickly a highlight follows the sound has been checked against the audio device's own

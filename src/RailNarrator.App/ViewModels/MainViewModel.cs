@@ -153,7 +153,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         TestMathEndpoint = new RelayCommand(() => TestMathEndpointAsync(), () => !Busy, OnCommandError);
         TestVisionEndpoint = new RelayCommand(() => TestVisionEndpointAsync(), () => !Busy, OnCommandError);
         DownloadKokoroModel = new RelayCommand(() => ConfirmDownload(ModelManifest.KokoroFp16), () => !Busy && !KokoroModelInstalled, OnCommandError);
-        DownloadKokoroTimedModel = new RelayCommand(() => ConfirmDownload(ModelManifest.KokoroTimed), () => !Busy && !KokoroTimedModelInstalled, OnCommandError);
         DownloadLayoutModel = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeronInt8), () => !Busy && !LayoutModelInstalled, OnCommandError);
         DownloadLayoutModelGpu = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeron), () => !Busy && !LayoutModelGpuInstalled, OnCommandError);
         // The vocabulary first: the model is of no use without it, and it is the small one.
@@ -2031,10 +2030,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool _wordTimingNoted;
 
     /// <summary>
-    /// Once a run, at the first sound: word highlighting is on, but the engine times no words of its
-    /// own (a speech server, ZONOS3, Kokoro without its word-timing model) and there is no aligner, so
-    /// passages are highlighted whole. Asked after a clip exists, because Kokoro says whether it times
-    /// words only once it has made one.
+    /// Once a run, at the first sound: word highlighting is on, but the word aligner's files are not
+    /// installed (ADR-0018), so passages are highlighted whole.
     /// </summary>
     private async Task NoteWholePassageHighlightingAsync()
     {
@@ -2042,9 +2039,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             var caps = await _services.SpeechProvider.GetCapabilitiesAsync();
-            if (!caps.IsAvailable || caps.NativeTiming != TimingProvenance.None) return;
+            if (!caps.IsAvailable) return;
             if (_services.Aligner is { } aligner && await aligner.IsAvailableAsync()) return;
-            ShowNotice("This voice does not time its own words, so passages are highlighted whole. The optional aligner times them.",
+            ShowNotice("The word alignment model is not installed, so passages are highlighted whole.",
                 "Reading settings…", () => SettingsRequested?.Invoke("Reading"));
         }
         catch (Exception) { /* a notice, not worth an error of its own */ }
@@ -2437,7 +2434,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand TestVisionEndpoint { get; }
     public RelayCommand DownloadKokoroModel { get; }
 
-    public RelayCommand DownloadKokoroTimedModel { get; }
     /// <summary>Docling Heron INT8, the layout model on the CPU.</summary>
     public RelayCommand DownloadLayoutModel { get; }
 
@@ -2462,7 +2458,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     // Models menu looks again as it opens, and a download looks again when it ends (RefreshModelMenu).
 
     private readonly record struct ModelPresence(
-        bool Kokoro, bool KokoroTimed, bool Layout, bool LayoutGpu, bool Formula, bool PhononRuntime, bool Phonon);
+        bool Kokoro, bool Layout, bool LayoutGpu, bool Formula, bool PhononRuntime, bool Phonon);
 
     private ModelPresence? _modelsInstalled;
 
@@ -2470,7 +2466,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private ModelPresence ProbeModels() => new(
         Kokoro: File.Exists(_services.CurrentSettings.KokoroModelPath ?? _services.Models.PathFor(ModelManifest.KokoroFp16)),
-        KokoroTimed: File.Exists(_services.Models.PathFor(ModelManifest.KokoroTimed)),
         Layout: LayoutFileInstalled(ModelManifest.LayoutHeronInt8),
         LayoutGpu: LayoutFileInstalled(ModelManifest.LayoutHeron),
         Formula: File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
@@ -2479,8 +2474,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         Phonon: PhononModel.IsInstalled(PhononModelDirectory));
 
     private bool KokoroModelInstalled => InstalledModels.Kokoro;
-
-    private bool KokoroTimedModelInstalled => InstalledModels.KokoroTimed;
 
     private bool LayoutModelInstalled => InstalledModels.Layout;
 
@@ -2505,9 +2498,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public string DownloadKokoroModelHeader => ModelMenuHeader(KokoroModelInstalled,
         $"Download _Kokoro speech model ({ModelManifest.KokoroFp16.HumanSize})…", "Kokoro speech model");
 
-    public string DownloadKokoroTimedModelHeader => ModelMenuHeader(KokoroTimedModelInstalled,
-        $"Download Kokoro with _word timing ({ModelManifest.KokoroTimed.HumanSize})…", "Kokoro with word timing");
-
     public string DownloadLayoutModelHeader => ModelMenuHeader(LayoutModelInstalled,
         $"Download _layout model ({ModelManifest.LayoutHeronInt8.HumanSize})…", "Layout model");
 
@@ -2529,14 +2519,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (installed == _modelsInstalled) return;
         _modelsInstalled = installed;
         OnPropertyChanged(nameof(DownloadKokoroModelHeader));
-        OnPropertyChanged(nameof(DownloadKokoroTimedModelHeader));
         OnPropertyChanged(nameof(DownloadLayoutModelHeader));
         OnPropertyChanged(nameof(DownloadLayoutModelGpuHeader));
         OnPropertyChanged(nameof(DownloadFormulaModelHeader));
         OnPropertyChanged(nameof(DownloadPhononHeader));
         DownloadPhonon.RaiseCanExecuteChanged();
         DownloadKokoroModel.RaiseCanExecuteChanged();
-        DownloadKokoroTimedModel.RaiseCanExecuteChanged();
         DownloadLayoutModel.RaiseCanExecuteChanged();
         DownloadLayoutModelGpu.RaiseCanExecuteChanged();
         DownloadFormulaModel.RaiseCanExecuteChanged();

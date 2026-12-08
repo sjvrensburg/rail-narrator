@@ -65,23 +65,32 @@ jobs:
           if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
 
       # PortAudio is built with CMake and MSVC, Phonon's runtime (ptts_ffi.dll) with the runner's
-      # Rust toolchain (MSVC target), and the installer with Inno Setup. All three are required.
+      # Rust toolchain (MSVC target), and the installer with Inno Setup; the word alignment model
+      # is fetched from Hugging Face and checked by digest. All four are required.
       - name: Package
         shell: bash
         env:
           WITH_PORTAUDIO: "yes"
           WITH_PHONON: "yes"
           WITH_INSTALLER: "yes"
+          WITH_ALIGNER: "yes"
         run: packaging/build-windows.sh
 
-      # The package carries both native libraries, and ptts_ffi.dll has the word-timing call that
-      # only the patched build has (tools/phonon-word-timing.patch).
-      - name: Native libraries present
+      # The package carries both native libraries and the word alignment model.
+      - name: Native libraries and the word aligner present
         shell: bash
         run: |
           dir=$(echo dist/rail-narrator-*-win-x64)
-          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/install-phonon.sh" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/*
-          grep -q ptts_speak_aligned "$dir/ptts_ffi.dll"
+          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/install-phonon.sh" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/* "$dir/cohere-aligner"/*
+
+      # The packaged model on Windows gives the reference's features, labels and word times (the
+      # tests are skipped without the model, which would pass, so none may be skipped).
+      - name: Word aligner against the reference
+        shell: bash
+        run: |
+          export RAIL_NARRATOR_ALIGNER_MODEL="$(cygpath -w "$PWD/$(echo dist/rail-narrator-*-win-x64)/cohere-aligner")"
+          dotnet test tests/RailNarrator.Speech.Tests -c Release --filter "FullyQualifiedName~CohereAlignerTests" | tee aligner-tests.txt
+          grep -q "Skipped: *0," aligner-tests.txt
 
       # The bundled portaudio.dll loads and answers: version, initialise, devices (a runner has
       # none, which the smoke tool reports and accepts).
@@ -109,7 +118,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "rail-narrator-installed"
           Start-Process -Wait -FilePath "dist\rail-narrator-setup-x64.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=pdfassoc"
-          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","voices\af_heart.npy") {
+          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","voices\af_heart.npy","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "Not installed: $f" }
           }
           & (Join-Path $dir "rail-narrator-cli.exe") *> usage.txt
@@ -148,6 +157,7 @@ jobs:
       - name: Package
         env:
           WITH_PHONON: "yes"
+          WITH_ALIGNER: "yes"
           COMPRESS: "gz"
         run: |
           packaging/build-release.sh
@@ -155,6 +165,15 @@ jobs:
 
       - name: glibc floor
         run: packaging/check-glibc.sh dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator 2.35
+
+      # The packaged model gives the reference's features, labels and word times (the tests are
+      # skipped without the model, which would pass, so none may be skipped).
+      - name: Word aligner against the reference
+        run: |
+          set -o pipefail
+          export RAIL_NARRATOR_ALIGNER_MODEL="$(echo "$PWD"/dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/cohere-aligner)"
+          dotnet test tests/RailNarrator.Speech.Tests -c Release --filter "FullyQualifiedName~CohereAlignerTests" | tee aligner-tests.txt
+          grep -q "Skipped: *0," aligner-tests.txt
 
       # The AppImage starts (without FUSE, by extracting itself) and prints the narrate usage; its
       # PortAudio needs nothing but ALSA and the C library; the update information and .zsync are there.
@@ -174,6 +193,8 @@ jobs:
           ! ldd "$so" | grep -q "not found"
           ! ldd "$so" | grep -q -i jack
           test -f squashfs-root/usr/share/metainfo/io.github.sjvrensburg.RailNarrator.metainfo.xml
+          test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/aligner.json
+          test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/encoder.onnx.data
           test -f squashfs-root/io.github.sjvrensburg.RailNarrator.desktop
 
       - name: Upload packages
