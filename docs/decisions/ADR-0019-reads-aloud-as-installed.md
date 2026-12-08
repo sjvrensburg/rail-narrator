@@ -86,8 +86,10 @@ same CPU.
 
 ## Not done, and risks
 
-- **The carried layout model reads differently on a processor without VNNI.** Found by the pull
-  request's workflow. On the Linux runner (AMD EPYC 7763: AVX2, no VNNI) the INT8 file found no
+- **The carried layout model reads differently on a processor without VNNI.** *Settled by
+  ADR-0020, the same day: both models were measured as INT8 and FP32 on such a processor, and
+  the release carries PP-DocLayoutV4's INT8 file, which holds there. As it was found:* Found by
+  the pull request's workflow. On the Linux runner (AMD EPYC 7763: AVX2, no VNNI) the INT8 file found no
   display equation on the website's sample note and made 8 headings and 15 text blocks of it; on
   the machine this was written on (AVX-VNNI) the same file gives 3 display equations, 6 headings
   and 9 text blocks, exactly as the FP32 export does. A synthetic two-column page that plans to

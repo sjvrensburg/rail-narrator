@@ -60,7 +60,7 @@ public sealed record ExtractionBackend(
     /// <summary>PP-DocLayoutV3 via RailReader.Core.Analysis, one file for both devices.</summary>
     public static ExtractionBackend OnnxLayout(string modelPath, Func<IOcrService>? ocrFactory = null,
         LayoutAcceleration acceleration = LayoutAcceleration.Cpu)
-        => OnnxLayout(new LayoutModelFiles(LayoutModelArchitecture.PPDocLayoutV3, "pp-doclayout-v3", modelPath, modelPath),
+        => OnnxLayout(LayoutModelFiles.For("pp-doclayout-v3", modelPath, modelPath),
             ocrFactory, acceleration);
 
     /// <summary>A layout model via RailReader.Core.Analysis. Needs the model files on disk.</summary>
@@ -100,7 +100,7 @@ public sealed record ExtractionBackend(
             $"{model.Id}:{file}",
             shared.Rent,
             caps,
-            // A model with its own reading order (PP-DocLayoutV3) keeps it; one without (Heron) is
+            // A model with its own reading order (PP-DocLayoutV4, V3) keeps it; one without (Heron) is
             // ordered by Core's XY-cut++, the pairing RailReader2 and Core's AnalysisWorker use.
             () => caps.ProvidesReadingOrder ? new ModelOrderResolver() : new XYCutPlusPlusResolver(),
             ocrFactory,
@@ -111,13 +111,33 @@ public sealed record ExtractionBackend(
 
 /// <summary>A layout model and the file each device runs, as RailReaderCore's registry routes them.</summary>
 /// <param name="Architecture">Which analyzer runs the files.</param>
-/// <param name="Id">Short stable name for the extraction's identity: <c>heron</c> or <c>pp-doclayout-v3</c>.</param>
+/// <param name="Id">Short stable name for the extraction's identity: <c>pp-doclayout-v4</c>, <c>heron</c> or <c>pp-doclayout-v3</c>.</param>
 /// <param name="GpuModelPath">
-/// The file for the GPU, or null for none. Core routes Heron to its FP32 export there (INT8 has no
-/// GPU benefit) and PP-DocLayoutV3 to its one FP32 file; the FP16 exports under-detect on a GPU.
+/// The file for the GPU, or null for none. Core routes PP-DocLayoutV4 and Heron to their FP32
+/// exports there (INT8 has no GPU benefit) and PP-DocLayoutV3 to its one FP32 file; the FP16
+/// exports under-detect on a GPU.
 /// </param>
-/// <param name="CpuModelPath">The file for the CPU: Heron's INT8 export, or PP-DocLayoutV3's FP32 file.</param>
-public sealed record LayoutModelFiles(LayoutModelArchitecture Architecture, string Id, string? GpuModelPath, string CpuModelPath);
+/// <param name="CpuModelPath">The file for the CPU: the INT8 export of PP-DocLayoutV4 or Heron, or PP-DocLayoutV3's FP32 file.</param>
+public sealed record LayoutModelFiles(LayoutModelArchitecture Architecture, string Id, string? GpuModelPath, string CpuModelPath)
+{
+    /// <summary>The ids <see cref="For"/> knows, which are the layout resolver's (a test holds the two together).</summary>
+    public static IReadOnlyList<string> KnownIds { get; } = ["pp-doclayout-v4", "heron", "pp-doclayout-v3"];
+
+    /// <summary>
+    /// A model's files by its id. The one place an id becomes an architecture: the application and
+    /// the tools each mapped "not Heron" to PP-DocLayoutV3, which would have run a third model's
+    /// file through the wrong analyzer.
+    /// </summary>
+    /// <exception cref="ArgumentException">The id names no layout model.</exception>
+    public static LayoutModelFiles For(string id, string? gpuModelPath, string cpuModelPath)
+        => new(id switch
+        {
+            "pp-doclayout-v4" => LayoutModelArchitecture.PPDocLayoutV4,
+            "heron" => LayoutModelArchitecture.Heron,
+            "pp-doclayout-v3" => LayoutModelArchitecture.PPDocLayoutV3,
+            _ => throw new ArgumentException($"'{id}' names no layout model ({string.Join(", ", KnownIds)}).", nameof(id)),
+        }, id, gpuModelPath, cpuModelPath);
+}
 
 /// <summary>
 /// Extracts narration-ready snapshots from a PDF using RailReaderCore's own pipeline.

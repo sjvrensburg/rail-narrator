@@ -268,10 +268,11 @@ public sealed record RailNarratorSettings
     public NarrationFilterSettings Filters { get; init; } = NarrationFilterSettings.Default;
     public OcrPolicy Ocr { get; init; } = OcrPolicy.Full;
     /// <summary>
-    /// Which layout model to use: <c>heron</c> (Docling Heron), <c>pp-doclayout-v3</c>, <c>none</c> (the
-    /// model-free analyzer), or anything else for automatic: Heron if installed, else PP-DocLayoutV3,
-    /// else none. <c>text-layout</c>, the old default that older settings files still carry, means
-    /// automatic. See ADR-0008 and <see cref="LayoutModelResolver"/>.
+    /// Which layout model to use: <c>pp-doclayout-v4</c>, <c>heron</c> (Docling Heron), <c>pp-doclayout-v3</c>,
+    /// <c>none</c> (the model-free analyzer), or anything else for automatic: PP-DocLayoutV4 if
+    /// installed, else Heron, else PP-DocLayoutV3, else none. <c>text-layout</c>, the old default
+    /// that older settings files still carry, means automatic. See ADR-0020 and
+    /// <see cref="LayoutModelResolver"/>.
     /// </summary>
     public string LayoutAnalyzer { get; init; } = "auto";
     public string? LayoutModelPath { get; init; }

@@ -162,7 +162,7 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool LayoutModel { get => _layoutModel; set => Set(ref _layoutModel, value); }
 
-    public string LayoutChoiceText => $"Download the layout model (Docling Heron, {ModelManifest.LayoutHeronInt8.HumanSize}): recommended";
+    public string LayoutChoiceText => $"Download the layout model (PP-DocLayoutV4, {ModelManifest.Layout.HumanSize}): recommended";
 
     // ---- maths -----------------------------------------------------------------------------
 

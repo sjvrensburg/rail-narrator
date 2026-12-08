@@ -346,28 +346,32 @@ public sealed class LayoutModelResolverTests : IDisposable
     private LayoutModelChoice? Resolve(string? setting, string? explicitPath = null)
         => LayoutModelResolver.Resolve(setting, explicitPath, [_app, _rr2]);
 
-    private const string HeronFp32 = "docling-layout-heron.onnx", HeronInt8 = "docling-layout-heron-int8.onnx", V3 = "PP-DocLayoutV3.onnx";
+    private const string HeronFp32 = "docling-layout-heron.onnx", HeronInt8 = "docling-layout-heron-int8.onnx", V3 = "PP-DocLayoutV3.onnx",
+        V4Fp32 = "PP-DocLayoutV4.onnx", V4Int8 = "PP-DocLayoutV4-int8.onnx";
 
     [Theory]
     [InlineData("auto")]
     [InlineData("text-layout")]   // the old default that settings files still carry
     [InlineData(null)]
-    public void Automatic_PrefersHeron_FP32OnTheGpu_Int8OnTheCpu(string? setting)
+    public void Automatic_PrefersPPDocLayoutV4_FP32OnTheGpu_Int8OnTheCpu(string? setting)
     {
-        string fp32 = Put(_rr2, HeronFp32), int8 = Put(_rr2, HeronInt8);
+        string fp32 = Put(_rr2, V4Fp32), int8 = Put(_rr2, V4Int8);
+        Put(_app, HeronInt8);
         Put(_app, V3);
 
         var choice = Resolve(setting);
 
-        Assert.Equal(new LayoutModelChoice("heron", fp32, int8), choice);
+        Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", fp32, int8), choice);
     }
 
     [Fact]
-    public void Automatic_FallsBackToPPDocLayoutV3_ThenToNone()
+    public void Automatic_FallsBackToHeron_ThenToPPDocLayoutV3_ThenToNone()
     {
         Assert.Null(Resolve("auto"));
         string v3 = Put(_app, V3);
         Assert.Equal(new LayoutModelChoice("pp-doclayout-v3", v3, v3), Resolve("auto"));
+        string fp32 = Put(_rr2, HeronFp32), int8 = Put(_rr2, HeronInt8);
+        Assert.Equal(new LayoutModelChoice("heron", fp32, int8), Resolve("auto"));
     }
 
     [Fact]
@@ -375,11 +379,65 @@ public sealed class LayoutModelResolverTests : IDisposable
     {
         Put(_app, HeronInt8);
         Assert.Null(Resolve("pp-doclayout-v3"));
-        string v3 = Put(_app, V3);
+        Assert.Null(Resolve("pp-doclayout-v4"));
+        Put(_app, V3);
+        Put(_app, V4Int8);
         Assert.Equal("pp-doclayout-v3", Resolve("pp-doclayout-v3")!.Id);
+        Assert.Equal("pp-doclayout-v4", Resolve("pp-doclayout-v4")!.Id);
         Assert.Equal("heron", Resolve("heron")!.Id);
         Assert.Null(Resolve("none"));
-        _ = v3;
+    }
+
+    /// <summary>
+    /// A model is chosen before a directory: the PP-DocLayoutV4 a release carries is used although
+    /// the reader has Heron of their own, and naming Heron keeps theirs.
+    /// </summary>
+    [Fact]
+    public void TheModelPreferred_IsUsedFromWhereverItIs_UnlessTheReaderNamesAnother()
+    {
+        string bundled = Directory.CreateTempSubdirectory("rn-bundled-").FullName;
+        try
+        {
+            string own = Put(_app, HeronInt8), carried = Put(bundled, V4Int8);
+            Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", null, carried), LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled]));
+            Assert.Equal(new LayoutModelChoice("heron", null, own), LayoutModelResolver.Resolve("heron", null, [_app, _rr2, bundled]));
+        }
+        finally { Directory.Delete(bundled, recursive: true); }
+    }
+
+    [Fact]
+    public void PPDocLayoutV4WithOnlyOneFile_UsesWhatIsThere()
+    {
+        string int8 = Put(_app, V4Int8);
+        Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", null, int8), Resolve("auto"));
+
+        File.Delete(int8);
+        string fp32 = Put(_app, V4Fp32);
+        Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", fp32, fp32), Resolve("auto"));
+    }
+
+    [Theory]
+    [InlineData("auto", "PP-DocLayoutV4-int8.onnx", "pp-doclayout-v4")]
+    [InlineData("auto", "pp-doclayoutv4.onnx", "pp-doclayout-v4")]
+    [InlineData("auto", "docling-layout-heron.onnx", "heron")]
+    [InlineData("auto", "PP-DocLayoutV3.onnx", "pp-doclayout-v3")]
+    [InlineData("auto", "model.onnx", "pp-doclayout-v3")]
+    [InlineData("heron", "model.onnx", "heron")]
+    [InlineData("pp-doclayout-v4", "model.onnx", "pp-doclayout-v4")]
+    [InlineData("pp-doclayout-v3", "PP-DocLayoutV4.onnx", "pp-doclayout-v3")]
+    public void AFileGivenByPath_IsTheModelTheSettingNames_ElseTheOneItsNameSays(string setting, string file, string id)
+    {
+        string path = Put(_app, file);
+        Assert.Equal(new LayoutModelChoice(id, path, path), Resolve(setting, path));
+    }
+
+    [Fact]
+    public void EveryModelHasANameForAPerson()
+    {
+        Assert.Equal("PP-DocLayoutV4", LayoutModelResolver.DisplayName(LayoutModelResolver.PPDocLayoutV4));
+        Assert.Equal("Docling Heron", LayoutModelResolver.DisplayName(LayoutModelResolver.Heron));
+        Assert.Equal("PP-DocLayoutV3", LayoutModelResolver.DisplayName(LayoutModelResolver.PPDocLayoutV3));
+        Assert.Equal("model-free", LayoutModelResolver.DisplayName("model-free"));
     }
 
     [Fact]
@@ -411,15 +469,15 @@ public sealed class LayoutModelResolverTests : IDisposable
         string bundled = Directory.CreateTempSubdirectory("rn-bundled-").FullName;
         try
         {
-            string carried = Put(bundled, HeronInt8);
+            string carried = Put(bundled, V4Int8);
             var only = LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!;
-            Assert.Equal(new LayoutModelChoice("heron", null, carried), only);
+            Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", null, carried), only);
 
-            string fp32 = Put(_app, HeronFp32);
+            string fp32 = Put(_app, V4Fp32);
             var withFp32 = LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!;
-            Assert.Equal(new LayoutModelChoice("heron", fp32, carried), withFp32);
+            Assert.Equal(new LayoutModelChoice("pp-doclayout-v4", fp32, carried), withFp32);
 
-            string mine = Put(_rr2, HeronInt8);
+            string mine = Put(_rr2, V4Int8);
             Assert.Equal(mine, LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!.CpuModelPath);
         }
         finally { Directory.Delete(bundled, recursive: true); }

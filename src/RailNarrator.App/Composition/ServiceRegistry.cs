@@ -128,13 +128,13 @@ public sealed class ServiceRegistry : IAsyncDisposable
     public MathInterpretationResolver? MathResolver { get; init; }
     public required IReadOnlyList<string> StartupNotes { get; init; }
 
-    /// <summary>"Docling Heron (docling-layout-heron-int8.onnx)" from a backend's analyzer id.</summary>
+    /// <summary>"PP-DocLayoutV4 (PP-DocLayoutV4-int8.onnx)" from a backend's analyzer id.</summary>
     private static string LayoutModelName(string analyzerId)
     {
         int colon = analyzerId.IndexOf(':');
         string id = colon < 0 ? analyzerId : analyzerId[..colon];
         string file = colon < 0 ? "" : $" ({analyzerId[(colon + 1)..]})";
-        return (id == LayoutModelResolver.Heron ? "Docling Heron" : id == LayoutModelResolver.PPDocLayoutV3 ? "PP-DocLayoutV3" : id) + file;
+        return LayoutModelResolver.DisplayName(id) + file;
     }
 
     /// <summary>Which layout analyzer extraction uses and on which device, for the side panel.</summary>
@@ -441,7 +441,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
             .OrderBy(s => s, StringComparer.Ordinal));
 
         if (ResolveLayoutModel(settings) is not { } model) return code;
-        // The file that actually runs: Heron's FP32 export on a GPU, its INT8 one on the CPU.
+        // The file that actually runs: the model's FP32 export on a GPU, its INT8 one on the CPU.
         string path = device.IsGpu && model.GpuModelPath is { } gpu ? gpu : model.CpuModelPath;
         var info = new FileInfo(path);
         return code + "|" + model.Id + "|" + (info.Exists ? $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}" : path)
@@ -493,10 +493,10 @@ public sealed class ServiceRegistry : IAsyncDisposable
             ExtractorVersions.Current);
 
     /// <summary>
-    /// The layout model to use and its files: Docling Heron when installed, else PP-DocLayoutV3,
-    /// unless the <c>LayoutAnalyzer</c> setting names one (block roles are what let narration skip
-    /// page furniture, footnotes, references, figures and table cells, and recognise formulas).
-    /// Never fetched implicitly. See <see cref="LayoutModelResolver"/> and ADR-0008.
+    /// The layout model to use and its files: PP-DocLayoutV4 when installed, else Docling Heron,
+    /// else PP-DocLayoutV3, unless the <c>LayoutAnalyzer</c> setting names one (block roles are what
+    /// let narration skip page furniture, footnotes, references, figures and table cells, and
+    /// recognise formulas). Never fetched implicitly. See <see cref="LayoutModelResolver"/> and ADR-0020.
     /// </summary>
     public static LayoutModelChoice? ResolveLayoutModel(RailNarratorSettings settings)
         => LayoutModelResolver.Resolve(settings.LayoutAnalyzer, settings.LayoutModelPath);
@@ -515,11 +515,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
             string modelPath = model.CpuModelPath;
             try
             {
-                var architecture = model.Id == LayoutModelResolver.Heron
-                    ? RailReader.Core.Models.LayoutModelArchitecture.Heron
-                    : RailReader.Core.Models.LayoutModelArchitecture.PPDocLayoutV3;
                 var backend = ExtractionBackend.OnnxLayout(
-                    new LayoutModelFiles(architecture, model.Id, model.GpuModelPath, model.CpuModelPath),
+                    LayoutModelFiles.For(model.Id, model.GpuModelPath, model.CpuModelPath),
                     ocrFactory, settings.LayoutAcceleration);
                 if (backend.ResolvedDevice.FallbackReason is { } reason)
                     notes.Add($"Layout analysis runs on the CPU because {reason}. It is slower there but gives the same reading.");
@@ -534,7 +531,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
         notes.Add("No layout model is installed, so every block is treated as plain text: headers, footnotes, " +
                   "references and tables cannot be told apart from prose. Models and endpoints > Download layout model " +
-                  $"(Docling Heron, {ModelManifest.LayoutHeronInt8.HumanSize}) enables them.");
+                  $"({LayoutModelResolver.DisplayName(LayoutModelResolver.PPDocLayoutV4)}, {ModelManifest.Layout.HumanSize}) enables them.");
         return ExtractionBackend.ModelFree(ocrFactory);
     }
 

@@ -648,9 +648,10 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<SettingOption<string>> LayoutAnalyzers { get; } =
     [
-        new("auto", "Automatic", "Docling Heron if installed, else PP-DocLayoutV3, else no model."),
-        new(LayoutModelResolver.Heron, "Docling Heron", "The layout model RailReader2 uses. Download it from the Models and endpoints menu."),
-        new(LayoutModelResolver.PPDocLayoutV3, "PP-DocLayoutV3", "The older layout model, with its own reading order."),
+        new("auto", "Automatic", "PP-DocLayoutV4 if installed, else Docling Heron, else PP-DocLayoutV3, else no model."),
+        new(LayoutModelResolver.PPDocLayoutV4, "PP-DocLayoutV4", "Finds titles, references and equation numbers itself, and gives its own reading order. A release carries it; otherwise download it from the Models and endpoints menu."),
+        new(LayoutModelResolver.Heron, "Docling Heron", "The layout model RailReader2 uses, and Rail Narrator's before PP-DocLayoutV4. Used when its file is installed."),
+        new(LayoutModelResolver.PPDocLayoutV3, "PP-DocLayoutV3", "The older layout model, with its own reading order. Used when its file is installed."),
         new("none", "No model", "Geometry only: fast, but tables, captions and headings are not recognised."),
     ];
 

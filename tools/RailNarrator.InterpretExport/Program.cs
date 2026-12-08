@@ -17,7 +17,7 @@ using RailNarrator.InterpretExport;
 // rail-narrator-interpret-export export <dir-of-pdfs>... --out ROOT
 // rail-narrator-interpret-export export --corpus corpus.jsonl [--pdf-dir DIR] [--split NAME] --out ROOT
 //   --corpus FILE          JSON lines: "id", and optionally "file" (default <id>.pdf), "split", "license", copied to every record
-//   --layout NAME          heron | pp-doclayout-v3 (default: the installed one, Heron first, as the application chooses)
+//   --layout NAME          pp-doclayout-v4 | heron | pp-doclayout-v3 (default: the installed one, PP-DocLayoutV4 first, as the application chooses)
 //   --layout-model PATH    a layout model elsewhere than the application's models directory
 //   --formula-model PATH   PP-FormulaNet_plus-M .onnx elsewhere (default: the installed one); --formula-config PATH for its inference.yml
 //   --no-formula-model     page images only, as for a reader without the formula model
@@ -39,7 +39,7 @@ using RailNarrator.InterpretExport;
 
 const string Usage = """
     usage: rail-narrator-interpret-export export <pdf|dir>... --out DIR [--corpus FILE [--pdf-dir DIR] [--split NAME]]
-               [--layout heron|pp-doclayout-v3] [--layout-model PATH] [--formula-model PATH [--formula-config PATH]] [--no-formula-model]
+               [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--layout-model PATH] [--formula-model PATH [--formula-config PATH]] [--no-formula-model]
                [--evidence image|formula|both] [--pages A-B] [--language TAG] [--force]
            rail-narrator-interpret-export check [FILE|-] [--field NAME] [--passages passages.jsonl]...
            rail-narrator-interpret-export prompt

@@ -131,8 +131,35 @@
       "notes": "Copied beside the application by the package's buildTransitive target, so recognition of Latin-script scans works with no extra download. Recognition quality depends on raster resolution; the extraction pipeline requests 1920px when OCR is on and reports sparse coverage rather than treating an empty transcript as success."
     },
     {
+      "id": "pp-doclayout-v4-int8",
+      "component": "Layout model: PP-DocLayoutV4 with INT8 convolutions, for the CPU (ADR-0020)",
+      "file": "PP-DocLayoutV4-int8.onnx",
+      "source": "https://huggingface.co/stefanj0/PP-DocLayoutV4-int8-onnx/resolve/main/PP-DocLayoutV4-int8-v2.onnx (RailReaderCore LayoutModelRegistry.PPDocLayoutV4Int8; saved without the -v2 suffix)",
+      "revision": "PP-DocLayoutV4 INT8 v2 (repository commit 239d33140715256e6b41dc2b990396f4e903e8e8 when measured)",
+      "bytes": 63312950,
+      "sha256": "1fb0d383267d168e4ce2d7970ad56264517d5538d149d24440f27cdbe01bd186",
+      "licence": "Apache-2.0 (PaddlePaddle model)",
+      "required": false,
+      "optional": true,
+      "bundled": true,
+      "notes": "A release carries it in layout/ beside the application (tools/fetch-layout-model.sh, held to ModelManifest.Layout by LayoutBundleTests); the reader's models directory and RailReader2's are looked in first. Supplies block roles (25 classes: references, titles, equation numbers and asides among them) and its own reading order, so narration skips running headers, footers, page numbers, footnotes, references and figures, announces tables and algorithms instead of reading their cells, and takes display formulas from the model rather than geometry. Reads the same on a processor without VNNI as its FP32 export does (ADR-0020)."
+    },
+    {
+      "id": "pp-doclayout-v4",
+      "component": "Layout model: PP-DocLayoutV4 FP32, for a GPU through WebGPU (ADR-0006, ADR-0020)",
+      "file": "PP-DocLayoutV4.onnx",
+      "source": "https://huggingface.co/stefanj0/PP-DocLayoutV4-ONNX/resolve/main/PP-DocLayoutV4.onnx (RailReaderCore LayoutModelRegistry.PPDocLayoutV4); downloaded only from Models and endpoints > Download layout model for the GPU",
+      "revision": "PP-DocLayoutV4 FP32 (repository commit c0f6cb1d431ec9d975c6a62804896b9eb7ef8dde when measured)",
+      "bytes": 136047592,
+      "sha256": "16474a93e29625c039920b2b07dee8ec5c1690fbde42b491582a45c664e2705b",
+      "licence": "Apache-2.0 (PaddlePaddle model)",
+      "required": false,
+      "optional": true,
+      "notes": "Not bundled. With it installed the layout model runs on the GPU; without it the bundled INT8 file runs on the CPU."
+    },
+    {
       "id": "heron-int8",
-      "component": "Layout model: Docling Heron with an INT8 backbone, for the CPU (ADR-0008)",
+      "component": "Layout model: Docling Heron with an INT8 backbone, the choice before PP-DocLayoutV4 (ADR-0008)",
       "file": "docling-layout-heron-int8.onnx",
       "source": "https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx/resolve/main/docling-layout-heron-int8.onnx (RailReaderCore LayoutModelRegistry.HeronInt8)",
       "revision": "Docling Heron INT8 backbone",
@@ -141,25 +168,24 @@
       "licence": "Apache-2.0 (Docling model)",
       "required": false,
       "optional": true,
-      "bundled": true,
-      "notes": "A release carries it in layout/ beside the application (tools/fetch-layout-model.sh, held to ModelManifest.LayoutHeronInt8 by LayoutBundleTests); the reader's models directory and RailReader2's are looked in first. Supplies block roles, so narration skips running headers, footers, page numbers, footnotes and figures, announces tables and algorithms instead of reading their cells, and takes display formulas from the model rather than geometry. Reading order is Core's XY-cut++."
+      "notes": "Not bundled and no longer offered for download. Used when it is installed and no PP-DocLayoutV4 file is found, or when chosen in Settings (LayoutAnalyzer heron). Reading order is Core's XY-cut++. On a processor without VNNI this file finds no display equation and no caption (ADR-0020); its FP32 export is not affected."
     },
     {
       "id": "heron",
-      "component": "Layout model: Docling Heron FP32, for a GPU through WebGPU (ADR-0006, ADR-0008)",
+      "component": "Layout model: Docling Heron FP32 (ADR-0006, ADR-0008)",
       "file": "docling-layout-heron.onnx",
-      "source": "https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/main/model.onnx (RailReaderCore LayoutModelRegistry.Heron); downloaded only from Models and endpoints > Download layout model for the GPU",
+      "source": "https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/main/model.onnx (RailReaderCore LayoutModelRegistry.Heron)",
       "revision": "Docling Heron FP32",
       "bytes": 171220471,
       "sha256": "59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a",
       "licence": "Apache-2.0 (Docling model)",
       "required": false,
       "optional": true,
-      "notes": "Not bundled. With it installed the layout model runs on the GPU; without it the bundled INT8 file runs on the CPU."
+      "notes": "Not bundled and no longer offered for download. Heron's file for a GPU, and for the CPU when its INT8 file is missing."
     },
     {
       "id": "pp-doclayout-v3",
-      "component": "Layout model: PP-DocLayoutV3, the older choice (model-supplied reading order)",
+      "component": "Layout model: PP-DocLayoutV3, the first choice (model-supplied reading order)",
       "file": "PP-DocLayoutV3.onnx",
       "source": "https://huggingface.co/stefanj0/PP-DocLayoutV3-ONNX/resolve/main/PP-DocLayoutV3.onnx (RailReaderCore LayoutModelRegistry)",
       "revision": "PP-DocLayoutV3",
@@ -168,7 +194,7 @@
       "licence": "Apache-2.0 (PaddlePaddle model)",
       "required": false,
       "optional": true,
-      "notes": "Not bundled. Used when chosen in Settings (LayoutAnalyzer pp-doclayout-v3) or when no Heron file is found; installed in the models directory (or set LayoutModelPath). Has a reference class, which Heron lacks (ReferenceSections supplies it there)."
+      "notes": "Not bundled. Used when chosen in Settings (LayoutAnalyzer pp-doclayout-v3) or when neither a PP-DocLayoutV4 nor a Heron file is found; installed in the models directory (or set LayoutModelPath)."
     },
     {
       "id": "pp-formulanet-plus-m",

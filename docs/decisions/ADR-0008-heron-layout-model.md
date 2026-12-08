@@ -1,6 +1,6 @@
 # ADR-0008: Docling Heron as the layout model
 
-**Status:** accepted; amended by ADR-0019 on 2026-12-08 (a release carries the INT8 file in `layout/` beside the application, looked for after the reader's own directories) · **Date:** 2026-11-18 · **Supersedes:** the implicit PP-DocLayoutV3 default
+**Status:** superseded as the default by ADR-0020 on 2026-12-08 (PP-DocLayoutV4 is the model carried, offered and chosen first; Heron is used when it is the one installed or the one named, with the XY-cut++ order and the reference-section rule below; its INT8 file finds no equation or caption on a processor without VNNI); amended by ADR-0019 on 2026-12-08 (a release carries the layout model in `layout/` beside the application, looked for after the reader's own directories) · **Date:** 2026-11-18 · **Supersedes:** the implicit PP-DocLayoutV3 default
 
 ## Decision
 

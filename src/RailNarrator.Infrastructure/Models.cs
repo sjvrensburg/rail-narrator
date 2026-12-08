@@ -80,6 +80,46 @@ public static class ModelManifest
         FileName: "zac.gguf");
 
     /// <summary>
+    /// PP-DocLayoutV4, INT8 convolutions: the layout model on the CPU, the one a release carries and
+    /// the menu offers (ADR-0020). PP-DocLayoutV3's 25 classes, so it names references, titles and
+    /// equation numbers itself, and it supplies its own reading order. URL and checksum are Core's
+    /// <c>LayoutModelRegistry.PPDocLayoutV4Int8</c>: the file is <c>-v2</c> on the hub and is saved
+    /// without that suffix, as Core and RailReader2 save it.
+    /// </summary>
+    public static ModelAsset LayoutPpDocV4Int8 { get; } = new(
+        Id: "pp-doclayout-v4-int8",
+        Description: "PP-DocLayoutV4 layout model, INT8 (25 classes, model-supplied reading order). For the CPU.",
+        Url: "https://huggingface.co/stefanj0/PP-DocLayoutV4-int8-onnx/resolve/main/PP-DocLayoutV4-int8-v2.onnx",
+        Revision: "PP-DocLayoutV4 INT8 v2 (RailReaderCore LayoutModelRegistry.PPDocLayoutV4Int8)",
+        Bytes: 63_312_950,
+        Sha256: "1fb0d383267d168e4ce2d7970ad56264517d5538d149d24440f27cdbe01bd186",
+        Licence: "Apache-2.0 (PaddlePaddle model)",
+        Required: false,
+        FileName: "PP-DocLayoutV4-int8.onnx");
+
+    /// <summary>
+    /// PP-DocLayoutV4, FP32: the layout model on a GPU (Core routes GPU requests here), and on the
+    /// CPU when the INT8 file is missing. URL and checksum are Core's
+    /// <c>LayoutModelRegistry.PPDocLayoutV4</c>.
+    /// </summary>
+    public static ModelAsset LayoutPpDocV4 { get; } = new(
+        Id: "pp-doclayout-v4",
+        Description: "PP-DocLayoutV4 layout model, FP32. For the GPU (WebGPU); also runs on the CPU.",
+        Url: "https://huggingface.co/stefanj0/PP-DocLayoutV4-ONNX/resolve/main/PP-DocLayoutV4.onnx",
+        Revision: "PP-DocLayoutV4 FP32 (RailReaderCore LayoutModelRegistry.PPDocLayoutV4)",
+        Bytes: 136_047_592,
+        Sha256: "16474a93e29625c039920b2b07dee8ec5c1690fbde42b491582a45c664e2705b",
+        Licence: "Apache-2.0 (PaddlePaddle model)",
+        Required: false,
+        FileName: "PP-DocLayoutV4.onnx");
+
+    /// <summary>The layout model a release carries and the application offers to download: for the CPU.</summary>
+    public static ModelAsset Layout => LayoutPpDocV4Int8;
+
+    /// <summary>The same model's file for a GPU, downloaded only when the reader asks.</summary>
+    public static ModelAsset LayoutGpu => LayoutPpDocV4;
+
+    /// <summary>
     /// PP-DocLayoutV3 layout model: block roles (headings, formulas, tables, figures, footnotes,
     /// references, page furniture) and its own reading order. Optional; without it the model-free
     /// analyzer labels every block as text. The URL and checksum are RailReaderCore's registry entry.
@@ -96,9 +136,10 @@ public static class ModelManifest
         FileName: "PP-DocLayoutV3.onnx");
 
     /// <summary>
-    /// Docling Heron, INT8 backbone: the layout model on the CPU, and RailReaderCore's recommended
+    /// Docling Heron, INT8 backbone: the layout model before PP-DocLayoutV4 (ADR-0008), still used
+    /// when it is the one installed or the one the reader names. RailReaderCore's recommended
     /// default (2.6-3x faster than FP32 at about 0.99 detection agreement). URL and checksum are
-    /// Core's <c>LayoutModelRegistry.HeronInt8</c>. ADR-0008.
+    /// Core's <c>LayoutModelRegistry.HeronInt8</c>.
     /// </summary>
     public static ModelAsset LayoutHeronInt8 { get; } = new(
         Id: "heron-int8",
@@ -112,7 +153,7 @@ public static class ModelManifest
         FileName: "docling-layout-heron-int8.onnx");
 
     /// <summary>
-    /// Docling Heron, FP32: the layout model on a GPU (Core routes GPU requests here; its FP16 export
+    /// Docling Heron, FP32: Heron on a GPU (Core routes GPU requests here; its FP16 export
     /// under-detects on a GPU). Core's registry has no checksum for it; the digest is of the file
     /// RailReader2 downloaded, measured on this machine.
     /// </summary>
@@ -158,7 +199,7 @@ public static class ModelManifest
         Required: false,
         FileName: "PP-FormulaNet_plus-M_inference.yml");
 
-    public static IReadOnlyList<ModelAsset> All { get; } = [ZonosBackbone, ZonosDecoderFull, LayoutHeronInt8, LayoutHeron, LayoutPpDocV3, FormulaModel, FormulaModelConfig];
+    public static IReadOnlyList<ModelAsset> All { get; } = [ZonosBackbone, ZonosDecoderFull, LayoutPpDocV4Int8, LayoutPpDocV4, LayoutHeronInt8, LayoutHeron, LayoutPpDocV3, FormulaModel, FormulaModelConfig];
 
     public static ModelAsset? Find(string id) => All.FirstOrDefault(a => a.Id == id);
 
@@ -566,25 +607,37 @@ public sealed record SidecarOptions(
 }
 
 /// <summary>The layout model chosen and the file each device runs.</summary>
-/// <param name="Id"><c>heron</c> or <c>pp-doclayout-v3</c>.</param>
+/// <param name="Id"><c>pp-doclayout-v4</c>, <c>heron</c> or <c>pp-doclayout-v3</c>.</param>
 /// <param name="GpuModelPath">The file for a GPU, or null when none is installed.</param>
 /// <param name="CpuModelPath">The file for the CPU.</param>
 public sealed record LayoutModelChoice(string Id, string? GpuModelPath, string CpuModelPath);
 
 /// <summary>
-/// Picks the layout model from the <c>LayoutAnalyzer</c> setting and the files installed. ADR-0008.
+/// Picks the layout model from the <c>LayoutAnalyzer</c> setting and the files installed. ADR-0020.
 /// </summary>
 /// <remarks>
-/// Docling Heron is preferred: RailReader2 has run it with Core's geometric reading order for months,
-/// and it is faster than PP-DocLayoutV3 on both devices. Its files follow Core's registry routing:
-/// FP32 for a GPU, the INT8 backbone for the CPU (FP32 there when INT8 is missing). Files are looked
-/// for in the application's models directory, then in RailReader2's, then in the folder a release
-/// carries beside the application, all read only. Nothing is downloaded.
+/// PP-DocLayoutV4 is preferred, then Docling Heron (the choice before it, ADR-0008), then
+/// PP-DocLayoutV3: the first of which a file is found. A model is chosen before a directory, so a
+/// release's PP-DocLayoutV4 is used although the reader has Heron of their own; naming a model in
+/// the setting is how to keep another. V4's and Heron's files follow Core's registry routing: FP32
+/// for a GPU, INT8 for the CPU (FP32 there when INT8 is missing). Files are looked for in the
+/// application's models directory, then in RailReader2's, then in the folder a release carries
+/// beside the application, all read only. Nothing is downloaded.
 /// </remarks>
 public static class LayoutModelResolver
 {
+    public const string PPDocLayoutV4 = "pp-doclayout-v4";
     public const string Heron = "heron";
     public const string PPDocLayoutV3 = "pp-doclayout-v3";
+
+    /// <summary>A model's name for a person, from its id ("PP-DocLayoutV4"); an id not known is given back.</summary>
+    public static string DisplayName(string id) => id switch
+    {
+        PPDocLayoutV4 => "PP-DocLayoutV4",
+        Heron => "Docling Heron",
+        PPDocLayoutV3 => "PP-DocLayoutV3",
+        _ => id,
+    };
 
     /// <summary>The folder beside the application in which a release carries its layout model.</summary>
     public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "layout");
@@ -607,28 +660,36 @@ public static class LayoutModelResolver
         if (explicitPath is { Length: > 0 })
         {
             if (!File.Exists(explicitPath)) return null;
-            bool heron = choice == Heron || (choice != PPDocLayoutV3
-                && Path.GetFileName(explicitPath).Contains("heron", StringComparison.OrdinalIgnoreCase));
-            return new LayoutModelChoice(heron ? Heron : PPDocLayoutV3, explicitPath, explicitPath);
+            // The setting says which model the file is; without it, the file's name does.
+            string name = Path.GetFileName(explicitPath);
+            string id = choice is PPDocLayoutV4 or Heron or PPDocLayoutV3 ? choice
+                : name.Contains("heron", StringComparison.OrdinalIgnoreCase) ? Heron
+                : name.Contains("V4", StringComparison.OrdinalIgnoreCase) ? PPDocLayoutV4
+                : PPDocLayoutV3;
+            return new LayoutModelChoice(id, explicitPath, explicitPath);
         }
 
         var dirs = searchDirectories ?? DefaultDirectories;
         string? Find(string fileName) => dirs.Select(d => Path.Combine(d, fileName)).FirstOrDefault(File.Exists);
 
-        LayoutModelChoice? HeronModel()
+        // FP32 for a GPU and INT8 for the CPU, either standing in where the other is missing on the CPU.
+        LayoutModelChoice? Pair(string id, ModelAsset fp32Asset, ModelAsset int8Asset)
         {
-            string? fp32 = Find(ModelManifest.LayoutHeron.FileName);
-            string? cpu = Find(ModelManifest.LayoutHeronInt8.FileName) ?? fp32;
-            return cpu is null ? null : new LayoutModelChoice(Heron, fp32, cpu);
+            string? fp32 = Find(fp32Asset.FileName);
+            string? cpu = Find(int8Asset.FileName) ?? fp32;
+            return cpu is null ? null : new LayoutModelChoice(id, fp32, cpu);
         }
+        LayoutModelChoice? V4Model() => Pair(PPDocLayoutV4, ModelManifest.LayoutPpDocV4, ModelManifest.LayoutPpDocV4Int8);
+        LayoutModelChoice? HeronModel() => Pair(Heron, ModelManifest.LayoutHeron, ModelManifest.LayoutHeronInt8);
         LayoutModelChoice? V3Model()
             => Find(ModelManifest.LayoutPpDocV3.FileName) is { } v3 ? new LayoutModelChoice(PPDocLayoutV3, v3, v3) : null;
 
         return choice switch
         {
+            PPDocLayoutV4 => V4Model(),
             Heron => HeronModel(),
             PPDocLayoutV3 => V3Model(),
-            _ => HeronModel() ?? V3Model(),
+            _ => V4Model() ?? HeronModel() ?? V3Model(),
         };
     }
 }

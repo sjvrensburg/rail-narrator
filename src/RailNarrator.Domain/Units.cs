@@ -30,6 +30,7 @@ public sealed record MathsRegionOverride(int PageIndex, PageRect Region, bool Tr
 /// <param name="Overrides">Manual maths/prose region overrides.</param>
 /// <param name="DetectRunningElements">Suppress repeated headers, footers and page numbers.</param>
 /// <param name="RunningElementMinPages">A block must repeat on at least this many pages to count as running.</param>
+/// <param name="SkipMarginStamps">Leave out an aside set sideways in a margin (<see cref="MarginStamps"/>).</param>
 public sealed record ReadingUnitBuilderOptions(
     NarrationFilterSettings Filters,
     MathsDetectionOptions? Maths = null,
@@ -42,11 +43,40 @@ public sealed record ReadingUnitBuilderOptions(
     bool SkipPublisherCoverPages = true,
     bool SkipContents = true,
     bool SkipArticleMetadata = true,
-    bool SkipAffiliations = true)
+    bool SkipAffiliations = true,
+    bool SkipMarginStamps = true)
 {
     public static ReadingUnitBuilderOptions Default { get; } = new(NarrationFilterSettings.Default);
 
     public MathsDetectionOptions MathsOptions => Maths ?? new MathsDetectionOptions();
+}
+
+/// <summary>
+/// Text set sideways in a page's margin: the identifier, subject and date arXiv prints up the left
+/// edge of a paper's first page, a journal's notice down the side of each one. It is stamped on the
+/// page, not written in it, and a reader's eye passes over it.
+/// </summary>
+/// <remarks>
+/// Only what a layout model called an aside and found turned on its side. PP-DocLayoutV4 has the
+/// class and gives the stamp to it (ADR-0020: 12 of 44 papers began "arXiv:2601…" without this);
+/// Docling Heron, which has no such class, calls the stamp a page header. An aside set upright, a
+/// margin note, is the author's and is still read; so is anything sideways that is not an aside,
+/// such as the caption of a figure printed in landscape.
+/// </remarks>
+public static class MarginStamps
+{
+    public static bool IsStamp(ExtractedBlock block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        return block.Kind == BlockKind.Aside && block.IsRotatedText;
+    }
+
+    /// <summary>The stamps of a document, as (page, block id).</summary>
+    public static IReadOnlyList<(int PageIndex, string BlockId)> Find(ExtractionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return snapshot.Pages.SelectMany(p => p.Blocks.Where(IsStamp).Select(b => (p.PageIndex, b.BlockId))).ToList();
+    }
 }
 
 /// <summary>
@@ -877,6 +907,13 @@ public sealed class ReadingUnitBuilder
         HashSet<(int PageIndex, string LineId)> runningLineSet,
         List<string> diag)
     {
+        if (_options.SkipMarginStamps)
+        {
+            var stamps = MarginStamps.Find(snapshot);
+            foreach (var stamp in stamps) runningBlockSet.Add(stamp);
+            if (stamps.Count > 0)
+                diag.Add($"Skipped {stamps.Count} block(s) set sideways in a margin (an archive's or a journal's stamp), not part of the text.");
+        }
         int droppedFiltered = 0, droppedDuplicateOcr = 0, droppedRunning = 0;
         var prepared = new List<PreparedLine>();
 

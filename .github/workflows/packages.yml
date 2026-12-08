@@ -135,7 +135,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "rail-narrator-installed"
           Start-Process -Wait -FilePath "dist\rail-narrator-setup-x64.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=pdfassoc"
-          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","phonon-31m-en\model.q8.gguf","phonon-31m-en\voices.tsv","layout\docling-layout-heron-int8.onnx","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
+          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","phonon-31m-en\model.q8.gguf","phonon-31m-en\voices.tsv","layout\PP-DocLayoutV4-int8.onnx","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "Not installed: $f" }
           }
           & (Join-Path $dir "rail-narrator-cli.exe") *> usage.txt
@@ -214,7 +214,7 @@ jobs:
           test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/encoder.onnx.data
           test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/model.q8.gguf
           test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/voices.tsv
-          test -s squashfs-root/usr/lib/rail-narrator/layout/docling-layout-heron-int8.onnx
+          test -s squashfs-root/usr/lib/rail-narrator/layout/PP-DocLayoutV4-int8.onnx
           test -f squashfs-root/io.github.sjvrensburg.RailNarrator.desktop
 
       # What a reader gets: the AppImage, in an empty profile with nothing downloaded, narrates a
@@ -232,22 +232,18 @@ jobs:
           awk '/passages with word timing:/ { sub(/\r$/, ""); ok = ($NF > 0 && $(NF-2) == $NF) } END { exit ok ? 0 : 1 }' narrate.txt
           ! grep -q "No layout model is installed" narrate.txt
 
-      # For information, never failing: what the carried layout model makes of the note and of a
-      # synthetic two-column page on this runner's processor (blocks by kind, passages planned).
-      # The INT8 model's blocks depend on the processor: on a runner without VNNI the note's three
-      # display equations were not found and the synthetic page planned to nothing (ADR-0019).
-      - name: Layout model on this runner
-        if: always()
-        continue-on-error: true
+      # The carried layout model reads the same on a processor without VNNI, which this runner's
+      # usually is: an INT8 model can saturate there, and Docling Heron's INT8 file then found no
+      # equation or caption at all (ADR-0020). The note has three display equations.
+      - name: The layout model finds the note's equations on this processor
         run: |
           grep -m1 "model name" /proc/cpuinfo
           grep -o -w -E "avx2|avx512f|avx512_vnni|avx_vnni" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
-          dotnet build tools/RailNarrator.Smoke -c Release >/dev/null
           dotnet build tools/RailNarrator.OrderSurvey -c Release >/dev/null
-          tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke fixture twocol "$RUNNER_TEMP/twocol.pdf"
-          model=$(echo dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/layout/docling-layout-heron-int8.onnx)
-          tools/RailNarrator.OrderSurvey/bin/Release/net10.0/rail-narrator-order-survey heron "$model" "$RUNNER_TEMP/survey.json" \
-            "$RUNNER_TEMP/twocol.pdf" site/samples/smoothing-note.pdf
+          model=$(echo dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/layout/PP-DocLayoutV4-int8.onnx)
+          tools/RailNarrator.OrderSurvey/bin/Release/net10.0/rail-narrator-order-survey pp-doclayout-v4 "$model" "$RUNNER_TEMP/survey.json" \
+            --script-dir "$RUNNER_TEMP/survey" site/samples/smoothing-note.pdf
+          test "$(grep -c '^\[DisplayMath' "$RUNNER_TEMP/survey/smoothing-note.txt")" = 3
 
       - name: Upload packages
         uses: actions/upload-artifact@v7

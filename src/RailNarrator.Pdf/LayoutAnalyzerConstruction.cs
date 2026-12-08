@@ -17,7 +17,7 @@ public sealed record LayoutDevice(string Id, string Description, string? Fallbac
 }
 
 /// <summary>
-/// Builds layout analyzers (Docling Heron or PP-DocLayoutV3) on the CPU or on a GPU through
+/// Builds layout analyzers (PP-DocLayoutV4, Docling Heron or PP-DocLayoutV3) on the CPU or on a GPU through
 /// RailReaderCore's WebGPU plugin, with Core's <see cref="LayoutAnalyzerFactory"/>.
 /// </summary>
 /// <remarks>
