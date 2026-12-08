@@ -95,11 +95,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _services.Settings.BackgroundWriteFailed += OnPreferenceWriteFailed;
         _services.Coordinator.SegmentResolved += OnSegmentResolved;
         if (_services.MathResolver is { } maths) maths.EndpointProblem += OnMathsEndpointProblem;
-        if (_services.Kokoro is { } kokoro)
-        {
-            kokoro.Initialised += OnKokoroDeviceSettled;
-            kokoro.FellBackToCpu += OnKokoroFellBack;
-        }
         _services.Coordinator.ActiveCueChanged += OnActiveCueChanged;
         _services.Coordinator.FollowRequested += OnFollowRequested;
 
@@ -152,7 +147,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DismissNotice = new RelayCommand(CloseNotice);
         TestMathEndpoint = new RelayCommand(() => TestMathEndpointAsync(), () => !Busy, OnCommandError);
         TestVisionEndpoint = new RelayCommand(() => TestVisionEndpointAsync(), () => !Busy, OnCommandError);
-        DownloadKokoroModel = new RelayCommand(() => ConfirmDownload(ModelManifest.KokoroFp16), () => !Busy && !KokoroModelInstalled, OnCommandError);
         DownloadLayoutModel = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeronInt8), () => !Busy && !LayoutModelInstalled, OnCommandError);
         DownloadLayoutModelGpu = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeron), () => !Busy && !LayoutModelGpuInstalled, OnCommandError);
         // The vocabulary first: the model is of no use without it, and it is the small one.
@@ -2322,11 +2316,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             // The coordinator advances its generation token so a synthesis still in flight for the old
             // voice is discarded rather than played over the new one.
             RunObserved(Coordinator.SetVoiceAsync(id), "Could not change voice");
-            // The Kokoro, Phonon and speech-server voices are free preferences, kept apart so switching engines keeps
+            // The Phonon and speech-server voices are free preferences, kept apart so switching engines keeps
             // both. The ZONOS3 speaker id also decides whether that provider is registered at all, so
             // it stays a deliberate settings-file choice.
-            if (!_choosingVoiceForReader && _voiceProviderId == "kokoro")
-                PersistPreference(s => s with { KokoroVoiceId = id });
             if (!_choosingVoiceForReader && _voiceProviderId == PhononTtsProvider.Id)
                 PersistPreference(s => s with { PhononVoiceId = id });
             if (!_choosingVoiceForReader && _voiceProviderId == OpenAiSpeechTtsProvider.Id)
@@ -2378,25 +2370,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         ? "PP-FormulaNet_plus-M, on the CPU"
         : _services.CurrentSettings.UseFormulaModel ? "not installed" : "switched off";
 
-    /// <summary>Kokoro has loaded: say where it runs, and why not on the GPU when that was wanted.</summary>
-    private void OnKokoroDeviceSettled() => Dispatcher.UIThread.Post(() =>
-    {
-        OnPropertyChanged(nameof(SpeechProviderSummary));
-        if (_services.Kokoro?.GpuFallbackReason is { } reason) Notes.Add(reason);
-    });
-
-    /// <summary>A GPU clip was not real audio: synthesis moved to the CPU for the rest of the run.</summary>
-    private void OnKokoroFellBack(string reason) => Dispatcher.UIThread.Post(() =>
-    {
-        OnPropertyChanged(nameof(SpeechProviderSummary));
-        Notes.Add($"Kokoro moved to the CPU: {reason}");
-    });
-
     public string SpeechProviderSummary
         => string.Join(", ", _services.SpeechProviders.RegisteredIds.Select(id =>
-            (id == "kokoro" && _services.Kokoro is { } k
-                ? k.GpuDevice is { } gpu ? $"kokoro on {gpu} (WebGPU)" : "kokoro on the CPU"
-                : id == PhononTtsProvider.Id ? "phonon on the CPU" : id)
+            (id == PhononTtsProvider.Id ? "phonon on the CPU" : id)
             + (id == _services.SpeechProvider.ProviderId ? " (in use)" : "")));
 
     /// <summary>The layout analyzer and its device. Fixed for the run: the backend is built once at startup.</summary>
@@ -2432,7 +2408,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public RelayCommand TestMathEndpoint { get; }
     public RelayCommand TestVisionEndpoint { get; }
-    public RelayCommand DownloadKokoroModel { get; }
 
     /// <summary>Docling Heron INT8, the layout model on the CPU.</summary>
     public RelayCommand DownloadLayoutModel { get; }
@@ -2444,9 +2419,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand DownloadFormulaModel { get; }
 
     /// <summary>
-    /// Phonon's model and 25 voices (ADR-0009), into the folder the application reads them from.
-    /// Offered only where Phonon's runtime is present: beside the application in a release, or
-    /// where tools/setup-phonon.sh put it.
+    /// Phonon's model and 25 voices (ADR-0009), into the reader's own folder. A release carries
+    /// them, so this is for a build without them. Offered only where Phonon's runtime is present:
+    /// beside the application in a release, or where tools/setup-phonon.sh put it.
     /// </summary>
     public RelayCommand DownloadPhonon { get; }
 
@@ -2458,14 +2433,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     // Models menu looks again as it opens, and a download looks again when it ends (RefreshModelMenu).
 
     private readonly record struct ModelPresence(
-        bool Kokoro, bool Layout, bool LayoutGpu, bool Formula, bool PhononRuntime, bool Phonon);
+        bool Layout, bool LayoutGpu, bool Formula, bool PhononRuntime, bool Phonon);
 
     private ModelPresence? _modelsInstalled;
 
     private ModelPresence InstalledModels => _modelsInstalled ??= ProbeModels();
 
     private ModelPresence ProbeModels() => new(
-        Kokoro: File.Exists(_services.CurrentSettings.KokoroModelPath ?? _services.Models.PathFor(ModelManifest.KokoroFp16)),
         Layout: LayoutFileInstalled(ModelManifest.LayoutHeronInt8),
         LayoutGpu: LayoutFileInstalled(ModelManifest.LayoutHeron),
         Formula: File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
@@ -2473,15 +2447,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         PhononRuntime: File.Exists(ServiceRegistry.PhononPaths(_services.CurrentSettings).Library),
         Phonon: PhononModel.IsInstalled(PhononModelDirectory));
 
-    private bool KokoroModelInstalled => InstalledModels.Kokoro;
-
     private bool LayoutModelInstalled => InstalledModels.Layout;
 
     private bool LayoutModelGpuInstalled => InstalledModels.LayoutGpu;
 
-    /// <summary>The layout resolver also reads RailReader2's models directory (ADR-0008).</summary>
-    private bool LayoutFileInstalled(ModelAsset asset)
-        => File.Exists(_services.Models.PathFor(asset)) || File.Exists(Path.Combine(XdgPaths.RailReader2Models, asset.FileName));
+    /// <summary>The layout resolver also reads RailReader2's models directory (ADR-0008) and the folder a release carries.</summary>
+    private static bool LayoutFileInstalled(ModelAsset asset)
+        => LayoutModelResolver.DefaultDirectories.Any(d => File.Exists(Path.Combine(d, asset.FileName)));
 
     private bool FormulaModelInstalled => InstalledModels.Formula;
 
@@ -2495,8 +2467,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         => installed ? $"{name}: installed" : download;
 
     // Short, as the menu has a maximum width and clips a longer header; the full name is in the tooltip.
-    public string DownloadKokoroModelHeader => ModelMenuHeader(KokoroModelInstalled,
-        $"Download _Kokoro speech model ({ModelManifest.KokoroFp16.HumanSize})…", "Kokoro speech model");
 
     public string DownloadLayoutModelHeader => ModelMenuHeader(LayoutModelInstalled,
         $"Download _layout model ({ModelManifest.LayoutHeronInt8.HumanSize})…", "Layout model");
@@ -2518,13 +2488,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var installed = ProbeModels();
         if (installed == _modelsInstalled) return;
         _modelsInstalled = installed;
-        OnPropertyChanged(nameof(DownloadKokoroModelHeader));
         OnPropertyChanged(nameof(DownloadLayoutModelHeader));
         OnPropertyChanged(nameof(DownloadLayoutModelGpuHeader));
         OnPropertyChanged(nameof(DownloadFormulaModelHeader));
         OnPropertyChanged(nameof(DownloadPhononHeader));
         DownloadPhonon.RaiseCanExecuteChanged();
-        DownloadKokoroModel.RaiseCanExecuteChanged();
         DownloadLayoutModel.RaiseCanExecuteChanged();
         DownloadLayoutModelGpu.RaiseCanExecuteChanged();
         DownloadFormulaModel.RaiseCanExecuteChanged();
@@ -3774,7 +3742,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RegenerateMaths.RaiseCanExecuteChanged();
         TestMathEndpoint.RaiseCanExecuteChanged();
         TestVisionEndpoint.RaiseCanExecuteChanged();
-        DownloadKokoroModel.RaiseCanExecuteChanged();
         DownloadLayoutModel.RaiseCanExecuteChanged();
         DownloadLayoutModelGpu.RaiseCanExecuteChanged();
         DownloadFormulaModel.RaiseCanExecuteChanged();
@@ -3821,11 +3788,6 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _savedNarration?.Dispose();
         _services.Coordinator.ActiveCueChanged -= OnActiveCueChanged;
         _services.Coordinator.FollowRequested -= OnFollowRequested;
-        if (_services.Kokoro is { } kokoro)
-        {
-            kokoro.Initialised -= OnKokoroDeviceSettled;
-            kokoro.FellBackToCpu -= OnKokoroFellBack;
-        }
         await SavePositionAsync();
         KeepDraftOnLeaving();
         DetachReview();

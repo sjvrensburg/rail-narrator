@@ -3,7 +3,7 @@
   "manifestVersion": 1,
   "generatedFrom": "Measurements taken on the reference machine (Fedora 44, AMD Ryzen AI MAX+ 395, 17 Nov 2026). Sizes and digests are of files actually downloaded and used, not values copied from a web page.",
   "policy": {
-    "bundledInPackage": false,
+    "bundledInPackage": "Only the entries marked bundled: Phonon's model and voices, the INT8 layout model and the word aligner, put beside the application by the package build (packaging/common.sh), each file checked by SHA-256. A release reads aloud with nothing downloaded.",
     "fetchedImplicitly": false,
     "requiresExplicitUserApproval": true,
     "sizeAndLicenceShownBeforeDownload": true,
@@ -11,67 +11,17 @@
   },
   "assets": [
     {
-      "id": "kokoro-fp16",
-      "component": "Default speech engine (in-process Kokoro)",
-      "file": "kokoro-fp16.onnx",
-      "source": "https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/kokoro-fp16.onnx",
-      "revision": "KokoroSharpBinaries v2.0.0",
-      "bytes": 163636560,
-      "sha256": "027a25b14aef7d3ae57fd09301ebefbec868e79d55213d07e4f3af442f5ba352",
-      "licence": "Apache-2.0 (Kokoro-82M weights)",
+      "id": "phonon-31m-en",
+      "component": "Speech engine: Phonon, in process through Gradium's C library (ADR-0009)",
+      "file": "phonon-31m-en/",
+      "source": "https://huggingface.co/gradium/phonon-31m-en and https://huggingface.co/gradium/phonon-voices; the files, revisions and digests are in tools/setup-phonon.sh and PhononModel (held together by PhononModelTests)",
+      "revision": "gradium/phonon-31m-en at 92741c5b07d085ff840e26fea8ce43110b87852f; gradium/phonon-voices at da6c9ec0d47be8df5c87c730a3aa97187f3229c3",
+      "bytes": 71454489,
+      "licence": "Apache-2.0 (Gradium's phonon-31m-en and voices)",
       "required": true,
       "optional": false,
-      "notes": "fp16 ONNX export of Kokoro-82M. Verified to have NO 'durations' output, so it cannot supply native phoneme timings. Word-level highlighting of English prose comes from the word aligner (Cohere Transcribe's alignment heads, ADR-0018), which times the spoken script against this model's final trimmed PCM. Without the aligner's files, and always for equations, narration uses clip-boundary (sentence/equation) cues.",
-      "measured": {
-        "synthesisRtf": 0.11,
-        "coldStartMs": 398,
-        "outputFormat": "24000 Hz mono float32",
-        "voicesDiscovered": 157
-      }
-    },
-    {
-      "id": "kokoro-fp32",
-      "component": "Source of the WebGPU Kokoro model",
-      "file": "kokoro.onnx",
-      "source": "https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/kokoro.onnx",
-      "revision": "KokoroSharpBinaries v2.0.0",
-      "bytes": 325508342,
-      "sha256": "0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05",
-      "licence": "Apache-2.0 (Kokoro-82M weights)",
-      "required": false,
-      "optional": true,
-      "notes": "fp32 export from the same release as kokoro-fp16. Not used directly: fetched and converted only by tools/kokoro-webgpu-model.sh. Digest matches GitHub's published asset digest. On the CPU it is no faster than fp16 (RTF 1.31 vs 1.18 on the i7-12700H laptop). ADR-0007."
-    },
-    {
-      "id": "kokoro-fp32-webgpu",
-      "component": "Kokoro on the GPU through WebGPU (optional)",
-      "file": "kokoro-fp32-webgpu.onnx",
-      "source": "derived from kokoro-fp32 by tools/kokoro-webgpu-model.sh (tools/kokoro_int32_tokens.py, onnx 1.20.1)",
-      "revision": "kokoro-fp32 with the 'tokens' input taken as int32 and cast to int64 in the graph",
-      "bytes": 325508425,
-      "sha256": "c2a6bfb65778efa324ffe575d54baabed0bd568bf6d65310998e0c5ccbe628db",
-      "licence": "Apache-2.0 (Kokoro-82M weights)",
-      "required": false,
-      "optional": true,
-      "notes": "Made locally, never downloaded; the digest is the tool's output, identical on two runs. The WebGPU plugin aborts the process on Kokoro's int64 'tokens' input, and the fp16 export gives NaN samples on WebGPU, hence fp32 with int32 tokens. Used when KokoroAcceleration is Auto and a WebGPU device is found. ADR-0007.",
-      "measured": {
-        "synthesisRtf": 0.3,
-        "device": "NVIDIA RTX A2000 8 GB Laptop GPU through WebGPU (Vulkan), i7-12700H laptop, 18 Nov 2026",
-        "warmUpSeconds": "about 8 s session build plus about 6 s first-clip shader compilation"
-      }
-    },
-    {
-      "id": "kokoro-voices",
-      "component": "Kokoro voice vectors",
-      "file": "voices/",
-      "source": "nuget://KokoroSharp/0.8.4/content/voices",
-      "revision": "KokoroSharp 0.8.4",
-      "bytes": 82837504,
-      "sha256": null,
-      "licence": "Apache-2.0",
-      "required": true,
-      "optional": false,
-      "notes": "61 .npy voice files shipped inside the KokoroSharp NuGet package. Not downloaded separately. PackageReference does not copy a package's 'content' folder to the output directory, so KokoroProviderSettings.LocatePackageVoices() resolves them from the global packages cache; override with KokoroVoicesDirectory."
+      "bundled": true,
+      "notes": "29 files: the model (model.q8.gguf, config.json, tokenizer.json, default-voice.safetensors) and 25 British and American voices. A release carries them in phonon-31m-en/ beside the application; a reader's own copy in the data directory (Models and endpoints > Download Phonon speech model, or tools/setup-phonon.sh) is used before it when whole (PhononModel.Locate). The runtime, libptts_ffi.so or ptts_ffi.dll, is code built by the package build from xn-ptts at a pinned commit."
     },
     {
       "id": "cohere-word-aligner",
@@ -181,17 +131,44 @@
       "notes": "Copied beside the application by the package's buildTransitive target, so recognition of Latin-script scans works with no extra download. Recognition quality depends on raster resolution; the extraction pipeline requests 1920px when OCR is on and reports sparse coverage rather than treating an empty transcript as success."
     },
     {
+      "id": "heron-int8",
+      "component": "Layout model: Docling Heron with an INT8 backbone, for the CPU (ADR-0008)",
+      "file": "docling-layout-heron-int8.onnx",
+      "source": "https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx/resolve/main/docling-layout-heron-int8.onnx (RailReaderCore LayoutModelRegistry.HeronInt8)",
+      "revision": "Docling Heron INT8 backbone",
+      "bytes": 69498410,
+      "sha256": "087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364",
+      "licence": "Apache-2.0 (Docling model)",
+      "required": false,
+      "optional": true,
+      "bundled": true,
+      "notes": "A release carries it in layout/ beside the application (tools/fetch-layout-model.sh, held to ModelManifest.LayoutHeronInt8 by LayoutBundleTests); the reader's models directory and RailReader2's are looked in first. Supplies block roles, so narration skips running headers, footers, page numbers, footnotes and figures, announces tables and algorithms instead of reading their cells, and takes display formulas from the model rather than geometry. Reading order is Core's XY-cut++."
+    },
+    {
+      "id": "heron",
+      "component": "Layout model: Docling Heron FP32, for a GPU through WebGPU (ADR-0006, ADR-0008)",
+      "file": "docling-layout-heron.onnx",
+      "source": "https://huggingface.co/docling-project/docling-layout-heron-onnx/resolve/main/model.onnx (RailReaderCore LayoutModelRegistry.Heron); downloaded only from Models and endpoints > Download layout model for the GPU",
+      "revision": "Docling Heron FP32",
+      "bytes": 171220471,
+      "sha256": "59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a",
+      "licence": "Apache-2.0 (Docling model)",
+      "required": false,
+      "optional": true,
+      "notes": "Not bundled. With it installed the layout model runs on the GPU; without it the bundled INT8 file runs on the CPU."
+    },
+    {
       "id": "pp-doclayout-v3",
-      "component": "Semantic layout model (block roles incl. display maths)",
+      "component": "Layout model: PP-DocLayoutV3, the older choice (model-supplied reading order)",
       "file": "PP-DocLayoutV3.onnx",
-      "source": "https://huggingface.co/stefanj0/PP-DocLayoutV3-ONNX/resolve/main/PP-DocLayoutV3.onnx (RailReaderCore LayoutModelRegistry); downloaded only from Models and endpoints > Download layout model",
+      "source": "https://huggingface.co/stefanj0/PP-DocLayoutV3-ONNX/resolve/main/PP-DocLayoutV3.onnx (RailReaderCore LayoutModelRegistry)",
       "revision": "PP-DocLayoutV3",
       "bytes": 130502049,
       "sha256": "d24809294b2f9f1a9a2767043a64df2714b66e5be056887be2233d1117d784f6",
       "licence": "Apache-2.0 (PaddlePaddle model)",
       "required": false,
       "optional": true,
-      "notes": "Used automatically once installed in the models directory (or set LayoutModelPath). Supplies block roles, so narration skips running headers, footers, page numbers, footnotes, references and figures, announces tables and algorithms instead of reading their cells, and takes display formulas from the model rather than geometry. Without it the model-free TextLayoutAnalyzer labels every block as text and those features fall back to geometric heuristics."
+      "notes": "Not bundled. Used when chosen in Settings (LayoutAnalyzer pp-doclayout-v3) or when no Heron file is found; installed in the models directory (or set LayoutModelPath). Has a reference class, which Heron lacks (ReferenceSections supplies it there)."
     },
     {
       "id": "pp-formulanet-plus-m",

@@ -1,6 +1,6 @@
 # ADR-0009: Phonon as a second speech engine
 
-**Status:** accepted · **Date:** 2026-11-19 · **Amends:** ADR-0002 (Kokoro default, ZONOS3 alternative)
+**Status:** accepted; amended by ADR-0019 on 2026-12-08 (Phonon is the one engine in process, and a release carries its model and voices as well as its library) · **Date:** 2026-11-19 · **Amends:** ADR-0002 (Kokoro default, ZONOS3 alternative)
 
 ## Decision
 

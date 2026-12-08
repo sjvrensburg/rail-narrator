@@ -173,21 +173,20 @@ public sealed class ClipShapingTests
         // A speech server: both. Phonon: loudness only (its own pauses are long and clean). Others: nothing, not wrapped.
         Assert.Equal(ClipShape.Default.Revision, ClipShape.For(null, null, 200, OpenAiSpeechTtsProvider.Id)!.Revision);
         Assert.Equal(ClipShape.LoudnessOnly.Revision, ClipShape.For(null, null, 500, PhononTtsProvider.Id)!.Revision);
-        Assert.Null(ClipShape.For(null, null, 500, SpeechProviderIds.Kokoro));
         Assert.Null(ClipShape.For(null, null, 500, SpeechProviderIds.Zonos));
 
         // The reader's choice holds for any engine.
         Assert.Null(ClipShape.For(false, false, 200, OpenAiSpeechTtsProvider.Id));
         Assert.Null(ClipShape.For(false, null, 500, PhononTtsProvider.Id));
-        var kokoro = ClipShape.For(true, true, 350, SpeechProviderIds.Kokoro)!;
-        Assert.Equal(-23, kokoro.TargetLufs);
-        Assert.Equal(TimeSpan.FromMilliseconds(350), kokoro.MinPauseAfterOrDefault);
+        var zonos = ClipShape.For(true, true, 350, SpeechProviderIds.Zonos)!;
+        Assert.Equal(-23, zonos.TargetLufs);
+        Assert.Equal(TimeSpan.FromMilliseconds(350), zonos.MinPauseAfterOrDefault);
 
-        var levelOnly = ClipShape.For(true, false, 200, SpeechProviderIds.Kokoro)!;
+        var levelOnly = ClipShape.For(true, false, 200, SpeechProviderIds.Zonos)!;
         Assert.False(levelOnly.ShapeEnds);
         Assert.Contains("ends-as-made", levelOnly.Revision);
 
-        var joinsOnly = ClipShape.For(false, true, 200, SpeechProviderIds.Kokoro)!;
+        var joinsOnly = ClipShape.For(false, true, 200, SpeechProviderIds.Zonos)!;
         Assert.Null(joinsOnly.TargetLufs);
         Assert.Equal(TimeSpan.FromMilliseconds(10), joinsOnly.FadeOrDefault);
     }
@@ -208,7 +207,7 @@ public sealed class ClipShapingTests
         Assert.NotEqual(0f, Floats(shaped.Pcm)[^1]);
     }
 
-    /// <summary>An engine with timings of its own, as Phonon and Kokoro return them.</summary>
+    /// <summary>An engine with timings of its own, as a provider may return them.</summary>
     private sealed class TimedEngine(float[] clip, IReadOnlyList<TimedCue> timings) : ITtsProvider
     {
         public string ProviderId => "timed";

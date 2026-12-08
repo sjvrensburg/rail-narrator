@@ -7,9 +7,10 @@
 # cross-publishes the .NET part only, which is enough to check the publish, and leaves a release
 # without audio unless PORTAUDIO_DLL names a portaudio.dll built elsewhere.
 #
-# Like the Linux archive: self-contained, and speech, layout and formula models are NOT included
-# (they are downloaded on explicit approval at runtime, see docs/model-manifest.json); the word
-# alignment model is (ADR-0018; WITH_ALIGNER and ALIGNER_DIR in packaging/common.sh). ffmpeg is never included either:
+# Like the Linux archive: self-contained, with what reading aloud needs (Phonon's model and voices,
+# the layout model, the word aligner: add_bundled_models in packaging/common.sh, with WITH_MODELS
+# and ALIGNER_DIR). The formula model is NOT included (it is downloaded on explicit approval at
+# runtime, see docs/model-manifest.json). ffmpeg is never included either:
 # it is a separate program the reader installs, used only to export an audiobook.
 #
 # Environment:
@@ -93,10 +94,10 @@ if [[ "${WITH_PHONON:-auto}" != "no" && $ON_WINDOWS == 1 ]] && command -v cargo 
 elif [[ "${WITH_PHONON:-auto}" == "yes" ]]; then
   echo "WITH_PHONON=yes needs Windows with a Rust toolchain (cargo)." >&2; exit 1
 else
-  echo "==> No Phonon runtime in this folder (tools/setup-phonon.sh, run from Git Bash, builds it)."
+  echo "==> No Phonon runtime in this folder, so it cannot speak (tools/setup-phonon.sh, run from Git Bash, builds it)."
 fi
 
-add_word_aligner "$STAGE"
+add_bundled_models "$STAGE"
 
 cat > "$STAGE/NATIVE-DEPENDENCIES.txt" <<'TXT'
 Native libraries Rail Narrator uses on Windows.
@@ -106,18 +107,21 @@ Bundled in this folder
                       (licenses/portaudio.txt).
   pdfium.dll          PDF rendering (RailReader.Core.Pdfium).
   libSkiaSharp.dll    Drawing (SkiaSharp).
-  onnxruntime*.dll    Layout, OCR, Kokoro and the formula model (ONNX Runtime), with its
+  onnxruntime*.dll    Layout, OCR, word alignment and the formula model (ONNX Runtime), with its
                       WebGPU plugin and Direct3D 12 (dxcompiler.dll, D3D12\) for the GPU.
   ptts_ffi.dll        Phonon's runtime, MIT OR Apache-2.0, when the release was built with Rust.
-  voices\*.npy        Kokoro's 54 voices, 27 MB, Apache-2.0 (from KokoroSharp's package). The
-                      Kokoro model they belong to is not bundled.
-  cohere-aligner\     The word alignment model, 231 MB, Apache-2.0: the alignment heads of
-                      Cohere Transcribe 2 Nano (NOTICE.md beside them), which time each word
-                      of any voice for word-by-word highlighting.
 
-Downloaded on explicit user approval (never bundled, never fetched implicitly)
-  Kokoro ONNX model, layout models, formula model: see Models and endpoints in Settings.
-  Phonon model and voices: install-phonon.sh, run from Git Bash (needs curl).
+Bundled models (all Apache-2.0; licenses\Apache-2.0.txt)
+  phonon-31m-en\      Phonon: Gradium's speech model and 25 British and American voices, 70 MB.
+  layout\             The layout model, Docling Heron with an INT8 backbone, 69 MB: headings,
+                      figures, tables and equations, so the reading skips what it should.
+  cohere-aligner\     The word alignment model, 231 MB: the alignment heads of Cohere
+                      Transcribe 2 Nano (NOTICE.md beside them), which time each word of any
+                      voice for word-by-word highlighting.
+
+Downloaded on explicit user approval (never fetched implicitly)
+  The formula model (594 MB) and the layout model for a GPU (164 MB): Models and endpoints,
+  in the app.
 
 Not bundled, installed by you if wanted
   ffmpeg              Only to export an audiobook (M4B). Install it, for example with
@@ -133,10 +137,8 @@ Narrate or export from a terminal:  rail-narrator-cli.exe narrate file.pdf
 Settings:      %APPDATA%\\rail-narrator
 Models, cache: %LOCALAPPDATA%\\rail-narrator
 
-Speech models are not included. Get a voice first:
-  Kokoro: Models and endpoints > Download Kokoro speech model, in the app; or
-  Phonon: install-phonon.sh, run from Git Bash (about 70 MB; needs curl).
-Each download shows its size and licence before anything is fetched.
+It reads aloud as it is: the voice, the layout model and the word aligner are included.
+For maths read for meaning, choose a language model in Settings > Maths.
 
 Licence: LICENSE (MIT); bundled components: THIRD-PARTY-NOTICES.txt.
 

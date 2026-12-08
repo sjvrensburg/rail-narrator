@@ -57,6 +57,36 @@ public sealed class PhononModelTests : IDisposable
         Assert.EndsWith(Path.Combine("rail-narrator", "phonon", "phonon-31m-en"), PhononModel.DefaultDirectory);
     }
 
+    /// <summary>
+    /// A release carries the model beside the application; a reader's own copy, when whole, is
+    /// used before it, and with neither the reader's folder is named, where a download would go.
+    /// </summary>
+    [Fact]
+    public void TheModelUsed_IsTheReadersOwnWhenWhole_ElseTheOneAReleaseCarries()
+    {
+        string own = Path.Combine(_dir, "own"), bundled = Path.Combine(_dir, "bundled");
+        void Fill(string directory)
+        {
+            Directory.CreateDirectory(Path.Combine(directory, "voices"));
+            foreach (var asset in PhononModel.Assets) File.WriteAllText(Path.Combine(directory, asset.FileName), "x");
+            PhononModel.WriteVoiceIndex(directory);
+        }
+
+        Assert.Equal(own, PhononModel.Locate(own, bundled));   // neither: where a download would put it
+
+        Fill(bundled);
+        Assert.Equal(bundled, PhononModel.Locate(own, bundled));
+
+        // Half a download in the reader's folder does not hide the model the release carries.
+        Directory.CreateDirectory(own);
+        File.WriteAllText(Path.Combine(own, "config.json"), "x");
+        Assert.Equal(bundled, PhononModel.Locate(own, bundled));
+
+        Fill(own);
+        Assert.Equal(own, PhononModel.Locate(own, bundled));
+        Assert.EndsWith("phonon-31m-en", PhononModel.BundledDirectory);
+    }
+
     [Fact]
     public void TheVoiceListIsWhatTheSetupScriptWrites_AndMarksTheInstallComplete()
     {

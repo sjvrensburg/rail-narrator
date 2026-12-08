@@ -95,15 +95,12 @@
 
         <!-- ================= 1. a voice ================= -->
         <StackPanel IsVisible="{Binding IsVoiceStep}" Spacing="2">
-          <TextBlock Classes="lead" Text="Rail Narrator reads aloud with a speech model that runs on this computer. None comes with it: choose one, and it is downloaded once." />
+          <TextBlock Classes="lead" Text="{Binding VoiceLead}" />
 
           <RadioButton GroupName="Voice" IsChecked="{Binding IsPhonon}" IsEnabled="{Binding PhononAvailable}" Content="{Binding PhononTitle}" />
-          <TextBlock Classes="about" Text="Fast, with 25 British and American voices. Each word is highlighted as it is spoken." />
+          <TextBlock Classes="about" Text="Fast, with 25 British and American voices." />
           <TextBlock Classes="about" IsVisible="{Binding PhononUnavailable}"
                      Text="Not available here: this copy of Rail Narrator does not carry Phonon's runtime. A release does." />
-
-          <RadioButton GroupName="Voice" IsChecked="{Binding IsKokoro}" Content="{Binding KokoroTitle}" />
-          <TextBlock Classes="about" Margin="28,0,0,10" Text="Another set of voices. Slower than Phonon." />
 
           <RadioButton GroupName="Voice" IsChecked="{Binding IsNoVoice}" Content="{Binding NoVoiceTitle}" />
           <TextBlock Classes="about" Text="{Binding NoVoiceText}" />

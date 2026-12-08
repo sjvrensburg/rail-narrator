@@ -8,27 +8,25 @@ half: running the real models, the real GUI and the real audio path. All the mea
 
 | Thing | Where it came from | Setting / variable |
 |---|---|---|
-| Phonon TTS (the automatic choice when installed; ADR-0009) | `tools/setup-phonon.sh` (needs git and cargo; builds Gradium's C library, fetches the model and voices into `~/.local/share/rail-narrator/phonon`) | `SpeechProviderId: "auto"` (default), `PhononLibraryPath`, `PhononModelDirectory`, `PhononVoiceId`; tests: `RAIL_NARRATOR_PHONON_DIR` |
-| Kokoro TTS (`kokoro-fp16.onnx`) | `docs/model-manifest.json` | `KokoroModelPath`, or `~/.local/share/rail-narrator/models/kokoro-fp16.onnx`; tests: `RAIL_NARRATOR_KOKORO_MODEL` |
-| Docling Heron layout model (default; ADR-0008) | Models menu, or RailReader2's downloads in `~/.config/railreader2/models` (found there automatically) | `LayoutAnalyzer: "heron"` or automatic; tests: `RAIL_NARRATOR_HERON_MODEL` (INT8), `RAIL_NARRATOR_HERON_GPU_MODEL` (FP32) |
+| Phonon TTS (the speech engine; ADR-0009; a release carries its library, model and voices) | `tools/setup-phonon.sh` (needs git and cargo; builds Gradium's C library, fetches the model and voices into `~/.local/share/rail-narrator/phonon`) | `SpeechProviderId: "auto"` (default), `PhononLibraryPath`, `PhononModelDirectory`, `PhononVoiceId`; tests: `RAIL_NARRATOR_PHONON_DIR` |
+| Docling Heron layout model (default; ADR-0008; a release carries the INT8 file) | `bash tools/fetch-layout-model.sh` or the Models menu (into `~/.local/share/rail-narrator/models`), or RailReader2's downloads in `~/.config/railreader2/models` (found there automatically) | `LayoutAnalyzer: "heron"` or automatic; tests: `RAIL_NARRATOR_HERON_MODEL` (INT8), `RAIL_NARRATOR_HERON_GPU_MODEL` (FP32) |
 | PP-DocLayoutV3 layout model (`.onnx`) | RailReader2's model download (was at `~/.config/railreader2/models/PP-DocLayoutV3.onnx`) | `LayoutAnalyzer: "pp-doclayout-v3"`, `LayoutModelPath`; tests: `RAIL_NARRATOR_LAYOUT_MODEL` |
 | A multimodal LLM behind an OpenAI-compatible endpoint | llama.cpp `llama-server` (Vulkan build), loading `Ornith-1.5-35B-Q4_K_M.gguf` with `--mmproj mmproj-Ornith-1.5-35B-A3B-f16.gguf --jinja --parallel 1 --ctx-size 131072 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 --alias ornith-1.5-35b-a3b --port 8088`. `--jinja` is needed for the thinking switch (`chat_template_kwargs.enable_thinking`) and `--mmproj` for page images | `MathLlmBaseUrl`, `MathLlmModel`, `MathLlmThinking` |
 | Claude, in place of that endpoint (optional; ADR-0010) | An Anthropic API key, or a profile from `ant auth login`. Each passage with maths is sent to Anthropic | `MathLlmProvider: "Anthropic"` (and `VlmProvider` for the vision model); `MathLlmModel` empty means `claude-opus-5-5`; `MathLlmBaseUrl` only for a gateway; tests: `RN_CLAUDE_INTEGRATION=1` (five tests, a few small paid requests), optionally `RN_CLAUDE_MODEL` |
 | The formula model, PP-FormulaNet_plus-M (optional; ADR-0011) | Models and endpoints ▸ Download formula model, or the two files from `opendatalab/MinerU-4_models_onnx` (`docs/model-manifest.json` has the pinned URLs and digests) put in `~/.local/share/rail-narrator/models` | `UseFormulaModel` (default on), `MathLlmEvidence: "Both"` (default), `"Image"` or `"Formula"`, `FormulaModelPath`, `FormulaModelConfigPath`; tests: `RAIL_NARRATOR_FORMULA_MODEL` |
 | The word aligner's files (231 MB; ADR-0018; a release carries them) | `bash tools/fetch-word-aligner.sh` (into `~/.local/share/rail-narrator/models/cohere-aligner`) | `WordHighlighting` (default on); tests: `RAIL_NARRATOR_ALIGNER_MODEL` |
 | `libportaudio.so.2` | distro package | — |
-| WebGPU Kokoro model (optional) | `bash tools/kokoro-webgpu-model.sh` (downloads the fp32 export, converts it; ADR-0007) | `KokoroAcceleration: "Auto"` (default), `KokoroGpuModelPath`; tests: `RN_WEBGPU_INTEGRATION=1` with `RAIL_NARRATOR_KOKORO_MODEL` and `RAIL_NARRATOR_KOKORO_GPU_MODEL` |
 | A WebGPU-capable GPU (optional) | Vulkan loader (`libvulkan.so.1`) and driver; the plugin is bundled | `LayoutAcceleration: "Auto"` (default) or `"Cpu"`; tests: `RN_WEBGPU_INTEGRATION=1` with the layout model |
 
-Models are never downloaded implicitly, and none but the word aligner's files is bundled. Copy them, or download them on
-purpose.
+Models are never downloaded implicitly. A release carries Phonon's model, the INT8 layout model and
+the word aligner's files; a build from the source code has none of them until they are copied or
+downloaded on purpose.
 
 An example `settings.json` (in `$XDG_CONFIG_HOME/rail-narrator/`). The setting names are the
 properties of `RailNarratorSettings` in `src/RailNarrator.Infrastructure/Storage.cs`:
 
 ```json
 {
-  "KokoroModelPath": "/path/to/kokoro-fp16.onnx",
   "LayoutAnalyzer": "pp-doclayout-v3",
   "LayoutModelPath": "/path/to/PP-DocLayoutV3.onnx",
   "MathLlmBaseUrl": "http://127.0.0.1:8088/v1",
@@ -148,10 +146,12 @@ standard input and answers each line as it arrives, so another program can keep 
   at a scratch directory with its own `settings.json`, so the user's real settings and caches
   are untouched.
 - **The set-up window.** A profile in which nothing can speak opens the set-up window, not the
-  main window. Start with `RN_SKIP_SETUP=1` to go straight to the main window, or name a speech
-  model in `settings.json`. To test set-up itself as a release shows it, put `libptts_ffi.so`
-  (from a release, or `tools/setup-phonon.sh`) beside the built application: without Phonon's
-  runtime the window offers Kokoro only. `HTTPS_PROXY=http://127.0.0.1:9` makes its downloads fail.
+  main window. Start with `RN_SKIP_SETUP=1` to go straight to the main window. A release can
+  always speak, so there the window is reached from Help ▸ Set up Rail Narrator… only. To test
+  the window's downloads, put `libptts_ffi.so` (from a release, or `tools/setup-phonon.sh`)
+  beside the built application, with no `phonon-31m-en/` beside it and none in the profile:
+  without Phonon's runtime the window has no voice to offer.
+  `HTTPS_PROXY=http://127.0.0.1:9` makes its downloads fail.
 - **Title-bar buttons.** The nested compositor draws them, so XTEST clicks do not reach them:
   close a window as its button would with `wlrctl toplevel close title:"…"`.
 - **Audio.** Record with `parecord -d <sink>.monitor --latency-msec=20 --raw`. Without the latency

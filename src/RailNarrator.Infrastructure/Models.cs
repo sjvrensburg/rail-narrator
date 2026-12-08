@@ -41,9 +41,11 @@ public sealed record ModelAsset(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Models are never bundled in the application package and never fetched implicitly. The UI shows
+/// The application never fetches a model implicitly. The UI shows
 /// <see cref="ModelAsset.HumanSize"/> and the licence before a download starts, and a user approves
-/// each one. Downloading a whole model repository when one file is needed is exactly the kind of
+/// each one. A release carries what reading aloud needs (Phonon's model, the INT8 layout model, the
+/// word aligner) in folders beside the application, put there by the package build and read after
+/// the reader's own directories; everything else here is downloaded only when asked for. Downloading a whole model repository when one file is needed is exactly the kind of
 /// surprise this avoids.
 /// </para>
 /// <para>
@@ -53,64 +55,6 @@ public sealed record ModelAsset(
 /// </remarks>
 public static class ModelManifest
 {
-    /// <summary>Kokoro ONNX weights used by the default in-process provider.</summary>
-    public static ModelAsset KokoroFp16 { get; } = new(
-        Id: "kokoro-fp16",
-        Description: "Kokoro-82M text-to-speech model, fp16 ONNX export. Default speech engine.",
-        Url: "https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/kokoro-fp16.onnx",
-        Revision: "KokoroSharpBinaries v2.0.0",
-        Bytes: 163_636_560,
-        Sha256: "027a25b14aef7d3ae57fd09301ebefbec868e79d55213d07e4f3af442f5ba352",
-        Licence: "Apache-2.0 (model weights); KokoroSharp runtime MIT",
-        Required: true,
-        FileName: "kokoro-fp16.onnx");
-
-    /// <summary>
-    /// The fp32 Kokoro export from the same release. Not used directly: it is the source of
-    /// <see cref="KokoroWebGpu"/>, fetched only by <c>tools/kokoro-webgpu-model.sh</c>.
-    /// </summary>
-    public static ModelAsset KokoroFp32 { get; } = new(
-        Id: "kokoro-fp32",
-        Description: "Kokoro-82M text-to-speech model, fp32 ONNX export. Source of the WebGPU model.",
-        Url: "https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/kokoro.onnx",
-        Revision: "KokoroSharpBinaries v2.0.0",
-        Bytes: 325_508_342,
-        Sha256: "0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05",
-        Licence: "Apache-2.0 (model weights)",
-        Required: false,
-        FileName: "kokoro.onnx");
-
-    /// <summary>
-    /// <see cref="KokoroFp32"/> with its <c>tokens</c> input taken as int32, for the WebGPU plugin,
-    /// which aborts on int64 inputs. Made locally by <c>tools/kokoro-webgpu-model.sh</c> (onnx 1.20.1),
-    /// never downloaded; the digest is that tool's output, reproduced twice. ADR-0007.
-    /// </summary>
-    public static ModelAsset KokoroWebGpu { get; } = new(
-        Id: "kokoro-fp32-webgpu",
-        Description: "Kokoro-82M, fp32 with int32 tokens, for the GPU through WebGPU. Optional.",
-        Url: "derived://kokoro-fp32/tools/kokoro-webgpu-model.sh",
-        Revision: "kokoro-fp32 (KokoroSharpBinaries v2.0.0), tokens rewritten to int32",
-        Bytes: 325_508_425,
-        Sha256: "c2a6bfb65778efa324ffe575d54baabed0bd568bf6d65310998e0c5ccbe628db",
-        Licence: "Apache-2.0 (model weights)",
-        Required: false,
-        FileName: "kokoro-fp32-webgpu.onnx");
-
-    /// <summary>
-    /// Kokoro voices. Shipped inside the KokoroSharp NuGet package rather than downloaded, because the
-    /// package already carries them and fetching a separate copy would be redundant.
-    /// </summary>
-    public static ModelAsset KokoroVoices { get; } = new(
-        Id: "kokoro-voices",
-        Description: "61 Kokoro voice vectors. Supplied by the KokoroSharp NuGet package, not downloaded separately.",
-        Url: "nuget://KokoroSharp/0.8.4/content/voices",
-        Revision: "KokoroSharp 0.8.4",
-        Bytes: 82_837_504,
-        Sha256: null,
-        Licence: "Apache-2.0",
-        Required: true,
-        FileName: "voices/");
-
     /// <summary>ZONOS3-Mini backbone. Only needed if the user selects the ZONOS3 provider.</summary>
     public static ModelAsset ZonosBackbone { get; } = new(
         Id: "zonos-backbone-ptq",
@@ -214,7 +158,7 @@ public static class ModelManifest
         Required: false,
         FileName: "PP-FormulaNet_plus-M_inference.yml");
 
-    public static IReadOnlyList<ModelAsset> All { get; } = [KokoroFp16, KokoroFp32, KokoroWebGpu, KokoroVoices, ZonosBackbone, ZonosDecoderFull, LayoutHeronInt8, LayoutHeron, LayoutPpDocV3, FormulaModel, FormulaModelConfig];
+    public static IReadOnlyList<ModelAsset> All { get; } = [ZonosBackbone, ZonosDecoderFull, LayoutHeronInt8, LayoutHeron, LayoutPpDocV3, FormulaModel, FormulaModelConfig];
 
     public static ModelAsset? Find(string id) => All.FirstOrDefault(a => a.Id == id);
 
@@ -634,17 +578,27 @@ public sealed record LayoutModelChoice(string Id, string? GpuModelPath, string C
 /// Docling Heron is preferred: RailReader2 has run it with Core's geometric reading order for months,
 /// and it is faster than PP-DocLayoutV3 on both devices. Its files follow Core's registry routing:
 /// FP32 for a GPU, the INT8 backbone for the CPU (FP32 there when INT8 is missing). Files are looked
-/// for in the application's models directory, then in RailReader2's, read only. Nothing is downloaded.
+/// for in the application's models directory, then in RailReader2's, then in the folder a release
+/// carries beside the application, all read only. Nothing is downloaded.
 /// </remarks>
 public static class LayoutModelResolver
 {
     public const string Heron = "heron";
     public const string PPDocLayoutV3 = "pp-doclayout-v3";
 
+    /// <summary>The folder beside the application in which a release carries its layout model.</summary>
+    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "layout");
+
+    /// <summary>
+    /// Where layout models are looked for, in order: the reader's own first, so a model they
+    /// installed (the FP32 export for a GPU, say) is used before the one a release carries.
+    /// </summary>
+    public static IReadOnlyList<string> DefaultDirectories => [XdgPaths.Models, XdgPaths.RailReader2Models, BundledDirectory];
+
     /// <summary>The model to use, or null for the model-free analyzer.</summary>
     /// <param name="setting">The <c>LayoutAnalyzer</c> setting.</param>
     /// <param name="explicitPath">The <c>LayoutModelPath</c> setting: one file used on both devices.</param>
-    /// <param name="searchDirectories">Where to look, in order; defaults to the application's and RailReader2's model directories.</param>
+    /// <param name="searchDirectories">Where to look, in order; defaults to <see cref="DefaultDirectories"/>.</param>
     public static LayoutModelChoice? Resolve(string? setting, string? explicitPath, IReadOnlyList<string>? searchDirectories = null)
     {
         string choice = (setting ?? "").Trim().ToLowerInvariant();
@@ -658,7 +612,7 @@ public static class LayoutModelResolver
             return new LayoutModelChoice(heron ? Heron : PPDocLayoutV3, explicitPath, explicitPath);
         }
 
-        var dirs = searchDirectories ?? [XdgPaths.Models, XdgPaths.RailReader2Models];
+        var dirs = searchDirectories ?? DefaultDirectories;
         string? Find(string fileName) => dirs.Select(d => Path.Combine(d, fileName)).FirstOrDefault(File.Exists);
 
         LayoutModelChoice? HeronModel()

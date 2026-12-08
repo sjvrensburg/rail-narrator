@@ -53,14 +53,9 @@ public sealed class FirstRunSetupTests : IDisposable
     [Fact]
     public void AnyVoice_EndsTheOffer_WhateverElseIsMissing()
     {
-        Install(ModelManifest.KokoroFp16);
-        var kokoro = Read();
-        Assert.True(kokoro.HasVoice);
-        Assert.False(kokoro.LayoutModel);
-        Assert.False(FirstRunSetup.ShouldOffer(RailNarratorSettings.Default, kokoro));
-
         var zonos = RailNarratorSettings.Default with { ZonosSpeakerId = "default_b78b" };
-        File.Delete(Path.Combine(_models, ModelManifest.KokoroFp16.FileName));
+        Assert.True(Read(zonos).HasVoice);
+        Assert.False(Read(zonos).LayoutModel);
         Assert.False(FirstRunSetup.ShouldOffer(zonos, Read(zonos)));
 
         var server = RailNarratorSettings.Default with
@@ -83,18 +78,10 @@ public sealed class FirstRunSetupTests : IDisposable
     }
 
     [Fact]
-    public void TheKokoroFileStarted_IsTheReadersOwn_ElseTheDefaultExport()
-    {
-        Assert.EndsWith(ModelManifest.KokoroFp16.FileName, FirstRunSetup.KokoroModelPath(RailNarratorSettings.Default, _models));
-        string own = Path.Combine(_root, "my-kokoro.onnx");
-        Assert.Equal(own, FirstRunSetup.KokoroModelPath(RailNarratorSettings.Default with { KokoroModelPath = own }, _models));
-    }
-
-    [Fact]
     public void TheRecommendedChoices_ArePhononWhereItCanRun_AndTheLayoutModel()
     {
         var bare = FirstRunSetup.Recommended(Read());
-        Assert.Equal(SetupVoice.Kokoro, bare.Voice);   // no Phonon runtime here
+        Assert.Equal(SetupVoice.None, bare.Voice);   // no Phonon runtime here, so no voice a download would give
         Assert.True(bare.LayoutModel);
         Assert.False(bare.FormulaModel);   // 594 MB is the reader's to choose
 
@@ -134,17 +121,6 @@ public sealed class FirstRunSetupTests : IDisposable
     }
 
     [Fact]
-    public void Kokoro_DownloadsItsModel_UnlessItIsThere()
-    {
-        var kokoro = new SetupChoices(SetupVoice.Kokoro, LayoutModel: false, FormulaModel: false);
-
-        Assert.Equal([ModelManifest.KokoroFp16], FirstRunSetup.Downloads(kokoro, Read()).SelectMany(d => d.Assets));
-
-        Install(ModelManifest.KokoroFp16);
-        Assert.Empty(FirstRunSetup.Downloads(kokoro, Read()));
-    }
-
-    [Fact]
     public void PhononWithoutItsRuntime_DownloadsNothing()
     {
         var phonon = new SetupChoices(SetupVoice.Phonon, LayoutModel: false, FormulaModel: false);
@@ -157,9 +133,8 @@ public sealed class FirstRunSetupTests : IDisposable
     {
         var settings = RailNarratorSettings.Default;
 
-        Assert.Equal("phonon", FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Phonon, false, false), "phonon", "kokoro").SpeechProviderId);
-        Assert.Equal("kokoro", FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Kokoro, false, false), "phonon", "kokoro").SpeechProviderId);
-        Assert.Same(settings, FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.None, true, true), "phonon", "kokoro"));
+        Assert.Equal("phonon", FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.Phonon, false, false), "phonon").SpeechProviderId);
+        Assert.Same(settings, FirstRunSetup.Apply(settings, new SetupChoices(SetupVoice.None, true, true), "phonon"));
     }
 
     [Fact]

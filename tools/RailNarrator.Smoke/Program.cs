@@ -52,13 +52,13 @@ internal static class Program
               fixture <name> <out.pdf>     write a synthetic fixture PDF
               extract <pdf> [--pages N]    dump extraction: coverage, blocks, lines, char boxes
               plan    <pdf>                extract, build units and a narration plan, dump the script
-              speak   <pdf> [--provider kokoro|zonos3|openai|fake] [--model PATH|NAME] [--url URL] [--api-key-env NAME] [--voice V] [--threads N] [--gpu-model PATH]
+              speak   <pdf> [--provider phonon|zonos3|openai|fake] [--phonon-dir DIR] [--model NAME] [--url URL] [--api-key-env NAME] [--voice V] [--threads N]
                                            synthesise the plan with a real provider and report
                                            measured latency, RTF, peak and format
               audio   [--device N] [--silent] [--clicks] enumerate devices and report the presentation clock
-              providers [--kokoro-model PATH] [--zonos-url URL]
+              providers [--phonon-dir DIR] [--zonos-url URL]
                                            probe each provider's capabilities and run a self-test
-              all     [--kokoro-model PATH]
+              all     [--phonon-dir DIR]
                                            run the whole chain and print a pass/fail summary
             """);
     }
@@ -260,23 +260,13 @@ internal static class Program
 
     private static async Task<int> SpeakAsync(string[] args)
     {
-        if (args.Length < 1) return Fail("usage: speak <pdf> [--provider kokoro|zonos3|openai|fake] [--model PATH|NAME] [--api-key-env NAME] [--voice V] [--url URL] [--segments N] [--threads N] [--gpu-model PATH]");
+        if (args.Length < 1) return Fail("usage: speak <pdf> [--provider phonon|zonos3|openai|fake] [--phonon-dir DIR] [--model NAME] [--api-key-env NAME] [--voice V] [--url URL] [--segments N] [--threads N]");
         string path = args[0];
-        string provider = ArgValue(args, "--provider") ?? "kokoro";
-        string? model = ArgValue(args, "--model") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
+        string provider = ArgValue(args, "--provider") ?? "phonon";
         string? voice = ArgValue(args, "--voice");
         string? url = ArgValue(args, "--url");
         int segments = ArgInt(args, "--segments") ?? 3;
         int threads = ArgInt(args, "--threads") ?? 0;   // 0: the provider's default
-        // Kokoro on the GPU through WebGPU (ADR-0007), with the model from tools/kokoro-webgpu-model.sh.
-        string? gpuModel = ArgValue(args, "--gpu-model");
-        KokoroGpuOptions? gpu = null;
-        if (gpuModel is not null)
-        {
-            var hook = RailReader.Core.Analysis.WebGpu.WebGpuAccelerator.TryBuildSessionHook();
-            if (hook is null) return Fail("--gpu-model given, but no WebGPU device was found.");
-            gpu = new KokoroGpuOptions(gpuModel, hook, RailReader.Core.Analysis.WebGpu.WebGpuAccelerator.DeviceDescription);
-        }
         string? outDir = ArgValue(args, "--out");
 
         var snapshot = await ExtractSnapshotAsync(path).ConfigureAwait(false);
@@ -288,8 +278,7 @@ internal static class Program
 
         ITtsProvider tts = provider switch
         {
-            "kokoro" => new KokoroTtsProvider(new KokoroProviderSettings(
-                model ?? throw new ArgumentException("--model is required for the kokoro provider (or set RAIL_NARRATOR_KOKORO_MODEL).")) { IntraOpThreads = threads }, gpu),
+            "phonon" => Phonon(PhononDirectory(args) ?? throw new ArgumentException("--phonon-dir is required for the phonon provider (or set RAIL_NARRATOR_PHONON_DIR)."), threads),
             "zonos3" => new ZonosHttpTtsProvider(new ZonosProviderSettings(BaseUrl: url ?? "http://127.0.0.1:19191")),
             // Any server with OpenAI's /v1/audio/speech: --url is the base (…/v1), --model its model,
             // --voice the voice; a key, if needed, from the variable --api-key-env names.
@@ -306,9 +295,6 @@ internal static class Program
         {
             var caps = await tts.GetCapabilitiesAsync().ConfigureAwait(false);
             Console.WriteLine($"provider: {caps.ProviderId} rev={caps.ModelRevision} available={caps.IsAvailable}");
-            if (tts is KokoroTtsProvider kokoro)
-                Console.WriteLine($"  device: {kokoro.Device}{(kokoro.GpuDevice is { } g ? $" ({g})" : "")}" +
-                                  (kokoro.GpuFallbackReason is { } why ? $"; {why}" : ""));
             if (!caps.IsAvailable) return Fail($"Provider unavailable: {caps.Unavailable}");
             Console.WriteLine($"  formats: {string.Join(", ", caps.Formats)}");
             Console.WriteLine($"  nativeTiming={caps.NativeTiming} streaming={caps.SupportsStreaming} maxChars={caps.MaxTextChars}");
@@ -465,17 +451,27 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>A Phonon install: Gradium's library and the phonon-31m-en folder beside it, as tools/setup-phonon.sh leaves them.</summary>
+    private static string? PhononDirectory(string[] args)
+        => ArgValue(args, "--phonon-dir") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
+
+    private static PhononTtsProvider Phonon(string directory, int threads = 0)
+    {
+        var settings = new PhononProviderSettings(Path.Combine(directory, PhononTtsProvider.LibraryFileName), Path.Combine(directory, "phonon-31m-en"));
+        return new PhononTtsProvider(threads > 0 ? settings with { Threads = threads } : settings);
+    }
+
     // ---- providers ----------------------------------------------------------------
 
     private static async Task<int> ProvidersAsync(string[] args)
     {
-        string? kokoroModel = ArgValue(args, "--kokoro-model") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
+        string? phononDirectory = PhononDirectory(args);
         string zonosUrl = ArgValue(args, "--zonos-url") ?? "http://127.0.0.1:19191";
 
         var registry = new SpeechProviderRegistry();
         registry.Register(new FakeTtsProvider());
-        if (kokoroModel is not null) registry.Register(new KokoroTtsProvider(new KokoroProviderSettings(kokoroModel)));
-        else Console.WriteLine("kokoro: skipped (no --kokoro-model and no RAIL_NARRATOR_KOKORO_MODEL)");
+        if (phononDirectory is not null) registry.Register(Phonon(phononDirectory));
+        else Console.WriteLine("phonon: skipped (no --phonon-dir and no RAIL_NARRATOR_PHONON_DIR)");
         registry.Register(new ZonosHttpTtsProvider(new ZonosProviderSettings(BaseUrl: zonosUrl)));
 
         foreach (var (id, caps) in await registry.ProbeAllAsync().ConfigureAwait(false))
@@ -498,7 +494,7 @@ internal static class Program
 
     private static async Task<int> AllAsync(string[] args)
     {
-        string? kokoroModel = ArgValue(args, "--kokoro-model") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
+        string? phononDirectory = PhononDirectory(args);
         var results = new List<(string Step, bool Ok, string Detail)>();
 
         string pdf = SyntheticPdf.TempPath("smoke-all");
@@ -556,16 +552,16 @@ internal static class Program
             }
         }
 
-        if (kokoroModel is not null)
+        if (phononDirectory is not null)
         {
-            var tts = new KokoroTtsProvider(new KokoroProviderSettings(kokoroModel));
+            var tts = Phonon(phononDirectory);
             await using (tts)
             {
-                var test = await tts.SelfTestAsync("af_heart").ConfigureAwait(false);
-                results.Add(("kokoro", test.Succeeded, $"{test.DurationSeconds:F2}s peak={test.PeakAmplitude:F3} in {test.ElapsedMilliseconds}ms {test.Detail}"));
+                var test = await tts.SelfTestAsync(PhononTtsProvider.DefaultVoice).ConfigureAwait(false);
+                results.Add(("phonon", test.Succeeded, $"{test.DurationSeconds:F2}s peak={test.PeakAmplitude:F3} in {test.ElapsedMilliseconds}ms {test.Detail}"));
             }
         }
-        else results.Add(("kokoro", false, "skipped: no model path given"));
+        else results.Add(("phonon", false, "skipped: no Phonon directory given"));
 
         Console.WriteLine("\n================ SUMMARY ================");
         int failures = 0;

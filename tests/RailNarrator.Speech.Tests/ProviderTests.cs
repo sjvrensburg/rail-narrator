@@ -169,97 +169,13 @@ public sealed class ProviderContractTests
     public async Task Capabilities_ReportUnavailableAsDataNotAsAnException()
     {
         // A missing model or an unstarted sidecar must be diagnosable from the UI, not a crash.
-        var tts = new KokoroTtsProvider(new KokoroProviderSettings("/nonexistent/model.onnx"));
+        var tts = new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-31m-en"));
         await using (tts)
         {
             var caps = await tts.GetCapabilitiesAsync();
             Assert.False(caps.IsAvailable);
             Assert.NotNull(caps.Unavailable);
-            Assert.Contains("not found", caps.Unavailable, StringComparison.OrdinalIgnoreCase);
             Assert.Empty(await tts.ListVoicesAsync());
-        }
-    }
-
-    [Fact]
-    public async Task Kokoro_RefusesARateItDoesNotProduceRatherThanResamplingSilently()
-    {
-        // Resampling belongs to the audio engine, where the frame mapping is tracked. A provider that
-        // quietly returned a different rate would shift every cue in time.
-        string? model = Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
-        if (model is null || !File.Exists(model)) return;   // skipped without the model present
-
-        var tts = new KokoroTtsProvider(new KokoroProviderSettings(model));
-        await using (tts)
-        {
-            var caps = await tts.GetCapabilitiesAsync();
-            Assert.True(caps.IsAvailable);
-            Assert.DoesNotContain(caps.Formats, f => f.SampleRate != KokoroTtsProvider.OutputSampleRate);
-
-            var voices = await tts.ListVoicesAsync();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => tts.SynthesizeAsync(
-                new TtsSynthesisRequest("Hello.", voices[0].Id, "en-US", new AudioFormat(44100, 1, SampleFormat.Float32LittleEndian))));
-        }
-    }
-
-    [Fact]
-    public async Task Kokoro_RejectsANonModelFileAsUnavailableRatherThanThrowing()
-    {
-        // Capability probing must never throw: a missing or corrupt model is a diagnosable state the
-        // UI explains, not a crash at startup.
-        string notAModel = Path.Combine(Path.GetTempPath(), $"not-a-model-{Guid.NewGuid():N}.onnx");
-        File.WriteAllText(notAModel, "this is not an ONNX model");
-        try
-        {
-            var tts = new KokoroTtsProvider(new KokoroProviderSettings(notAModel));
-            await using (tts)
-            {
-                var caps = await tts.GetCapabilitiesAsync();
-                Assert.False(caps.IsAvailable);
-                Assert.Contains("Could not open the Kokoro model", caps.Unavailable);
-            }
-        }
-        finally { File.Delete(notAModel); }
-    }
-
-    [Fact]
-    public async Task Kokoro_RejectsAnIncompatibleExportInsteadOfCrashingTheProcess()
-    {
-        // Regression guard for a crash that was actually observed. KokoroSharp runs inference on its
-        // own dispatch thread and does not catch ONNX errors, so an export whose inputs are named
-        // differently (kokoro-onnx uses 'input_ids', KokoroSharp feeds 'tokens') aborts the whole
-        // process on first synthesis. The provider now probes the graph first.
-        //
-        // Needs the real 325 MB file, so it is skipped unless the path is supplied; the assertion is
-        // that we get a recoverable 'unavailable' naming the tensors, never a crash.
-        string? model = Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_INCOMPATIBLE_MODEL");
-        if (model is null || !File.Exists(model)) return;
-
-        var tts = new KokoroTtsProvider(new KokoroProviderSettings(model));
-        await using (tts)
-        {
-            var caps = await tts.GetCapabilitiesAsync();
-            Assert.False(caps.IsAvailable);
-            Assert.Contains("not a KokoroSharp-compatible Kokoro export", caps.Unavailable);
-            Assert.Contains("tokens", caps.Unavailable);
-        }
-    }
-
-    [Fact]
-    public async Task Kokoro_ReportsDurationsCapabilityFromTheModelGraph()
-    {
-        // Word-level highlighting is capability-gated, so the capability has to come from evidence
-        // about the loaded model rather than from an assumption about Kokoro in general.
-        string? model = Environment.GetEnvironmentVariable("RAIL_NARRATOR_KOKORO_MODEL");
-        if (model is null || !File.Exists(model)) return;
-
-        var tts = new KokoroTtsProvider(new KokoroProviderSettings(model));
-        await using (tts)
-        {
-            var caps = await tts.GetCapabilitiesAsync();
-            Assert.True(caps.IsAvailable, caps.Unavailable);
-            // kokoro-fp16.onnx has no durations output, so no word timings may be claimed.
-            Assert.False(caps.CanSupplyWordTiming); // Phoneme durations lack script-to-word correspondence.
-            if (!tts.ModelReportsDurations) Assert.Equal(TimingProvenance.None, caps.NativeTiming);
         }
     }
 
@@ -297,18 +213,36 @@ public sealed class ProviderContractTests
         Assert.Equal([SpeechProviderIds.Fake], registry.RegisteredIds);
         Assert.NotNull(registry.Get(SpeechProviderIds.Fake));
         Assert.Null(registry.Get("audio8"));      // not implemented, so not offered
-        Assert.True(SpeechProviderIds.IsKnown(SpeechProviderIds.Kokoro));
+        Assert.True(SpeechProviderIds.IsKnown(SpeechProviderIds.Phonon));
+        Assert.False(SpeechProviderIds.IsKnown("kokoro"));   // removed: served through the speech route if wanted
         Assert.True(SpeechProviderIds.IsKnown(SpeechProviderIds.Zonos));
 
         var first = await registry.FirstAvailableAsync();
         Assert.Equal(SpeechProviderIds.Fake, first?.ProviderId);
     }
 
+    /// <summary>
+    /// Settings written when Kokoro ran in process, or before any engine was chosen, start with
+    /// Phonon: an id that is no longer known must not leave the reader with no voice.
+    /// </summary>
+    [Theory]
+    [InlineData("auto", SpeechProviderIds.Phonon)]
+    [InlineData("", SpeechProviderIds.Phonon)]
+    [InlineData(null, SpeechProviderIds.Phonon)]
+    [InlineData("kokoro", SpeechProviderIds.Phonon)]
+    [InlineData("phonon", SpeechProviderIds.Phonon)]
+    [InlineData("zonos3", SpeechProviderIds.Zonos)]
+    [InlineData(SpeechProviderIds.Zonos, SpeechProviderIds.Zonos)]
+    [InlineData(SpeechProviderIds.OpenAiSpeech, SpeechProviderIds.OpenAiSpeech)]
+    [InlineData(SpeechProviderIds.Fake, SpeechProviderIds.Fake)]
+    public void ASpeechEngineSetting_NamesAnEngineThatExists(string? setting, string expected)
+        => Assert.Equal(expected, SpeechProviderIds.Resolve(setting));
+
     [Fact]
     public async Task Registry_SkipsUnavailableProvidersWhenChoosingADefault()
     {
         var registry = new SpeechProviderRegistry()
-            .Register(new KokoroTtsProvider(new KokoroProviderSettings("/nonexistent.onnx")))
+            .Register(new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-31m-en")))
             .Register(new FakeTtsProvider());
 
         var chosen = await registry.FirstAvailableAsync();
@@ -316,7 +250,7 @@ public sealed class ProviderContractTests
 
         var probes = await registry.ProbeAllAsync();
         Assert.Equal(2, probes.Count);
-        Assert.Contains(probes, p => p.ProviderId == SpeechProviderIds.Kokoro && !p.Capabilities.IsAvailable);
+        Assert.Contains(probes, p => p.ProviderId == SpeechProviderIds.Phonon && !p.Capabilities.IsAvailable);
     }
 }
 

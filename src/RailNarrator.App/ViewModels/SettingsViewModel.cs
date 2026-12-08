@@ -503,9 +503,8 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<SettingOption<string>> SpeechProviders { get; } =
     [
-        new(SpeechProviderIds.Auto, "Automatic", "Phonon when it is installed, else Kokoro."),
+        new(SpeechProviderIds.Auto, "Automatic", "Phonon, the voice on this computer."),
         new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-31m-en, run in Rail Narrator itself on the processor: about 16 times faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
-        new(SpeechProviderIds.Kokoro, "Kokoro (on this computer)", "Kokoro-82M, run in Rail Narrator itself. Needs the Kokoro model (Models and endpoints menu)."),
         new(SpeechProviderIds.Zonos, "ZONOS3 (local server)", "A ZONOS3 sidecar on this computer, reached over HTTP. Set its address and speaker below (advanced)."),
         new(SpeechProviderIds.OpenAiSpeech, "Speech server (OpenAI's speech route)", "Any server that answers OpenAI's /v1/audio/speech: OpenAI itself, or one on this computer or your network. Each passage's text is sent to it. Set its address, model and voices below (advanced). Words are highlighted only with the aligner installed."),
     ];
@@ -545,28 +544,12 @@ public sealed class SettingsViewModel : ViewModelBase
     /// <summary>The word aligner's files are where the application looks for them.</summary>
     public bool AlignerInstalled => CohereForcedAligner.IsInstalled(ServiceRegistry.WordAlignerDirectory());
 
-    public IReadOnlyList<SettingOption<SpeechAcceleration>> SpeechAccelerations { get; } =
-    [
-        new(SpeechAcceleration.Auto, "GPU when available", "Kokoro on the graphics card (WebGPU) when its GPU model is installed, else the processor."),
-        new(SpeechAcceleration.Cpu, "Processor only", "Never use the graphics card for speech."),
-    ];
-
-    public SettingOption<SpeechAcceleration>? KokoroAcceleration
-    {
-        get => SpeechAccelerations.First(o => o.Value == _s.KokoroAcceleration);
-        set { if (value is not null) SaveChoice(s => s with { KokoroAcceleration = value.Value }); }
-    }
-
     /// <summary>Seconds of listening prepared ahead of the passage being read.</summary>
     public double LookaheadSeconds
     {
         get => _s.LookaheadSeconds;
         set => Save(s => s with { LookaheadSeconds = Math.Clamp(Math.Round(value), 10, 600) });
     }
-
-    public string KokoroModelPath { get => _s.KokoroModelPath ?? ""; set => Save(s => s with { KokoroModelPath = Blank(value) }); }
-
-    public string KokoroGpuModelPath { get => _s.KokoroGpuModelPath ?? ""; set => Save(s => s with { KokoroGpuModelPath = Blank(value) }); }
 
     public string ZonosBaseUrl { get => _s.ZonosBaseUrl ?? ""; set => Save(s => s with { ZonosBaseUrl = Blank(value) }); }
 
@@ -796,7 +779,6 @@ public sealed class SettingsViewModel : ViewModelBase
             FollowAutoResumeSeconds = 0,
             HighlightAlpha = 0,
             HighlightHighContrast = false,
-            KokoroVoiceId = null,
             PhononVoiceId = null,
             OpenAiSpeechVoiceId = null,
             DarkMode = false,

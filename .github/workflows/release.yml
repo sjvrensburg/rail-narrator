@@ -45,15 +45,17 @@ jobs:
       - name: Package
         env:
           WITH_PHONON: "yes"
-          WITH_ALIGNER: "yes"
+          WITH_MODELS: "yes"
           COMPRESS: "gz"
         run: |
           packaging/build-release.sh
           packaging/build-appimage.sh
       - name: glibc floor
         run: packaging/check-glibc.sh dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator 2.35
-      - name: Word aligner present
-        run: ls -l dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/cohere-aligner/
+      - name: Models present
+        run: |
+          lib=$(echo dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator)
+          ls -l "$lib/cohere-aligner"/* "$lib/layout"/* "$lib/phonon-31m-en/model.q8.gguf" "$lib/phonon-31m-en/voices.tsv"
       - name: AppImage smoke
         run: |
           test -s dist/rail-narrator-x86_64.AppImage.zsync
@@ -93,13 +95,13 @@ jobs:
           WITH_PORTAUDIO: "yes"
           WITH_PHONON: "yes"
           WITH_INSTALLER: "yes"
-          WITH_ALIGNER: "yes"
+          WITH_MODELS: "yes"
         run: packaging/build-windows.sh
-      - name: Native libraries and the word aligner present
+      - name: Native libraries and models present
         shell: bash
         run: |
           dir=$(echo dist/rail-narrator-*-win-x64)
-          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/install-phonon.sh" "$dir/LICENSE" "$dir/cohere-aligner"/*
+          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/LICENSE" "$dir/cohere-aligner"/* "$dir/layout"/* "$dir/phonon-31m-en/model.q8.gguf" "$dir/phonon-31m-en/voices.tsv"
       - uses: actions/upload-artifact@v7
         with:
           name: windows

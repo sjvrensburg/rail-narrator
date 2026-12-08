@@ -1,9 +1,8 @@
 # Shared by build-release.sh and build-windows.sh: the files every release carries besides the
 # application. Sourced, not run. Needs ROOT; each function takes the directory it adds to.
 
-# The licence, the third-party notices, the licence texts that come with bundled components, and
-# install-phonon.sh: tools/setup-phonon.sh in its model-only mode, since a release already carries
-# Phonon's runtime beside the application.
+# The licence, the third-party notices, and the licence texts that come with bundled components
+# and bundled models.
 add_release_files() {
   local stage="$1"
   cp "$ROOT/LICENSE" "$stage/LICENSE"
@@ -19,32 +18,38 @@ add_release_files() {
   local webgpu
   webgpu="$(ls -d "$packages"/microsoft.ml.onnxruntime.ep.webgpu/*/ | sort -V | tail -1)"
   cp "$webgpu/ThirdPartyNotices.txt" "$stage/licenses/onnxruntime-webgpu-third-party-notices.txt"
-  sed -e 's/^model_only="\${PHONON_MODEL_ONLY:-}"$/model_only="${PHONON_MODEL_ONLY:-1}"   # a release carries the runtime/' \
-      "$ROOT/tools/setup-phonon.sh" > "$stage/install-phonon.sh"
-  grep -q 'PHONON_MODEL_ONLY:-1' "$stage/install-phonon.sh" || { echo "install-phonon.sh: the model-only default was not set." >&2; return 1; }
-  chmod 0755 "$stage/install-phonon.sh"
+  cp "$ROOT/packaging/licenses/Apache-2.0.txt" "$stage/licenses/Apache-2.0.txt"
 }
 
-# The word aligner's files (ADR-0018), into cohere-aligner/ beside the application, which looks
-# there when the reader's models directory has none. They are the one model a release carries
-# (231 MB, Apache-2.0): every voice's word highlighting needs them, and they are data that only
-# this application reads. Fetched by the script a developer uses, each file checked by SHA-256.
-#   WITH_ALIGNER=yes|no  require / skip them (default: fetch them when curl is available)
-#   ALIGNER_DIR=path     start from a copy already made; it is verified, and completed if need be
-add_word_aligner() {
-  local to="$1/cohere-aligner"
-  if [[ "${WITH_ALIGNER:-auto}" == "no" ]]; then
-    echo "==> WITH_ALIGNER=no: this package has no word alignment model, so passages are highlighted whole."
+# What a release carries so that it reads aloud as installed, with nothing to download: the
+# voice, the layout model and the word aligner, each in a folder beside the application, where
+# the application looks after the reader's own directories. All are data that only this
+# application reads, all Apache-2.0, each file checked by SHA-256 by the script a developer uses.
+#   phonon-31m-en/   Phonon's model and its 25 voices, 70 MB (tools/setup-phonon.sh; ADR-0009)
+#   layout/          Docling Heron with an INT8 backbone, 69 MB (tools/fetch-layout-model.sh; ADR-0008)
+#   cohere-aligner/  the word aligner, 231 MB (tools/fetch-word-aligner.sh; ADR-0018)
+# Phonon's runtime is code and is built by the package build itself. The formula model (594 MB)
+# and anything a reader's own server runs are not carried.
+#   WITH_MODELS=yes|no  require / skip them (default: fetch them when curl is available)
+#   ALIGNER_DIR=path    start the word aligner's folder from a copy already made; it is verified
+add_bundled_models() {
+  local app="$1"
+  if [[ "${WITH_MODELS:-auto}" == "no" ]]; then
+    echo "==> WITH_MODELS=no: this package has no voice, layout model or word aligner; each is downloaded or made by the reader."
     return 0
   fi
-  if ! command -v curl >/dev/null && [[ -z "${ALIGNER_DIR:-}" ]]; then
-    if [[ "${WITH_ALIGNER:-auto}" == "yes" ]]; then echo "WITH_ALIGNER=yes needs curl, or ALIGNER_DIR." >&2; return 1; fi
-    echo "==> No curl: this package has no word alignment model (tools/fetch-word-aligner.sh fetches it)."
+  if ! command -v curl >/dev/null; then
+    if [[ "${WITH_MODELS:-auto}" == "yes" ]]; then echo "WITH_MODELS=yes needs curl." >&2; return 1; fi
+    echo "==> No curl: this package has no voice, layout model or word aligner."
     return 0
   fi
-  mkdir -p "$to"
-  if [[ -n "${ALIGNER_DIR:-}" ]]; then cp "$ALIGNER_DIR"/* "$to/"; fi
-  "$ROOT/tools/fetch-word-aligner.sh" "$to"
+  # The script puts the model in phonon-31m-en/ under the directory it is given, and nothing else there.
+  PHONON_MODEL_ONLY=1 "$ROOT/tools/setup-phonon.sh" "$app" >/dev/null
+  [[ -f "$app/phonon-31m-en/voices.tsv" ]] || { echo "Phonon's model was not fetched into $app/phonon-31m-en." >&2; return 1; }
+  "$ROOT/tools/fetch-layout-model.sh" "$app/layout"
+  mkdir -p "$app/cohere-aligner"
+  if [[ -n "${ALIGNER_DIR:-}" ]]; then cp "$ALIGNER_DIR"/* "$app/cohere-aligner/"; fi
+  "$ROOT/tools/fetch-word-aligner.sh" "$app/cohere-aligner"
 }
 
 # Every file readable by everyone, and executable only if it is a program: an ELF that is not a

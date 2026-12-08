@@ -207,6 +207,26 @@ public sealed class SettingsStoreFollowModeTests : IDisposable
         Assert.Equal(1.5, loaded.PlaybackRate);
     }
 
+    /// <summary>In-process Kokoro is gone (ADR-0019); a file written while it was there still loads.</summary>
+    [Fact]
+    public void AFileWithTheRemovedKokoroSettings_StillLoads_AndTheOtherSettingsSurvive()
+    {
+        string path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, """
+            { "SpeechProviderId": "kokoro", "KokoroModelPath": "/models/kokoro-fp16.onnx", "KokoroVoicesDirectory": "/voices",
+              "KokoroVoiceId": "bf_isabella", "KokoroAcceleration": "Auto", "KokoroGpuModelPath": null,
+              "PhononVoiceId": "Hugh", "PlaybackRate": 1.25 }
+            """);
+        var store = new RailNarrator.Infrastructure.SettingsStore(path);
+
+        var loaded = store.Load();
+
+        Assert.Null(store.LastError);
+        Assert.Equal("kokoro", loaded.SpeechProviderId);   // kept as written; SpeechProviderIds.Resolve reads it as Phonon
+        Assert.Equal("Hugh", loaded.PhononVoiceId);
+        Assert.Equal(1.25, loaded.PlaybackRate);
+    }
+
     [Fact]
     public void TheAnnotationPreferencesComeBackAsSaved_AndAnOlderFileHasNone()
     {
@@ -379,6 +399,32 @@ public sealed class LayoutModelResolverTests : IDisposable
         string mine = Put(_app, HeronInt8);
         Put(_rr2, HeronInt8);
         Assert.Equal(mine, Resolve("heron")!.CpuModelPath);
+    }
+
+    /// <summary>
+    /// A release carries the INT8 model beside the application. It is looked for last, so the
+    /// reader's own FP32 export still serves a GPU and their own INT8 file is the one used.
+    /// </summary>
+    [Fact]
+    public void TheModelAReleaseCarries_IsLookedForLast()
+    {
+        string bundled = Directory.CreateTempSubdirectory("rn-bundled-").FullName;
+        try
+        {
+            string carried = Put(bundled, HeronInt8);
+            var only = LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!;
+            Assert.Equal(new LayoutModelChoice("heron", null, carried), only);
+
+            string fp32 = Put(_app, HeronFp32);
+            var withFp32 = LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!;
+            Assert.Equal(new LayoutModelChoice("heron", fp32, carried), withFp32);
+
+            string mine = Put(_rr2, HeronInt8);
+            Assert.Equal(mine, LayoutModelResolver.Resolve("auto", null, [_app, _rr2, bundled])!.CpuModelPath);
+        }
+        finally { Directory.Delete(bundled, recursive: true); }
+        Assert.Equal("layout", Path.GetFileName(LayoutModelResolver.BundledDirectory));
+        Assert.Equal(LayoutModelResolver.BundledDirectory, LayoutModelResolver.DefaultDirectories[^1]);
     }
 
     [Fact]

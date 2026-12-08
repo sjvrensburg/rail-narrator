@@ -270,7 +270,7 @@ public static class ClipShaping
 /// shape is not wrapped at all and keeps the revision, and the cached audio, it always had.
 /// </summary>
 /// <remarks>
-/// An engine's own word timings (Phonon's attention, Kokoro's durations) are samples of the clip it
+/// Word timings an engine returns with its clip are samples of the clip it
 /// returned: they move back by what is trimmed from its start, so each still marks its word. The
 /// wrapper does not own the engine; the registry disposes it.
 /// </remarks>
