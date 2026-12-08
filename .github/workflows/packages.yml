@@ -113,15 +113,17 @@ jobs:
           [[ $code == 2 ]] && grep -q "rail-narrator-cli narrate" usage.txt
 
       # What a reader gets: in an empty profile, with nothing downloaded, the package narrates a
-      # document with the voice, the layout model and the word aligner it carries.
+      # real document (the website's sample note) with the voice, the layout model and the word
+      # aligner it carries. No key is set and none is needed: the note's maths is read as printed
+      # and nothing is sent to a model.
       - name: A fresh install reads aloud
         shell: bash
         run: |
           work="$(cygpath -u "$RUNNER_TEMP")/fresh"; mkdir -p "$work"/{config,data,cache,state}
-          tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke.exe fixture twocol "$(cygpath -w "$work/twocol.pdf")"
+          cp site/samples/smoothing-note.pdf "$work/note.pdf"
           export XDG_CONFIG_HOME="$(cygpath -w "$work/config")" XDG_DATA_HOME="$(cygpath -w "$work/data")"
           export XDG_CACHE_HOME="$(cygpath -w "$work/cache")" XDG_STATE_HOME="$(cygpath -w "$work/state")"
-          dist/rail-narrator-*-win-x64/rail-narrator-cli.exe narrate "$(cygpath -w "$work/twocol.pdf")" --allow-uninterpreted 2>&1 | tee narrate.txt
+          dist/rail-narrator-*-win-x64/rail-narrator-cli.exe narrate "$(cygpath -w "$work/note.pdf")" --allow-uninterpreted 2>&1 | tee narrate.txt
           grep -q "on phonon)" narrate.txt
           awk '/passages with word timing:/ { sub(/\r$/, ""); ok = ($NF > 0 && $(NF-2) == $NF) } END { exit ok ? 0 : 1 }' narrate.txt
           ! grep -q "No layout model is installed" narrate.txt
@@ -216,18 +218,34 @@ jobs:
           test -f squashfs-root/io.github.sjvrensburg.RailNarrator.desktop
 
       # What a reader gets: the AppImage, in an empty profile with nothing downloaded, narrates a
-      # document with the voice, the layout model and the word aligner it carries.
+      # real document (the website's sample note) with the voice, the layout model and the word
+      # aligner it carries. No key is set and none is needed: the note's maths is read as printed
+      # and nothing is sent to a model.
       - name: A fresh install reads aloud
         run: |
           set -o pipefail
-          dotnet build tools/RailNarrator.Smoke -c Release
           work="$RUNNER_TEMP/fresh"; mkdir -p "$work"/{config,data,cache,state}
-          tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke fixture twocol "$work/twocol.pdf"
+          cp site/samples/smoothing-note.pdf "$work/note.pdf"
           XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" \
-            APPIMAGE_EXTRACT_AND_RUN=1 dist/rail-narrator-x86_64.AppImage narrate "$work/twocol.pdf" --allow-uninterpreted 2>&1 | tee narrate.txt
+            APPIMAGE_EXTRACT_AND_RUN=1 dist/rail-narrator-x86_64.AppImage narrate "$work/note.pdf" --allow-uninterpreted 2>&1 | tee narrate.txt
           grep -q "on phonon)" narrate.txt
           awk '/passages with word timing:/ { sub(/\r$/, ""); ok = ($NF > 0 && $(NF-2) == $NF) } END { exit ok ? 0 : 1 }' narrate.txt
           ! grep -q "No layout model is installed" narrate.txt
+
+      # For information, never failing: what the carried layout model makes of the note and of a
+      # synthetic two-column page on this runner's processor (blocks by kind, passages planned).
+      - name: Layout model on this runner
+        if: always()
+        continue-on-error: true
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          grep -o -w -E "avx2|avx512f|avx512_vnni|avx_vnni" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+          dotnet build tools/RailNarrator.Smoke -c Release >/dev/null
+          dotnet build tools/RailNarrator.OrderSurvey -c Release >/dev/null
+          tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke fixture twocol "$RUNNER_TEMP/twocol.pdf"
+          model=$(echo dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/layout/docling-layout-heron-int8.onnx)
+          tools/RailNarrator.OrderSurvey/bin/Release/net10.0/rail-narrator-order-survey heron "$model" "$RUNNER_TEMP/survey.json" \
+            "$RUNNER_TEMP/twocol.pdf" site/samples/smoothing-note.pdf
 
       - name: Upload packages
         uses: actions/upload-artifact@v7
