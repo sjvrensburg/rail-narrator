@@ -5,9 +5,10 @@ voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then
 removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
 `chore/remove-in-process-kokoro`), then PP-DocLayoutV4 as the layout model (ADR-0020, `status.md`
 item 148, `feat/pp-doclayout-v4`), then a passage of maths said in other words followed on the
-page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`). It builds with 0 warnings; the
-test runner reports 1240 passed and 21 skipped.
-`status.md` gives 1237 passing and 24 opt-in, because it
+page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`), and words split at a line end no
+longer read with a dash in them (`status.md` item 150, `fix/line-end-hyphens`). It builds with 0
+warnings; the test runner reports 1250 passed and 21 skipped.
+`status.md` gives 1247 passing and 24 opt-in, because it
 counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -151,6 +152,10 @@ Since PR #10:
   the transcription had. The default (both) stands, and the formula model stays optional: it
   saves repairs, not interpretations. Found, not fixed: the formula model's crop cutting into an
   equation at its sides.
+- **Words split at a line end read without a dash** (`status.md` item 150): "im- prove" reached the
+  engine with its line break, which it read as a dash, for any word split after one of 33
+  listed prefixes (399 words in the first 20 pages of 44 papers). A split word is now joined, a hyphen
+  that belongs to the word kept without the break, a suspended hyphen left as printed.
 - **A paraphrase followed on the page** (ADR-0021, `status.md` item 149): an interpreted passage's
   words that are the page's, in order, linked to those words and timed by the aligner; what it
   says between them shown as the region between (the symbols or the equation it explains); an

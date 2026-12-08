@@ -110,18 +110,41 @@ public sealed class NormalisationTests
     }
 
     [Fact]
-    public void Dehyphenation_KeepsACompoundHyphen()
+    public void Dehyphenation_KeepsACompoundHyphen_WithoutTheBreak()
     {
         // "state-" + break + "of": both sides are words, so this is a compound, not a soft hyphen.
         var result = TextNormaliser.Dehyphenate("state- of-the-art", new HashSet<int> { 6 });
-        Assert.Contains("state-", result.Text);
+        Assert.Equal("state-of-the-art", result.Text);
     }
 
-    [Fact]
-    public void Dehyphenation_KeepsAStandalonePrefix()
+    /// <summary>
+    /// A hyphen at a line end is never followed by a space as the word is written: an engine read
+    /// "im- prove" as "im", a dash, "prove". Words split after re-, pre-, in-, im-, de- and dis-
+    /// were kept so; in 44 papers nearly all such breaks were ordinary words split by the typesetter.
+    /// </summary>
+    [Theory]
+    [InlineData("to im- prove the", 6, "to improve the")]
+    [InlineData("were pre- dicted", 9, "were predicted")]
+    [InlineData("in- cluding", 3, "including")]
+    [InlineData("re- evaluation", 3, "re-evaluation")]          // a doubled vowel is why the hyphen is there
+    [InlineData("co- operate", 3, "co-operate")]
+    [InlineData("non- stationary", 4, "non-stationary")]       // a prefix written with its hyphen
+    [InlineData("the Monte- Carlo method", 10, "the Monte-Carlo method")]
+    [InlineData("the k- means", 6, "the k-means")]
+    [InlineData("a 2- step", 4, "a 2-step")]
+    [InlineData("inter- and intra-annual", 6, "inter- and intra-annual")]   // suspended: left as printed
+    [InlineData("results - and", 9, "results - and")]                     // a dash, not a hyphen
+    public void Dehyphenation_JoinsOrKeeps_ButNeverLeavesTheBreakAfterAHyphen(string text, int lineBreak, string expected)
     {
-        var result = TextNormaliser.Dehyphenate("re- evaluation", new HashSet<int> { 3 });
-        Assert.Contains("re-", result.Text);
+        var result = TextNormaliser.Dehyphenate(text, new HashSet<int> { lineBreak });
+        Assert.Equal(expected, result.Text);
+        // Every character said still traces to the page.
+        for (int i = 0; i < result.Text.Length; i++)
+        {
+            var source = result.ToSourceRange(new TextRange(i, 1));
+            Assert.NotNull(source);
+            Assert.Equal(result.Text[i], text[source!.Value.Start]);
+        }
     }
 
     [Fact]

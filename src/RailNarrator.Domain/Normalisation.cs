@@ -293,18 +293,31 @@ public static class TextNormaliser
     }
 
     /// <summary>
-    /// Joins a word split across a line break by end-of-line hyphenation ("infor-" + "mation" →
-    /// "information"). A hyphen that is part of the word ("state-of-the-art", "re-read") is kept,
-    /// which is why this is applied only at a line boundary and only when the break looks like
-    /// hyphenation rather than a compound.
+    /// Mends a hyphen at the end of a line. A word the typesetter split ("infor-" + "mation",
+    /// "im-" + "prove") is joined; a hyphen that belongs to the word ("state-of-the-art",
+    /// "non-stationary", "Monte-Carlo") is kept and the line break after it removed; a suspended
+    /// hyphen ("inter- and intra-annual") and a dash are left as printed.
     /// </summary>
     /// <param name="input">Text containing explicit line breaks.</param>
     /// <param name="lineBreakIndices">UTF-16 offsets of the break characters. Only these are candidates.</param>
     /// <remarks>
-    /// The heuristic is deliberately conservative. Removing a genuine hyphen changes the word and
-    /// therefore the source mapping; keeping a soft hyphen costs a stumble in the audio. A hyphen is
-    /// treated as soft only when a lowercase letter follows the break and the fragment before it is
-    /// not a known prefix that would stand alone.
+    /// <para>
+    /// A hyphen at a line end is never followed by a space in the word as written, so the break is
+    /// never left after it: a speech engine reads "im- prove" as "im", a dash, "prove". Keeping a
+    /// list of prefixes whose hyphen stood (re-, pre-, in-, im-, de-, dis- and more) did exactly
+    /// that: in the first 20 pages of 44 papers 399 words broke after such a prefix, nearly all of
+    /// them words the typesetter split ("pre-dicted", "re-cent", "in-cluding", "de-fined"), and each
+    /// was read with a dash in it.
+    /// </para>
+    /// <para>
+    /// Joined: a letter on each side, a lower-case letter after the break, at least two letters
+    /// before the hyphen, no other hyphen in either half, no vowel doubled across it
+    /// ("re-evaluation"), and a first half that is not a prefix usually written with its hyphen
+    /// (<see cref="HyphenatedPrefixes"/>). Kept, with the break
+    /// removed: any other hyphen between two letters or digits. Without a dictionary a compound
+    /// split at its own hyphen that does not match those signs is joined ("multimodal" where the
+    /// page had "multi-modal"), which reads the same aloud.
+    /// </para>
     /// </remarks>
     public static TransformedText Dehyphenate(string input, IReadOnlySet<int> lineBreakIndices)
     {
@@ -315,26 +328,35 @@ public static class TextNormaliser
 
         for (int i = 0; i < input.Length; i++)
         {
-            bool dropHyphen = false;
-            if (input[i] == '-' && IsSoftHyphenBreak(input, i, breakSet, out int breakEnd))
+            int breakEnd = i + 1;
+            var mend = input[i] == '-' ? LineEndHyphen(input, i, breakSet, out breakEnd) : HyphenMend.None;
+            if (mend == HyphenMend.None)
+            {
+                mappings.Add(new TextMapping(new TextRange(sb.Length, 1), new TextRange(i, 1)));
+                sb.Append(input[i]);
+                continue;
+            }
+            if (mend == HyphenMend.Keep)
+            {
+                mappings.Add(new TextMapping(new TextRange(sb.Length, 1), new TextRange(i, 1)));
+                sb.Append('-');
+                // The break after it says nothing; its source offset stays reachable.
+                mappings.Add(new TextMapping(new TextRange(sb.Length, 0), new TextRange(i + 1, breakEnd - i - 1)));
+            }
+            else
             {
                 // Emit the hyphen as an empty output range so its source offset stays reachable,
                 // then skip the break whitespace that follows it.
                 mappings.Add(new TextMapping(new TextRange(sb.Length, 0), new TextRange(i, breakEnd - i)));
-                i = breakEnd - 1;
-                dropHyphen = true;
             }
-
-            if (!dropHyphen)
-            {
-                mappings.Add(new TextMapping(new TextRange(sb.Length, 1), new TextRange(i, 1)));
-                sb.Append(input[i]);
-            }
+            i = breakEnd - 1;
         }
         return new TransformedText(sb.ToString(), mappings, input);
     }
 
-    private static bool IsSoftHyphenBreak(string s, int hyphenIndex, IReadOnlySet<int> breakSet, out int breakEnd)
+    private enum HyphenMend { None, Join, Keep }
+
+    private static HyphenMend LineEndHyphen(string s, int hyphenIndex, IReadOnlySet<int> breakSet, out int breakEnd)
     {
         breakEnd = hyphenIndex + 1;
         // The break must be immediately after the hyphen, allowing for surrounding whitespace.
@@ -345,27 +367,33 @@ public static class TextNormaliser
             if (breakSet.Contains(j) || s[j] == '\n') sawBreak = true;
             j++;
         }
-        if (!sawBreak) return false;
+        if (!sawBreak || hyphenIndex == 0 || j >= s.Length) return HyphenMend.None;
         breakEnd = j;
 
-        if (hyphenIndex == 0 || j >= s.Length) return false;
-        // Both sides must be letters: "state-" at a line end followed by "of" is a compound, and
-        // dropping that hyphen would change the word.
-        if (!char.IsLetter(s[hyphenIndex - 1]) || !char.IsLetter(s[j])) return false;
-        // A capital after the break starts a new sentence or a proper noun, not a joined word.
-        if (char.IsUpper(s[j])) return false;
-        // A very short fragment before the hyphen is more likely a prefix ("re-", "pre-", "e-").
+        // A dash ends a line after a space, or before something that is not a word.
+        if (!char.IsLetterOrDigit(s[hyphenIndex - 1]) || !char.IsLetterOrDigit(s[j])) return HyphenMend.None;
+        // "inter- and intra-annual": the hyphen stands for the word it shares with the next.
+        int nextEnd = j;
+        while (nextEnd < s.Length && char.IsLetter(s[nextEnd])) nextEnd++;
+        if (SuspendingWords.Contains(s[j..nextEnd])) return HyphenMend.None;
+
+        if (!char.IsLetter(s[hyphenIndex - 1]) || !char.IsLetter(s[j])) return HyphenMend.Keep;
+        // A capital after the break: a name or a capitalised compound ("Monte-Carlo", "Box-Jenkins").
+        if (char.IsUpper(s[j])) return HyphenMend.Keep;
         int fragmentStart = hyphenIndex - 1;
         while (fragmentStart > 0 && char.IsLetter(s[fragmentStart - 1])) fragmentStart--;
-        if (hyphenIndex - fragmentStart < 2) return false;
-        if (StandalonePrefixes.Contains(s[fragmentStart..hyphenIndex].ToLowerInvariant())) return false;
-
+        // One letter before the hyphen: "k-means", "e-mail". TeX never leaves fewer than two.
+        if (hyphenIndex - fragmentStart < 2) return HyphenMend.Keep;
+        if (HyphenatedPrefixes.Contains(s[fragmentStart..hyphenIndex].ToLowerInvariant())) return HyphenMend.Keep;
+        // A vowel doubled across the hyphen is why it is there: "re-evaluation", "co-operate",
+        // "pre-existing". Joined, an engine reads "reev…" as one syllable.
+        if (char.ToLowerInvariant(s[hyphenIndex - 1]) == s[j] && "aeiou".Contains(s[j], StringComparison.Ordinal)) return HyphenMend.Keep;
         // A hyphenated compound keeps its hyphens. "state-" at a line end followed by "of-the-art" is
         // one compound word, not a soft hyphen, and joining it would invent "stateof". Without a
         // dictionary the reliable signal is that either side already carries a hyphen of its own.
-        if (TokenContainsHyphen(s, breakEnd, forward: true)) return false;
-        if (TokenContainsHyphen(s, fragmentStart, forward: false)) return false;
-        return true;
+        if (TokenContainsHyphen(s, breakEnd, forward: true)) return HyphenMend.Keep;
+        if (TokenContainsHyphen(s, fragmentStart, forward: false)) return HyphenMend.Keep;
+        return HyphenMend.Join;
     }
 
     /// <summary>True when the token starting at <paramref name="from"/> (in the given direction) contains a hyphen.</summary>
@@ -384,13 +412,18 @@ public static class TextNormaliser
         return false;
     }
 
-    /// <summary>Prefixes that keep their hyphen even at a line break.</summary>
-    private static readonly HashSet<string> StandalonePrefixes = new(StringComparer.Ordinal)
+    /// <summary>
+    /// Prefixes usually written with their hyphen, kept at a line break. In the 44 papers every
+    /// "non-" broken at a line end was "non-stationary" or the like; "re-", "pre-", "in-", "de-" and
+    /// "dis-" were nearly always a word split by the typesetter.
+    /// </summary>
+    private static readonly HashSet<string> HyphenatedPrefixes = new(StringComparer.Ordinal)
     {
-        "re", "pre", "post", "non", "anti", "co", "de", "dis", "ex", "extra", "hyper", "hypo",
-        "in", "im", "ir", "inter", "mid", "mis", "multi", "over", "out", "pan", "pro", "semi",
-        "sub", "super", "trans", "ultra", "un", "under", "up", "e", "a",
+        "non", "multi", "post", "semi", "anti", "self", "cross", "quasi", "pseudo",
     };
+
+    /// <summary>Words after which a hyphen at a line end is suspended ("pre- and post-test").</summary>
+    private static readonly HashSet<string> SuspendingWords = new(StringComparer.Ordinal) { "and", "or", "nor" };
 
     /// <summary>
     /// Replaces a symbol or abbreviation with the words a narrator would say, keeping the mapping so
