@@ -563,3 +563,84 @@ public sealed class CameraFollowTests
         Assert.True(result!.Value.Zoom >= 1.0);
     }
 }
+
+/// <summary>
+/// A word's link is to its own source. Found in a real paper with word timing on: the highlight
+/// began at the passage's first word and grew, because every word before an "et al." was linked as
+/// far as the "and others" it is read as.
+/// </summary>
+public sealed class WordLinkTests
+{
+    private const string Passage =
+        "For a thorough introduction to MODWT in the context\nof financial data we refer to Gençay et al. (2001), and\n"
+        + "for an intuitive economic introduction to wavelet analysis we\nrefer to Crowley (2007) and Gençay et al. (2010).";
+
+    /// <summary>The passage as the extraction gives it: an anchor a word, a fragment a character.</summary>
+    private static ReadingUnit Unit(string text)
+    {
+        var anchors = new List<SourceAnchor>();
+        var fragments = new List<UnitSourceFragment>();
+        var breaks = new List<int>();
+        int word = -1;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n') { breaks.Add(i); continue; }
+            if (!char.IsWhiteSpace(text[i]) && (i == 0 || char.IsWhiteSpace(text[i - 1])))
+            {
+                word++;
+                int end = i;
+                while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
+                anchors.Add(SyntheticNarration.Anchor($"a{word}", 0, new PageRect(72 + 5 * i, 100, 72 + 5 * end, 112), TextRange.FromBounds(i, end)));
+            }
+            fragments.Add(new UnitSourceFragment(new TextRange(i, 1), $"a{word}", 0));
+        }
+        return new ReadingUnit("u0", ReadingUnitKind.Prose, anchors, text, null, "", "", [], 0)
+        {
+            SourceFragments = fragments,
+            LineBreakOffsets = breaks,
+        };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EachSpokenWord_IsLinkedToItsOwnSourceWords_AroundEtAl(bool includeCitations)
+    {
+        var unit = Unit(Passage);
+        var segment = new NarrationPlanner().BuildProseSegment(unit, 0, NarrationFilterSettings.Default with { IncludeCitations = includeCitations });
+        Assert.Contains("Gençay and others", segment.SpokenText);
+
+        var words = SpokenWord.Tokenize(segment.SpokenText);
+        string[] sourceWords = Passage.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var word in words)
+        {
+            var linked = segment.SourceLinks.Where(l => l.SpokenRange.Overlaps(word.Range)).SelectMany(l => l.AnchorIds).Distinct().ToArray();
+            string[] source = linked.Select(id => sourceWords[int.Parse(id[1..], System.Globalization.CultureInfo.InvariantCulture)]).ToArray();
+            // "and others" is "et al."; a year is read in words; every other word is the word
+            // printed, with its punctuation.
+            if (word.Text is "and" or "others" && source.Contains("et"))
+                Assert.Equal(["et", "al."], source);
+            else if (source.Length == 1 && source[0].StartsWith('('))
+                Assert.Contains(source[0], new[] { "(2001),", "(2007)", "(2010)." });
+            else
+                Assert.Equal([word.Text], source.Select(s => s.Trim(',', '.')));
+        }
+        // The first word of the passage ends where it ends.
+        Assert.Equal(new TextRange(0, 3), segment.SourceLinks[0].SpokenRange);
+    }
+
+    [Fact]
+    public void AReplacementAcrossASpace_ComesFromItsOwnCharactersOnly()
+    {
+        const string text = "we refer to   Engle et al. for details";
+        var spoken = TextNormaliser.ForSpeech(text, new HashSet<int>());
+        Assert.Equal("we refer to Engle and others for details", spoken.Text);
+
+        int at = spoken.Text.IndexOf("and others", StringComparison.Ordinal);
+        Assert.Equal(TextRange.FromBounds(text.IndexOf("et al.", StringComparison.Ordinal), text.IndexOf(" for", StringComparison.Ordinal)),
+            spoken.ToSourceRange(new TextRange(at, "and others".Length)));
+        Assert.Equal(new TextRange(0, 2), spoken.ToOutputRange(new TextRange(0, 2)));
+        // The space written for a run of three comes from nothing in particular, and from no word.
+        Assert.All(spoken.Mappings, m => Assert.True(m.Input.Length <= "et al.".Length));
+    }
+}
