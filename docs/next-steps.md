@@ -1,6 +1,6 @@
 # Next steps and open decisions
 
-Handover note, 8 December 2026, after 0.1.16 and not yet released: one word aligner for every
+Handover note, 8 December 2026, released as 0.1.17 (`docs/releases/v0.1.17.md`): one word aligner for every
 voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
 removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
 `chore/remove-in-process-kokoro`), then PP-DocLayoutV4 as the layout model (ADR-0020, `status.md`
