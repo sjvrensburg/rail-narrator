@@ -89,7 +89,7 @@ public sealed class FirstRunSetupTests : IDisposable
         Assert.Equal(SetupVoice.Phonon, FirstRunSetup.Recommended(Read()).Voice);
 
         InstallPhononModel();
-        Install(ModelManifest.LayoutHeronInt8);
+        Install(ModelManifest.Layout);
         var settled = FirstRunSetup.Recommended(Read());
         Assert.Equal(SetupVoice.None, settled.Voice);   // a voice in use is not replaced unasked
         Assert.False(settled.LayoutModel);
@@ -107,14 +107,14 @@ public sealed class FirstRunSetupTests : IDisposable
         Assert.True(downloads[0].Phonon);
         Assert.Equal(PhononModel.TotalBytes, downloads[0].Bytes);
         Assert.Equal("huggingface.co", downloads[0].Host);
-        Assert.Equal([ModelManifest.LayoutHeronInt8], downloads[1].Assets);
+        Assert.Equal([ModelManifest.Layout], downloads[1].Assets);
         // The formula model's vocabulary comes first: the model cannot be used without it.
         Assert.Equal([ModelManifest.FormulaModelConfig, ModelManifest.FormulaModel], downloads[2].Assets);
         Assert.Equal(ModelManifest.FormulaModelConfig.Bytes + ModelManifest.FormulaModel.Bytes, downloads[2].Bytes);
         Assert.All(downloads, d => Assert.False(string.IsNullOrWhiteSpace(d.Licence)));
 
         InstallPhononModel();
-        Install(ModelManifest.LayoutHeronInt8);
+        Install(ModelManifest.Layout);
         Install(ModelManifest.FormulaModel);
         Install(ModelManifest.FormulaModelConfig);
         Assert.Empty(FirstRunSetup.Downloads(everything, Read()));

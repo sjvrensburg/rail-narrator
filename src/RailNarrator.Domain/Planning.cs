@@ -41,7 +41,7 @@ public static class NarrationVersions
     public const string LocalMathReader = "local-math/1";
 
     /// <summary>Bump when the prose normalisation pipeline changes.</summary>
-    public const string ProsePipeline = "prose/19-whole-characters";
+    public const string ProsePipeline = "prose/20-margin-stamps";
 
     /// <summary>
     /// Bump when the links from spoken text to the source change and the spoken text does not. It

@@ -186,7 +186,7 @@ not.
 
 Rail Narrator is released under the [MIT licence](LICENSE). It is built on RailReaderCore and
 uses PDFium, SkiaSharp, Avalonia, ONNX Runtime and PortAudio, with Phonon (Gradium) for speech,
-Docling Heron for layout, Cohere Transcribe's alignment heads for word timing, and PP-FormulaNet
+PP-DocLayoutV4 for layout, Cohere Transcribe's alignment heads for word timing, and PP-FormulaNet
 for formulas. Each is under its own
 licence: see [THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt). Icons are from Lucide
 (ISC).

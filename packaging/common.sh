@@ -26,7 +26,7 @@ add_release_files() {
 # the application looks after the reader's own directories. All are data that only this
 # application reads, all Apache-2.0, each file checked by SHA-256 by the script a developer uses.
 #   phonon-31m-en/   Phonon's model and its 25 voices, 70 MB (tools/setup-phonon.sh; ADR-0009)
-#   layout/          Docling Heron with an INT8 backbone, 69 MB (tools/fetch-layout-model.sh; ADR-0008)
+#   layout/          PP-DocLayoutV4 with INT8 convolutions, 63 MB (tools/fetch-layout-model.sh; ADR-0020)
 #   cohere-aligner/  the word aligner, 231 MB (tools/fetch-word-aligner.sh; ADR-0018)
 # Phonon's runtime is code and is built by the package build itself. The formula model (594 MB)
 # and anything a reader's own server runs are not carried.

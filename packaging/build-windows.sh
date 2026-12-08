@@ -113,8 +113,8 @@ Bundled in this folder
 
 Bundled models (all Apache-2.0; licenses\Apache-2.0.txt)
   phonon-31m-en\      Phonon: Gradium's speech model and 25 British and American voices, 70 MB.
-  layout\             The layout model, Docling Heron with an INT8 backbone, 69 MB: headings,
-                      figures, tables and equations, so the reading skips what it should.
+  layout\             The layout model, PP-DocLayoutV4 (INT8), 63 MB: headings, figures,
+                      tables, equations and references, so the reading skips what it should.
   cohere-aligner\     The word alignment model, 231 MB: the alignment heads of Cohere
                       Transcribe 2 Nano (NOTICE.md beside them), which time each word of any
                       voice for word-by-word highlighting.

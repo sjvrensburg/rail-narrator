@@ -147,8 +147,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         DismissNotice = new RelayCommand(CloseNotice);
         TestMathEndpoint = new RelayCommand(() => TestMathEndpointAsync(), () => !Busy, OnCommandError);
         TestVisionEndpoint = new RelayCommand(() => TestVisionEndpointAsync(), () => !Busy, OnCommandError);
-        DownloadLayoutModel = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeronInt8), () => !Busy && !LayoutModelInstalled, OnCommandError);
-        DownloadLayoutModelGpu = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutHeron), () => !Busy && !LayoutModelGpuInstalled, OnCommandError);
+        DownloadLayoutModel = new RelayCommand(() => ConfirmDownload(ModelManifest.Layout), () => !Busy && !LayoutModelInstalled, OnCommandError);
+        DownloadLayoutModelGpu = new RelayCommand(() => ConfirmDownload(ModelManifest.LayoutGpu), () => !Busy && !LayoutModelGpuInstalled, OnCommandError);
         // The vocabulary first: the model is of no use without it, and it is the small one.
         DownloadFormulaModel = new RelayCommand(() => ConfirmDownload(ModelManifest.FormulaModelConfig, ModelManifest.FormulaModel), () => !Busy && !FormulaModelInstalled, OnCommandError);
         DownloadPhonon = new RelayCommand(ConfirmPhononDownload, () => !Busy && PhononRuntimePresent && !PhononModelInstalled, OnCommandError);
@@ -2409,10 +2409,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand TestMathEndpoint { get; }
     public RelayCommand TestVisionEndpoint { get; }
 
-    /// <summary>Docling Heron INT8, the layout model on the CPU.</summary>
+    /// <summary>PP-DocLayoutV4 INT8, the layout model on the CPU.</summary>
     public RelayCommand DownloadLayoutModel { get; }
 
-    /// <summary>Docling Heron FP32, the layout model on a GPU.</summary>
+    /// <summary>PP-DocLayoutV4 FP32, the layout model on a GPU.</summary>
     public RelayCommand DownloadLayoutModelGpu { get; }
 
     /// <summary>PP-FormulaNet_plus-M and its vocabulary (ADR-0011).</summary>
@@ -2440,8 +2440,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private ModelPresence InstalledModels => _modelsInstalled ??= ProbeModels();
 
     private ModelPresence ProbeModels() => new(
-        Layout: LayoutFileInstalled(ModelManifest.LayoutHeronInt8),
-        LayoutGpu: LayoutFileInstalled(ModelManifest.LayoutHeron),
+        Layout: LayoutFileInstalled(ModelManifest.Layout),
+        LayoutGpu: LayoutFileInstalled(ModelManifest.LayoutGpu),
         Formula: File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
             && File.Exists(_services.CurrentSettings.FormulaModelConfigPath ?? _services.Models.PathFor(ModelManifest.FormulaModelConfig)),
         PhononRuntime: File.Exists(ServiceRegistry.PhononPaths(_services.CurrentSettings).Library),
@@ -2469,10 +2469,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     // Short, as the menu has a maximum width and clips a longer header; the full name is in the tooltip.
 
     public string DownloadLayoutModelHeader => ModelMenuHeader(LayoutModelInstalled,
-        $"Download _layout model ({ModelManifest.LayoutHeronInt8.HumanSize})…", "Layout model");
+        $"Download _layout model ({ModelManifest.Layout.HumanSize})…", "Layout model");
 
     public string DownloadLayoutModelGpuHeader => ModelMenuHeader(LayoutModelGpuInstalled,
-        $"Download layout model for the _GPU ({ModelManifest.LayoutHeron.HumanSize})…", "Layout model for the GPU");
+        $"Download layout model for the _GPU ({ModelManifest.LayoutGpu.HumanSize})…", "Layout model for the GPU");
 
     public string DownloadFormulaModelHeader => ModelMenuHeader(FormulaModelInstalled,
         $"Download _formula model ({(ModelManifest.FormulaModel.Bytes + ModelManifest.FormulaModelConfig.Bytes) / 1_000_000.0:F0} MB)…", "Formula model");

@@ -41,10 +41,10 @@ Bundled data
   Phonon speech model and voices (phonon-31m-en/)     Apache-2.0
     phonon-31m-en and its 25 voices by Gradium (https://huggingface.co/gradium/phonon-31m-en,
     https://huggingface.co/gradium/phonon-voices), as published.
-  Docling Heron layout model (layout/)                Apache-2.0
-    Docling's layout model (https://huggingface.co/docling-project/docling-layout-heron),
-    exported to ONNX with its backbone's weights stored in 8 bits
-    (https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx).
+  PP-DocLayoutV4 layout model (layout/)               Apache-2.0
+    PaddlePaddle's layout model (https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors),
+    exported to ONNX with its convolutions' weights stored in 8 bits
+    (https://huggingface.co/stefanj0/PP-DocLayoutV4-int8-onnx).
   Word alignment model (cohere-aligner/)              Apache-2.0 (cohere-aligner/LICENSE)
     The encoder and alignment heads of Cohere Transcribe 2 Nano by Cohere Labs
     (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), through the ONNX export
@@ -54,8 +54,7 @@ Bundled data
   PP-OCRv5 recognition models (RapidOcrNet)           Apache-2.0
 
 Downloaded only when you ask, under their own licences (shown before downloading)
-  Docling Heron layout model, FP32 (for a GPU)        Apache-2.0
-  PP-DocLayoutV3 layout model                         Apache-2.0
+  PP-DocLayoutV4 layout model, FP32 (for a GPU)       Apache-2.0
   PP-FormulaNet_plus-M formula model                  Apache-2.0
 
 Not included

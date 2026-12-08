@@ -3,9 +3,10 @@
 Handover note, 8 December 2026, after 0.1.16 and not yet released: one word aligner for every
 voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
 removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
-`chore/remove-in-process-kokoro`). It builds with 0 warnings; the test runner reports 1208 passed
-and 19 skipped.
-`status.md` gives 1205 passing and 22 opt-in, because it
+`chore/remove-in-process-kokoro`), then PP-DocLayoutV4 as the layout model (ADR-0020, `status.md`
+item 148, `feat/pp-doclayout-v4`). It builds with 0 warnings; the test runner reports 1229 passed
+and 21 skipped.
+`status.md` gives 1226 passing and 24 opt-in, because it
 counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -128,17 +129,28 @@ Since PR #10:
   Phonon spoke on Windows for the first time. It also found that **the carried INT8 layout
   model reads differently on a processor without VNNI**: on the Linux runner it missed all three
   display equations of the sample note, which it finds here, as the FP32 export does
-  (`status.md` item 146). That is the next thing to settle, together with the choice of layout
-  model below: measure INT8 and FP32 on such a processor. Not yet seen: most of the window.
-  Still to do, decided: following a paraphrased passage by mapping its words
-  to the page's. Open: whether the carried layout model should be PP-DocLayoutV4 (Core 0.101.0
-  runs it; it has the reference and equation-number classes Heron lacks; not yet compared
-  here), and whether the formula model is worth keeping (ADR-0011 measured its speed and its
-  transcriptions, not that it improves interpretation; a comparison through Claude would settle
-  it and costs money). For the next release: its notes and the metainfo entry should say that
+  (`status.md` item 146), which the next item settles. Not yet seen: most of the window.
+  For the next release: its notes and the metainfo entry should say that
   the download is larger, that nothing is left to download for reading, and that Kokoro is no
   longer an engine; the website still describes two engines, a set-up window at first start
   and the engines' own timing, as the release it documents has; change it with the release.
+- **PP-DocLayoutV4 is the layout model** (ADR-0020, `feat/pp-doclayout-v4`, `status.md` item
+  148). A release carries its INT8 file (63 MB) in place of Heron's; the automatic setting takes
+  it first, wherever it is, then Heron, then PP-DocLayoutV3. On 44 papers it reads as Heron does
+  (no heading out of order in either, scripts within one per cent in length) and finds titles,
+  references, footnotes and equation numbers itself. Its INT8 file reads the same on a processor
+  without VNNI, where Heron's finds no equation or caption; the Linux package check now asserts
+  that. It calls arXiv's stamp an aside, so an aside turned on its side is no longer read
+  (`MarginStamps`). Not done: nobody has listened to a paper under it, and Heron's INT8 file,
+  Core's default, is still what a reader with only RailReader2's files gets (a matter for
+  RailReaderCore's issues).
+- **What Claude is given for an equation** (`status.md` item 147): the page image, the formula
+  model's LaTeX, or both, on 47 equation passages of two papers. All were interpreted under each;
+  with the LaTeX none needed a repair (6 from the image alone); LaTeX alone lost a symbol where
+  the transcription had. The default (both) stands, and the formula model stays optional: it
+  saves repairs, not interpretations. Found, not fixed: the formula model's crop cutting into an
+  equation at its sides.
+- **Still to do, decided:** following a paraphrased passage by mapping its words to the page's.
 - **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner

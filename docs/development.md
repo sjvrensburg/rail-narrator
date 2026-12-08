@@ -36,7 +36,7 @@ dotnet test RailNarrator.slnx -c Release          # needs no GPU, network, model
 # What a release carries beside the application, a build from source fetches once (each file
 # checked by SHA-256; see docs/model-manifest.json). Nothing is fetched implicitly.
 tools/setup-phonon.sh                # the speech engine: builds its library (needs git and a Rust toolchain), fetches the model and voices; ADR-0009
-bash tools/fetch-layout-model.sh     # the layout model (Docling Heron INT8, 69 MB), into the models directory
+bash tools/fetch-layout-model.sh     # the layout model (PP-DocLayoutV4 INT8, 63 MB), into the models directory
 bash tools/fetch-word-aligner.sh     # the word aligner (231 MB), for word-by-word highlighting; ADR-0018
 
 # Run (a PDF on the command line is loaded, never auto-played)
@@ -92,7 +92,7 @@ Recorded in `docs/decisions/`, each with the measurement that drove it:
 - **[ADR-0005](decisions/ADR-0005-geometry-and-word-spacing.md)** — coordinate frames, and why word boundaries need both the text layer and the geometry
 - **[ADR-0006](decisions/ADR-0006-layout-on-the-gpu.md)** — layout analysis on the GPU when one is usable (about twice as fast on a 24-page chapter), the CPU otherwise
 - **[ADR-0007](decisions/ADR-0007-kokoro-on-the-gpu.md)** — superseded by ADR-0019: Kokoro on the GPU through WebGPU (Vulkan), never CUDA or ROCm; fp32 with int32 tokens, every clip checked, CPU fallback
-- **[ADR-0008](decisions/ADR-0008-heron-layout-model.md)** — Docling Heron as the layout model (FP32 on the GPU, INT8 on the CPU, XY-cut++ order), references found by their heading; 1.5–2.4× faster than PP-DocLayoutV3
+- **[ADR-0008](decisions/ADR-0008-heron-layout-model.md)** — superseded as the default by ADR-0020: Docling Heron as the layout model (FP32 on the GPU, INT8 on the CPU, XY-cut++ order), references found by their heading; 1.5–2.4× faster than PP-DocLayoutV3
 - **[ADR-0009](decisions/ADR-0009-phonon-speech-engine.md)** — Phonon (Gradium, Apache 2.0) as a second speech engine through Gradium's C library: real-time factor 0.061 against Kokoro's 0.224 on the same CPU, word alignment 34/40 passages against 35/40; Maeve by default
 - **[ADR-0010](decisions/ADR-0010-claude-for-maths.md)** — Claude as an option for both maths endpoints, beside any OpenAI-compatible one: Core's client for the vision model, Anthropic's .NET SDK for interpretation; tested against a stubbed transport and, on one drawn equation, the real API
 - **[ADR-0011](decisions/ADR-0011-formula-model.md)** — PP-FormulaNet_plus-M as a formula model for display equations, in-process on the CPU: its LaTeX given to the language model with or in place of the page image, read by rule when there is no interpretation, and checked against the page's text layer; 80 equations of one paper in 72 s, 15 of them compared with the page
@@ -101,7 +101,8 @@ Recorded in `docs/decisions/`, each with the measurement that drove it:
 - **[ADR-0014](decisions/ADR-0014-review-annotations.md)** — review annotations: pause, note what was just read, carry on; RailReader2's tools through Core's model, kept by content hash beside (never in) the PDF, exported as Markdown, an annotated copy or RailReader2 JSON, and carried to a revised PDF by the words they are on
 - **[ADR-0015](decisions/ADR-0015-hosted-maths-by-default.md)** — a hosted language model for maths by default: Claude for a new installation, OpenAI a service of its own, None a choice
 - **[ADR-0018](decisions/ADR-0018-cohere-word-aligner.md)** — one word aligner for every voice: the alignment heads of Cohere Transcribe 2 Nano, encoder only, in process; no dictionary to fall outside of; MFA and the engines' own word timing removed
-- **[ADR-0019](decisions/ADR-0019-reads-aloud-as-installed.md)** — a release reads aloud as installed: it carries Phonon's model and voices (70 MB), the INT8 layout model (69 MB) and the word aligner beside the application, each looked for after the reader's own; in-process Kokoro removed (104.6 MB out of the package, 2,035 lines out of the source), Phonon the one engine in process
+- **[ADR-0019](decisions/ADR-0019-reads-aloud-as-installed.md)** — a release reads aloud as installed: it carries Phonon's model and voices (70 MB), the INT8 layout model (PP-DocLayoutV4 since ADR-0020, 63 MB) and the word aligner beside the application, each looked for after the reader's own; in-process Kokoro removed (104.6 MB out of the package, 2,035 lines out of the source), Phonon the one engine in process
+- **[ADR-0020](decisions/ADR-0020-pp-doclayout-v4.md)** — PP-DocLayoutV4 as the layout model: comparable to Heron on 44 papers (0 headings out of order in either, scripts within 1 % in length; titles, references, footnotes and equation numbers found by the model), and its INT8 file reads the same on a processor without VNNI, where Heron's finds no equation or caption; a stamp set sideways in the margin (arXiv's) is not read
 - **[ADR-0017](decisions/ADR-0017-loudness-and-joins.md)** — one loudness and clean joins for any engine: a BS.1770 gain to −23 LUFS, 10 ms run-in and fades, a 500 ms least pause; by default both for a speech server, loudness for Phonon, neither for Kokoro and ZONOS3
 - **[ADR-0016](decisions/ADR-0016-openai-speech-route.md)** — any server with OpenAI's `/v1/audio/speech` as the voice: contract fields only, WAV read by its header, no `speed`, voices from settings
 
@@ -136,8 +137,8 @@ packages on a Windows runner for every pull request.
 
 Both carry what reading aloud needs, so a release works as installed (ADR-0019): Phonon's runtime
 and, in folders beside the application, its model and 25 voices (`phonon-31m-en/`, 70 MB, from
-`tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1`), the layout model (`layout/`, Docling Heron
-INT8, 69 MB, `tools/fetch-layout-model.sh`) and the word aligner's files (`cohere-aligner/`,
+`tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1`), the layout model (`layout/`, PP-DocLayoutV4
+INT8, 63 MB, `tools/fetch-layout-model.sh`) and the word aligner's files (`cohere-aligner/`,
 231 MB, `tools/fetch-word-aligner.sh`; ADR-0018), all Apache-2.0 and each file checked by SHA-256;
 and the licence, `THIRD-PARTY-NOTICES.txt` and `licenses/`. The application looks in the reader's
 own directories first and in these folders after. The formula model and the layout model for a GPU

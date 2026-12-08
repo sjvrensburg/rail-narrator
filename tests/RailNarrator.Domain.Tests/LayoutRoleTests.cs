@@ -24,6 +24,7 @@ public sealed class LayoutRoleTests
         private readonly List<ExtractedBlock> _blocks = [];
         private float _y = 100f;
         private readonly int _pageIndex;
+        private int _uprightTurns;
 
         public LayoutPage(int pageIndex = 0) => _pageIndex = pageIndex;
 
@@ -49,8 +50,19 @@ public sealed class LayoutRoleTests
                 Append('\n', default);
                 _y += 12f;
             }
-            _blocks.Add(new ExtractedBlock($"p{_pageIndex}b{blockIndex}", kind, blockIndex, new PageRect(72f, top, 540f, _y), indices, 0.9f, 0));
+            _blocks.Add(new ExtractedBlock($"p{_pageIndex}b{blockIndex}", kind, blockIndex, new PageRect(72f, top, 540f, _y), indices, 0.9f, _uprightTurns));
+            _uprightTurns = 0;
             _y += 6f;
+            return this;
+        }
+
+        /// <summary>
+        /// The next block is one the layout analysis found turned on its side (a quarter-turn makes
+        /// it upright). Only the block says so: its glyphs are laid out here as any other block's.
+        /// </summary>
+        public LayoutPage Sideways()
+        {
+            _uprightTurns = 1;
             return this;
         }
 
@@ -638,6 +650,59 @@ public sealed class LayoutRoleTests
             .Build(FirstPageLikeNbag025().Snapshot());
 
         Assert.Contains("Tinbergen Institute", Spoken(units), StringComparison.Ordinal);
+    }
+
+    // ---- a stamp set sideways in the margin (ADR-0020) ----
+
+    // What PP-DocLayoutV4 gives for an arXiv paper's first page: the identifier printed up the left
+    // edge is an aside, turned on its side, and comes first in the model's order.
+    private static LayoutPage FirstPageFromArxiv() => new LayoutPage(0)
+        .Sideways().Block(BlockKind.Aside, "arXiv:2601.07483v1 [cs.CV] 12 Jan 2026")
+        .Block(BlockKind.Title, "FocalOrder: Focal Preference Optimization for Reading Order Detection")
+        .Block(BlockKind.Text, "Reading order detection is the foundation of document understanding.");
+
+    [Fact]
+    public void AnArchivesStampSetSidewaysInTheMargin_IsNotRead()
+    {
+        var units = new ReadingUnitBuilder().Build(FirstPageFromArxiv().Snapshot(), out var diagnostics);
+        string spoken = Spoken(units);
+
+        Assert.DoesNotContain("arXiv", spoken, StringComparison.Ordinal);
+        Assert.StartsWith("FocalOrder", spoken, StringComparison.Ordinal);
+        Assert.Contains("foundation of document understanding", spoken, StringComparison.Ordinal);
+        Assert.Contains(diagnostics, d => d.Contains("sideways in a margin", StringComparison.Ordinal));
+        Assert.Equal([(0, "p0b0")], MarginStamps.Find(FirstPageFromArxiv().Snapshot()));
+    }
+
+    [Fact]
+    public void TheStampIsRead_WhenTheReaderAsksForIt()
+    {
+        var units = new ReadingUnitBuilder(ReadingUnitBuilderOptions.Default with { SkipMarginStamps = false })
+            .Build(FirstPageFromArxiv().Snapshot());
+
+        Assert.StartsWith("arXiv:2601.07483v1", Spoken(units), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The rule takes both halves. A margin note is an aside set upright and is the author's; a
+    /// caption turned with its landscape figure is sideways and is no aside. Both are read.
+    /// </summary>
+    [Fact]
+    public void AnAsideSetUpright_AndSidewaysTextThatIsNoAside_AreRead()
+    {
+        var snapshot = new LayoutPage(0)
+            .Block(BlockKind.Heading, "2 The estimator")
+            .Block(BlockKind.Text, "The estimator is defined in two steps.")
+            .Block(BlockKind.Aside, "The first step is the usual one.")
+            .Sideways().Block(BlockKind.Caption, "Figure 3: The loss surface, printed across the page.")
+            .Snapshot();
+
+        string spoken = Spoken(new ReadingUnitBuilder().Build(snapshot, out var diagnostics));
+
+        Assert.Contains("The first step is the usual one.", spoken, StringComparison.Ordinal);
+        Assert.Contains("The loss surface", spoken, StringComparison.Ordinal);
+        Assert.DoesNotContain(diagnostics, d => d.Contains("sideways", StringComparison.Ordinal));
+        Assert.Empty(MarginStamps.Find(snapshot));
     }
 
     [Fact]

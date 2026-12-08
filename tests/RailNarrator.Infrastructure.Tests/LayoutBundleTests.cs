@@ -7,7 +7,7 @@ namespace RailNarrator.Infrastructure.Tests;
 /// <summary>
 /// The layout model a release carries is the one the application downloads: the package build's
 /// script (tools/fetch-layout-model.sh) names the same file, address and digest as
-/// <see cref="ModelManifest.LayoutHeronInt8"/>, so the two cannot drift apart.
+/// <see cref="ModelManifest.Layout"/>, so the two cannot drift apart.
 /// </summary>
 public sealed class LayoutBundleTests
 {
@@ -28,7 +28,7 @@ public sealed class LayoutBundleTests
     public void TheFetchScript_FetchesTheFileTheApplicationDownloads()
     {
         string script = Script();
-        var asset = ModelManifest.LayoutHeronInt8;
+        var asset = ModelManifest.Layout;
 
         Assert.Equal(asset.FileName, Value(script, "file"));
         Assert.Equal(asset.Sha256, Value(script, "sha256"));

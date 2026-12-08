@@ -109,7 +109,7 @@ public static class FirstRunSetup
         if (choices.Voice == SetupVoice.Phonon && state.PhononRuntime && !state.PhononModel)
             list.Add(new SetupDownload("Phonon speech model and 25 voices", PhononModel.TotalBytes, PhononModel.Licence,
                 Host(PhononModel.Assets[0]), PhononModel.Assets, Phonon: true));
-        if (choices.LayoutModel && !state.LayoutModel) list.Add(One("Layout model (Docling Heron)", ModelManifest.LayoutHeronInt8));
+        if (choices.LayoutModel && !state.LayoutModel) list.Add(One("Layout model (PP-DocLayoutV4)", ModelManifest.Layout));
         if (choices.FormulaModel && !state.FormulaModel)
         {
             // The vocabulary first: the model is not usable without it, and it is the small one.

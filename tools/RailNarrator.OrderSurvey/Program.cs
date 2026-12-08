@@ -1,7 +1,7 @@
 // Reading-order survey through the application's own extraction adapter (layout model, resolver,
 // Core's post-processing), as status.md items 70 and 80 report it.
 //
-//   rail-narrator-order-survey <heron|pp-doclayout-v3|pp-doclayout-v4> <model.onnx> <out.json> [--max-pages N] [--script-dir DIR] <pdf or dir>...
+//   rail-narrator-order-survey <heron|pp-doclayout-v3|pp-doclayout-v4> <model.onnx> <out.json> [--max-pages N] [--script-dir DIR] [--list Kind,Kind] <pdf or dir>...
 //
 // A block is "after-below" when it is read after the nearest content block directly below it in its
 // column: x-overlapping, starting no more than 2 pt above its bottom. Header, Footer and PageNumber
@@ -26,23 +26,19 @@ if (args.Length < 4)
 string analyzer = args[0], model = args[1], output = args[2];
 int maxPages = 20;
 string? scriptDir = null;
+var listed = new HashSet<BlockKind>();
+var listing = new List<object>();
 var inputs = new List<string>();
 for (int i = 3; i < args.Length; i++)
 {
     if (args[i] == "--max-pages") { maxPages = int.Parse(args[++i]); continue; }
     if (args[i] == "--script-dir") { scriptDir = args[++i]; Directory.CreateDirectory(scriptDir); continue; }
+    if (args[i] == "--list") { listed.UnionWith(args[++i].Split(',').Select(Enum.Parse<BlockKind>)); continue; }
     if (Directory.Exists(args[i])) inputs.AddRange(Directory.EnumerateFiles(args[i], "*.pdf").Order(StringComparer.Ordinal));
     else inputs.Add(args[i]);
 }
 
-var architecture = analyzer switch
-{
-    "heron" => LayoutModelArchitecture.Heron,
-    "pp-doclayout-v3" => LayoutModelArchitecture.PPDocLayoutV3,
-    "pp-doclayout-v4" => LayoutModelArchitecture.PPDocLayoutV4,
-    _ => throw new ArgumentException($"Unknown layout model '{analyzer}': heron, pp-doclayout-v3 or pp-doclayout-v4."),
-};
-var backend = ExtractionBackend.OnnxLayout(new LayoutModelFiles(architecture, analyzer, model, model), null, LayoutAcceleration.Cpu);
+var backend = ExtractionBackend.OnnxLayout(LayoutModelFiles.For(analyzer, model, model), null, LayoutAcceleration.Cpu);
 var furniture = new HashSet<BlockKind> { BlockKind.Header, BlockKind.Footer, BlockKind.PageNumber };
 int headingBad = 0, headingTotal = 0, otherBad = 0, otherTotal = 0, pagesSurveyed = 0;
 var findings = new List<object>();
@@ -83,6 +79,20 @@ foreach (string pdf in inputs)
         {
             pagesSurveyed++;
             foreach (var block in page.Blocks) blockKinds[block.Kind.ToString()] = blockKinds.GetValueOrDefault(block.Kind.ToString()) + 1;
+            foreach (var block in page.Blocks.Where(b => listed.Contains(b.Kind)))
+                listing.Add(new
+                {
+                    Pdf = Path.GetFileName(pdf), Page = page.PageIndex + 1, Kind = block.Kind.ToString(),
+                    // Where on the page, as fractions of its width and height.
+                    Left = Math.Round(block.BBox.Left / page.PageWidth, 3), Top = Math.Round(block.BBox.Top / page.PageHeight, 3),
+                    Right = Math.Round(block.BBox.Right / page.PageWidth, 3), Bottom = Math.Round(block.BBox.Bottom / page.PageHeight, 3),
+                    Lines = block.LineIndices.Count, block.UprightTurns,
+                    // How its glyphs are turned, clockwise degrees: sideways text is 90 or 270.
+                    GlyphAngles = block.LineIndices.Where(i => i >= 0 && i < page.Lines.Count).Select(i => page.Lines[i].Text)
+                        .SelectMany(r => page.Chars.Where(c => c.Index >= r.Start && c.Index < r.End && !c.Rect.IsEmpty))
+                        .GroupBy(c => (int)c.Angle).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.Count()),
+                    Text = Snippet(page, block),
+                });
             var content = page.Blocks.Where(b => !furniture.Contains(b.Kind) && !b.BBox.IsEmpty).ToList();
             foreach (var a in content)
             {
@@ -128,7 +138,7 @@ var summary = new
     Passages = passages, MathsPassages = mathsPassages, SpokenCharacters = spokenCharacters,
     ExtractionSeconds = Math.Round(seconds, 1), Blocks = blockKinds, Units = unitKinds,
 };
-File.WriteAllText(output, JsonSerializer.Serialize(new { summary, documents, findings }, new JsonSerializerOptions { WriteIndented = true }));
+File.WriteAllText(output, JsonSerializer.Serialize(new { summary, documents, findings, listing }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(summary));
 return 0;
 

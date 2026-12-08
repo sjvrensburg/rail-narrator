@@ -9,7 +9,7 @@ using RailReader.Core.Models;
 // Each request to an OpenAI-compatible endpoint is printed (REQ: interpret, repair or transcribe,
 // thinking or not, its time, tokens and finish) and totalled at the end by kind of passage and outcome.
 // usage: rail-narrator-mathbench <pdf> <layout.onnx> [options]
-//   --layout NAME        heron | pp-doclayout-v3 (default: heron when the model's file name says so, else pp-doclayout-v3)
+//   --layout NAME        pp-doclayout-v4 | heron | pp-doclayout-v3 (default: by the model's file name, as the application reads a file given by path)
 //   --dump-crops DIR     write each crop the formula model is given as a PNG, named by passage
 //   --provider NAME      openai (default: any OpenAI-compatible endpoint) | claude (Anthropic, the SDK's own credentials)
 //   --endpoint URL       base URL (default http://127.0.0.1:8088/v1; with claude, only for a gateway)
@@ -28,7 +28,7 @@ using RailReader.Core.Models;
 //   --no-llm             no language model: display equations read by rule from the formula model
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("usage: rail-narrator-mathbench <pdf> <layout.onnx> [--layout heron|pp-doclayout-v3] [--provider openai|claude] [--endpoint URL] [--api-key-env NAME] [--model NAME] [--pages A-B] [--only i,j] [--thinking off|equations|always] [--max-tokens N] [--no-images] [--no-reader] [--repair-no-thinking] [--formula-model PATH [--formula-config PATH] [--evidence image|latex|both] [--no-llm] [--dump-crops DIR]]");
+    Console.Error.WriteLine("usage: rail-narrator-mathbench <pdf> <layout.onnx> [--layout pp-doclayout-v4|heron|pp-doclayout-v3] [--provider openai|claude] [--endpoint URL] [--api-key-env NAME] [--model NAME] [--pages A-B] [--only i,j] [--thinking off|equations|always] [--max-tokens N] [--no-images] [--no-reader] [--repair-no-thinking] [--formula-model PATH [--formula-config PATH] [--evidence image|latex|both] [--no-llm] [--dump-crops DIR]]");
     return 2;
 }
 
@@ -49,11 +49,12 @@ var thinking = (Option("--thinking") ?? "equations") switch
 var pages = (Option("--pages") ?? "0-100000").Split('-').Select(p => int.Parse(p, CultureInfo.InvariantCulture)).ToArray();
 var only = (Option("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(i => int.Parse(i, CultureInfo.InvariantCulture)).ToHashSet();
 
-// Heron is what the application picks when installed; it has no class for an equation number.
-string layout = Option("--layout") ?? (Path.GetFileName(args[1]).Contains("heron", StringComparison.OrdinalIgnoreCase) ? "heron" : "pp-doclayout-v3");
-var architecture = layout == "heron" ? LayoutModelArchitecture.Heron : LayoutModelArchitecture.PPDocLayoutV3;
+// Which model the file is: Heron has no class for an equation number, PP-DocLayoutV4 and V3 have.
+string modelFile = Path.GetFileName(args[1]);
+string layout = Option("--layout") ?? (modelFile.Contains("heron", StringComparison.OrdinalIgnoreCase) ? "heron"
+    : modelFile.Contains("V4", StringComparison.OrdinalIgnoreCase) ? "pp-doclayout-v4" : "pp-doclayout-v3");
 using var source = new RailReaderExtractionSource();
-source.WithBackend(ExtractionBackend.OnnxLayout(new LayoutModelFiles(architecture, layout, args[1], args[1]), null, LayoutAcceleration.Cpu));
+source.WithBackend(ExtractionBackend.OnnxLayout(LayoutModelFiles.For(layout, args[1], args[1]), null, LayoutAcceleration.Cpu));
 source.AttachDocument(pdf);
 var snapshot = await source.ExtractAsync(new ExtractionRequest(pdf, null, null,
     new ExtractionOptions(layout, OcrPolicy.Off, 1024, false, ExtractorVersions.Current), NarrationFilterSettings.Default));

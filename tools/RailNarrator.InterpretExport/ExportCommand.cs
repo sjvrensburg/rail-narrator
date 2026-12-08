@@ -119,8 +119,7 @@ internal static class ExportCommand
         var options = new NarrationPlannerOptions(Language: language, MathMode: MathMode.Interpret, InterpretMaths: true);
 
         using var source = new RailReaderExtractionSource();
-        var architecture = layout.Id == LayoutModelResolver.Heron ? LayoutModelArchitecture.Heron : LayoutModelArchitecture.PPDocLayoutV3;
-        source.WithBackend(ExtractionBackend.OnnxLayout(new LayoutModelFiles(architecture, layout.Id, layout.GpuModelPath, layout.CpuModelPath), null, LayoutAcceleration.Cpu));
+        source.WithBackend(ExtractionBackend.OnnxLayout(LayoutModelFiles.For(layout.Id, layout.GpuModelPath, layout.CpuModelPath), null, LayoutAcceleration.Cpu));
         // The interpreter is never asked: the resolver only builds each passage's request.
         var resolver = new MathInterpretationResolver(new NeverAsked(), source, null, options, formulas: formulas, evidence: evidence);
 
