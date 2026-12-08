@@ -122,10 +122,15 @@ public sealed class SetupViewModel : ViewModelBase
     // ---- a voice ---------------------------------------------------------------------------
 
     public bool PhononAvailable => _state.PhononRuntime;
+
+    /// <summary>A release carries the voice; a copy without it (a build from the source code) downloads it once.</summary>
+    public string VoiceLead => "Rail Narrator reads aloud with a speech model that runs on this computer. "
+        + (_state.PhononUsable ? "It is installed: there is nothing to choose here."
+            : _state.PhononRuntime ? "This copy came without it, so it is downloaded once."
+            : "This copy came without it.");
     public bool PhononUnavailable => !_state.PhononRuntime;
 
     public bool IsPhonon { get => _voice == SetupVoice.Phonon; set { if (value) Voice = SetupVoice.Phonon; } }
-    public bool IsKokoro { get => _voice == SetupVoice.Kokoro; set { if (value) Voice = SetupVoice.Kokoro; } }
     public bool IsNoVoice { get => _voice == SetupVoice.None; set { if (value) Voice = SetupVoice.None; } }
 
     private SetupVoice Voice
@@ -135,14 +140,11 @@ public sealed class SetupViewModel : ViewModelBase
             if (_voice == value) return;
             _voice = value;
             OnPropertyChanged(nameof(IsPhonon));
-            OnPropertyChanged(nameof(IsKokoro));
             OnPropertyChanged(nameof(IsNoVoice));
         }
     }
 
     public string PhononTitle => "Phonon (recommended) · " + Installed(_state.PhononUsable, $"{PhononModel.TotalBytes / 1_000_000.0:F0} MB");
-
-    public string KokoroTitle => "Kokoro · " + Installed(_state.KokoroModel, ModelManifest.KokoroFp16.HumanSize);
 
     public string NoVoiceTitle => _state.HasVoice ? "Keep the voice in use" : "No voice for now";
 
@@ -206,7 +208,6 @@ public sealed class SetupViewModel : ViewModelBase
         {
             var lines = new List<string>();
             if (_voice == SetupVoice.Phonon && _state.PhononRuntime) lines.Add("Voice: Phonon.");
-            if (_voice == SetupVoice.Kokoro) lines.Add("Voice: Kokoro.");
             if (_wantsMathsModel)
                 lines.Add(_mathsDraft.MathLlmProvider switch
                 {
@@ -379,7 +380,6 @@ public sealed class SetupViewModel : ViewModelBase
         var voice = _voice switch
         {
             SetupVoice.Phonon when _state.PhononUsable => SetupVoice.Phonon,
-            SetupVoice.Kokoro when _state.KokoroModel => SetupVoice.Kokoro,
             _ => SetupVoice.None,
         };
         var choices = new SetupChoices(voice, _layoutModel, _formulaModel);
@@ -388,7 +388,7 @@ public sealed class SetupViewModel : ViewModelBase
         bool skip = _dontShowAgain;
         RailNarratorSettings Change(RailNarratorSettings s)
         {
-            s = FirstRunSetup.Apply(s, choices, SpeechProviderIds.Phonon, SpeechProviderIds.Kokoro);
+            s = FirstRunSetup.Apply(s, choices, SpeechProviderIds.Phonon);
             if (maths)
                 s = s with
                 {

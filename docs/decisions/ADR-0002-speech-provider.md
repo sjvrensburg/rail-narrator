@@ -1,6 +1,6 @@
 # ADR-0002: Kokoro in-process as the default provider, ZONOS3 sidecar as a working alternative
 
-**Status:** accepted · **Date:** 2026-11-17
+**Status:** accepted; the in-process Kokoro provider was removed by ADR-0019 on 2026-12-08 (Phonon, ADR-0009, is the engine in process; Kokoro is reachable as a speech server, ADR-0016) · **Date:** 2026-11-17
 **Supersedes:** the brief's "ZONOS3-Mini first" ordering, by operator instruction.
 
 ## Decision

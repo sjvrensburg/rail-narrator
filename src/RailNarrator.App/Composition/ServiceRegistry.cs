@@ -50,7 +50,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
     public static string? VoiceFor(RailNarratorSettings settings, string providerId) => providerId switch
     {
         PhononTtsProvider.Id => settings.PhononVoiceId ?? PhononTtsProvider.DefaultVoice,
-        "kokoro" => settings.KokoroVoiceId,
         OpenAiSpeechTtsProvider.Id => settings.OpenAiSpeechVoiceId is { Length: > 0 } chosen
                 && OpenAiSpeechSettings.ParseVoices(settings.OpenAiSpeechVoices).Contains(chosen)
             ? chosen
@@ -58,30 +57,22 @@ public sealed class ServiceRegistry : IAsyncDisposable
         _ => settings.ZonosSpeakerId,
     };
 
-    /// <summary>
-    /// "auto": Phonon when installed, else Kokoro (ADR-0009). "zonos3" is what the Settings
-    /// dialogue saved for ZONOS3 before it used the provider's own id.
-    /// </summary>
-    /// <summary>The engine the settings name, "automatic" resolved as at start-up.</summary>
+    /// <summary>The engine the settings name, "automatic" resolved as at start-up (<see cref="SpeechProviderIds.Resolve"/>).</summary>
     public static string ResolveProviderId(RailNarratorSettings settings, SpeechProviderRegistry registry)
-        => settings.SpeechProviderId switch
-        {
-            SpeechProviderIds.Auto or "" => registry.Get(SpeechProviderIds.Phonon) is not null ? SpeechProviderIds.Phonon : SpeechProviderIds.Kokoro,
-            "zonos3" => SpeechProviderIds.Zonos,
-            var id => id,
-        };
+        => SpeechProviderIds.Resolve(settings.SpeechProviderId);
 
     /// <summary>
-    /// Phonon's library and model folder: the settings, else the library beside the application (the
-    /// release archive ships it there) or the setup script's, and the setup script's model.
+    /// Phonon's library and model folder: the settings; else, for the library, the one beside the
+    /// application (a release carries it there) or the setup script's; and for the model and its
+    /// voices, the reader's own folder when it holds them, else the one a release carries beside
+    /// the application (<see cref="PhononModel.BundledDirectory"/>).
     /// </summary>
     public static (string Library, string Model) PhononPaths(RailNarratorSettings settings)
     {
         string installed = Path.Combine(XdgPaths.Data, "phonon");
         string beside = Path.Combine(AppContext.BaseDirectory, PhononTtsProvider.LibraryFileName);
         string library = settings.PhononLibraryPath ?? (File.Exists(beside) ? beside : Path.Combine(installed, PhononTtsProvider.LibraryFileName));
-        // The same folder Models and endpoints ▸ Download Phonon fills (PhononModel), and tools/setup-phonon.sh.
-        return (library, settings.PhononModelDirectory ?? PhononModel.DefaultDirectory);
+        return (library, settings.PhononModelDirectory ?? PhononModel.Locate());
     }
 
     /// <summary>
@@ -137,9 +128,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
     public MathInterpretationResolver? MathResolver { get; init; }
     public required IReadOnlyList<string> StartupNotes { get; init; }
 
-    /// <summary>The Kokoro provider when one is registered, for its device in the diagnostics.</summary>
-    public required KokoroTtsProvider? Kokoro { get; init; }
-
     /// <summary>"Docling Heron (docling-layout-heron-int8.onnx)" from a backend's analyzer id.</summary>
     private static string LayoutModelName(string analyzerId)
     {
@@ -147,26 +135,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
         string id = colon < 0 ? analyzerId : analyzerId[..colon];
         string file = colon < 0 ? "" : $" ({analyzerId[(colon + 1)..]})";
         return (id == LayoutModelResolver.Heron ? "Docling Heron" : id == LayoutModelResolver.PPDocLayoutV3 ? "PP-DocLayoutV3" : id) + file;
-    }
-
-    /// <summary>
-    /// Kokoro on the GPU (ADR-0007): only with <c>KokoroAcceleration</c> Auto, the converted model
-    /// installed and a WebGPU device found. The session hook is Core's, so Kokoro joins the one GPU
-    /// binding per process that layout analysis uses. The provider still falls back to the CPU if the
-    /// session will not build or a clip is not real audio.
-    /// </summary>
-    private static KokoroGpuOptions? KokoroGpu(RailNarratorSettings settings, List<string> notes)
-    {
-        if (settings.KokoroAcceleration != SpeechAcceleration.Auto) return null;
-        string model = settings.KokoroGpuModelPath ?? Path.Combine(XdgPaths.Models, ModelManifest.KokoroWebGpu.FileName);
-        if (!File.Exists(model)) return null;   // not installed: the CPU, as before, without a note
-        var hook = RailReader.Core.Analysis.WebGpu.WebGpuAccelerator.TryBuildSessionHook();
-        if (hook is null)
-        {
-            notes.Add("Kokoro runs on the CPU: no WebGPU device was found for the GPU model.");
-            return null;
-        }
-        return new KokoroGpuOptions(model, hook, RailReader.Core.Analysis.WebGpu.WebGpuAccelerator.DeviceDescription);
     }
 
     /// <summary>Which layout analyzer extraction uses and on which device, for the side panel.</summary>
@@ -196,26 +164,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // ---- speech --------------------------------------------------------------------
         var registry = new SpeechProviderRegistry();
         SidecarManager? sidecar = null;
-
-        KokoroTtsProvider? kokoro = null;
-        // The reader's own choice of file; else, when word timing is to come from the engine and
-        // the export with durations is installed, that one; else the default export. The set-up
-        // window asks the same question to know whether anything can speak.
-        string kokoroModel = FirstRunSetup.KokoroModelPath(settings);
-        if (File.Exists(kokoroModel))
-        {
-            kokoro = new KokoroTtsProvider(new KokoroProviderSettings(
-                ModelPath: kokoroModel,
-                VoicesDirectory: settings.KokoroVoicesDirectory,
-                DefaultVoice: settings.KokoroVoiceId ?? "af_heart"),
-                KokoroGpu(settings, notes));
-            registry.Register(kokoro);
-        }
-        else
-        {
-            notes.Add($"Kokoro model not found at '{kokoroModel}'. Download it from Models and endpoints " +
-                      $"({ModelManifest.KokoroFp16.HumanSize}, {ModelManifest.KokoroFp16.Licence}).");
-        }
 
         // Phonon (ADR-0009), registered when its runtime and model are installed.
         var (phononLibrary, phononModel) = PhononPaths(settings);
@@ -466,7 +414,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
             Aligner = aligner,
             SegmentResolver = segmentResolver,
             StartupNotes = notes,
-            Kokoro = kokoro,
             LayoutSummary = backend.Capabilities.Classes.Count > 0
                 ? $"{LayoutModelName(backend.AnalyzerId)} on {backend.ResolvedDevice.Description}"
                 : "model-free (no layout model)",

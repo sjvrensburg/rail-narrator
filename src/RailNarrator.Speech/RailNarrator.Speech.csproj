@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>RailNarrator.Speech</RootNamespace>
-    <Description>TTS provider adapters (in-process Kokoro and Phonon, ZONOS3 sidecar) plus PCM/WAV codecs.</Description>
+    <Description>TTS provider adapters (in-process Phonon, ZONOS3 sidecar, OpenAI's speech route), the word aligner, and PCM/WAV codecs.</Description>
     <!-- Phonon's C library calls back into managed code through a function pointer. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -9,7 +9,6 @@
     <ProjectReference Include="../RailNarrator.Domain/RailNarrator.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="KokoroSharp.CPU" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
   </ItemGroup>
 </Project>

@@ -16,9 +16,9 @@ set -euo pipefail
 #   default install-dir: ${XDG_DATA_HOME:-~/.local/share}/rail-narrator/phonon; on Windows (run it
 #   from Git Bash) %LOCALAPPDATA%\rail-narrator\phonon, where the application looks.
 #   PHONON_RUNTIME_ONLY=1 builds the library and stops (packaging/build-release.sh uses it).
-#   PHONON_MODEL_ONLY=1 skips the library and downloads the model and voices only: a release
-#   already carries the library beside the application, so this needs neither git nor cargo
-#   (the copy of this script in a release sets it).
+#   PHONON_MODEL_ONLY=1 skips the library and downloads the model and voices only, which needs
+#   neither git nor cargo: the package builds use it to put phonon-31m-en/ beside the application
+#   (packaging/common.sh), so a release carries the model and its voices as well as the library.
 #   On Windows the library is ptts_ffi.dll, built with the Rust toolchain's default (MSVC) target.
 
 case "$(uname -s)" in

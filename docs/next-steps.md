@@ -1,11 +1,12 @@
 # Next steps and open decisions
 
-Handover note, 4 December 2026, at 0.1.16: a speech server as the voice and loudness and joins for
-any engine (PR #121), marking sentences while listening (PR #122; `status.md` item 142) and
-RailReaderCore 0.101.0 (PR #123). It builds with 0 warnings; the test runner reports 1218 passed
-and 17 skipped.
-`status.md` gives 1213 passing and 22 opt-in, because it
-counts as opt-in the five tests (four of Phonon, one of Kokoro with durations) that return early
+Handover note, 8 December 2026, after 0.1.16 and not yet released: one word aligner for every
+voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
+removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
+`chore/remove-in-process-kokoro`). It builds with 0 warnings; the test runner reports 1208 passed
+and 19 skipped.
+`status.md` gives 1205 passing and 22 opt-in, because it
+counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
 
@@ -114,12 +115,30 @@ Since PR #10:
   setting that chose between them are removed. A release now carries the aligner's files
   (`status.md` item 145): hosted at `stefanj0/rail-narrator-word-aligner` on Hugging Face,
   fetched by the package builds with `tools/fetch-word-aligner.sh` (one commit, a SHA-256 per
-  file) into `cohere-aligner/` beside the application. Not yet seen: the workflows with it, the
-  Windows package, the size of the AppImage. Still to do, decided: in-process Kokoro removed (a
-  reader who wants it serves it through the speech route); then following a paraphrased passage
-  by mapping its words to the page's. For the next release: its notes and the metainfo entry
-  should say that the download is about 190 MB larger and why, and the website still describes
-  the engines' own timing, as the release it documents has; change it with the release.
+  file) into `cohere-aligner/` beside the application. The pull request's workflow passed with it on
+  both runners, the real-model tests on the packaged copies included.
+- **A release that reads aloud as installed, and one engine in process** (ADR-0019,
+  `chore/remove-in-process-kokoro`, `status.md` item 146). In-process Kokoro is removed (a reader
+  who wants it serves it through the speech route), and a release carries Phonon's model and 25
+  voices, the INT8 layout model and the word aligner in folders beside the application, each
+  looked for after the reader's own. The packaged application narrated a PDF in an empty
+  profile with nothing downloaded: Phonon, the layout model, 6 of 6 passages word-timed. Kokoro's
+  removal took 104.6 MB out of the package, so the archive grew by 24 MB, not by the models'
+  139 MB. The pull request's workflow narrated a real page from the packaged copy on both runners:
+  Phonon spoke on Windows for the first time. It also found that **the carried INT8 layout
+  model reads differently on a processor without VNNI**: on the Linux runner it missed all three
+  display equations of the sample note, which it finds here, as the FP32 export does
+  (`status.md` item 146). That is the next thing to settle, together with the choice of layout
+  model below: measure INT8 and FP32 on such a processor. Not yet seen: most of the window.
+  Still to do, decided: following a paraphrased passage by mapping its words
+  to the page's. Open: whether the carried layout model should be PP-DocLayoutV4 (Core 0.101.0
+  runs it; it has the reference and equation-number classes Heron lacks; not yet compared
+  here), and whether the formula model is worth keeping (ADR-0011 measured its speed and its
+  transcriptions, not that it improves interpretation; a comparison through Claude would settle
+  it and costs money). For the next release: its notes and the metainfo entry should say that
+  the download is larger, that nothing is left to download for reading, and that Kokoro is no
+  longer an engine; the website still describes two engines, a set-up window at first start
+  and the engines' own timing, as the release it documents has; change it with the release.
 - **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner
@@ -198,15 +217,9 @@ In rough priority order:
   texture budget at a high zoom is unmeasured. Larger UX items from the same review: a progress area for long jobs in place of a
   notice that hides the status line, Cancel on opening and Stop on a model download, open and
   download failures as notices with an action.
-- **Listen** (`status.md` items 97, 98; the reader's install now has the patched Phonon library, and
-  Phonon's timing measured there agrees with the aligner's to a median 9 ms). Everything of the day's work has now been seen in the window
-  and measured at a silent audio sink; none of it has been heard. The one question that needs
-  ears: is the highlighted word the one sounding, with Phonon's timing and with Kokoro's?
-- **Watch the engine's word timing in the window on the reader's install** (`status.md` item 95). Run
-  `tools/setup-phonon.sh` again (it rebuilds the library with the timing patch), choose the
-  speech engine's own timing in Settings ▸ Reading, restart, and read a page: does the highlight
-  sit on the word being said? Then the same with Kokoro and its timestamped model. If Phonon's
-  80 ms frames show, the fitted two-head combination (ADR-0013) is the next thing to try.
+- **Listen** (`status.md` items 97, 98, 144). What has been built since has been seen in the
+  window and measured at a silent audio sink; little of it has been heard. The one question that
+  needs ears: is the highlighted word the one sounding, now that the aligner times every voice?
 - **Measure on a machine that is not power-limited** (`status.md` item 96). The laptop was
   capped at about a third of its clock when narration was profiled, so the day's absolute times
   are suspect and one question could not be asked at all: whether speaking several passages at
@@ -250,17 +263,13 @@ In rough priority order:
   instructions lowers the cost; and whether low effort for equations does as well as medium.
 - **Heron with maths interpretation, end to end.** ADR-0008 compared the layout models without an
   LLM endpoint. Run a maths-heavy paper with the interpreter and compare what is sent and read.
-- **Kokoro on an Intel or AMD integrated GPU.** ADR-0007 measured only the NVIDIA card. Run the
-  opt-in `OnTheGpu_KokoroGivesTheCpusAudio` test and the smoke tool's `speak --gpu-model` on one;
-  the output check falls back to the CPU if it gives NaN or silence, but the speed is unknown.
 - **Start-up on the laptop** (`status.md` item 61 gives about 14 s before the window appears
   there). Not reproducible on the reference machine: its window opens 1.0 s after the process
   starts, with the object graph built in 0.4 s and the layout model's GPU session in 0.27 s
   (Radeon 8060S, measured 2026-11-19). Measure on the laptop first, which part is the layout
   probe and which the driver's shader cache. If it is the probe: build the backend on the thread
   pool and let the first extraction and the cache lookup await it (the device is part of the
-  cache key). Two things to keep: Kokoro's WebGPU hook (`KokoroGpu`) is built after the layout
-  probe today and whether the two may overlap is unknown, and the start-up notes list is not
+  cache key). One thing to keep: the start-up notes list is not
   thread-safe.
 - **What is left of reading order after Core 0.93.0** (`status.md` item 80). Core answered both
   requests (#222 region rendering, now used for maths crops; #223 XY-cut++ ordering). Through the
@@ -268,9 +277,6 @@ In rough priority order:
   block below them over 767 pages, mostly figures and empty text boxes; the one heading is a chart
   legend ("SPMLGARCH") detected as a heading. PP-DocLayoutV3 keeps its own order and still places
   "References" after its list in 2 of 18 papers (heard only with references on).
-
-- **Kokoro's CPU thread default.** 4–6 threads were about 10 % faster than the provider's 8 on the
-  i7-12700H; re-measure on the reference machine before changing it.
 
 - **The rest of issue #97** (`status.md` items 128, 129). Item 3, maths set in mathabx: the
   fonts' glyphs come out under the T1 encoding's names ("“" for "=", "p…q" for brackets), and

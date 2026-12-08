@@ -26,7 +26,7 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
   an optional formula model reads display equations aloud as notation ("x sub t equals …"), and
   without that the narrator says that an equation is there.
 - **Skips what you would skip.** It passes over contents pages and the affiliations on a first
-  page. With the layout model installed, it also leaves out running heads, page numbers,
+  page. With the layout model, which comes with it, it also leaves out running heads, page numbers,
   footnotes, references, figures and table cells.
 - **Lets you take notes as you listen.** Press N to note what was just read, or H to highlight
   it; pressed just after the next sentence starts, they still mean the one you heard. Annotate mode (Ctrl+E) gives you highlighters, underline, strikeout, sticky notes, a pen
@@ -83,27 +83,21 @@ Neither is code-signed, so Windows SmartScreen may warn you. Choose **More info*
 
 ## Getting started
 
-The first time Rail Narrator starts, a set-up window takes you through three choices and then
-downloads what you chose. Nothing is fetched before its last button, where every download is
-listed with its size, its licence and where it comes from.
+Rail Narrator reads aloud as installed: there is nothing to download first. It comes with a voice
+(Phonon, with 25 British and American voices), the layout model that finds headings, figures,
+tables and equations so the reading skips what it should, and the model that times each word for
+the highlight. Use *File* ▸ *Open PDF…* (Ctrl+O), or drop a file on the window, and press
+**Space** to start. A document is never read aloud until you ask.
 
-1. **A voice.** Rail Narrator comes without a speech model. You have two choices:
-   - **Phonon** (71 MB, recommended): a fast voice with British and American accents.
-   - **Kokoro** (164 MB): another set of voices, slower.
-2. **The layout model** (69 MB, recommended). It finds headings, figures, tables and equations,
-   so the reading skips what it should.
-3. **Maths.** Leave it for later, download the formula model, or set up a language model.
-   [Reading maths](docs/maths.md) says what each choice does, sends and costs.
+The one thing left to choose is how maths is read. *Help* ▸ *Set up Rail Narrator…* takes you
+through it (leave it for later, download the formula model, or set up a language model), and
+[Reading maths](docs/maths.md) says what each choice does, sends and costs. Nothing is fetched
+before the window's last button, where every download is listed with its size, its licence and
+where it comes from.
 
-When the downloads are done Rail Narrator opens, ready to read. Use *File* ▸ *Open PDF…*
-(Ctrl+O), or drop a file on the window, and press **Space** to start. A document is never read
-aloud until you ask.
-
-You can skip set-up and open it again from *Help* ▸ *Set up Rail Narrator…*. It is offered at
-each start until a voice is installed, unless you tick *Do not offer this at start again*.
-Everything in it can also be done one piece at a time: models from the *Models and endpoints*
-menu, the voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A
-change made there applies after a restart, which the app offers.
+Everything can also be done one piece at a time: models from the *Models and endpoints* menu, the
+voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A change made there
+applies after a restart, which the app offers.
 
 **A speech server instead of a model on this computer.** Any server that answers OpenAI's
 `/v1/audio/speech` can be the voice: OpenAI itself, or one on your own machine or network. In
@@ -117,7 +111,7 @@ by a model that comes with Rail Narrator.
 (Phonon's by up to 6 dB on two pages of a paper), and with a speech server one can run into the
 next or end on a click. *Settings* ▸ *Speech* ▸ *Between passages* evens out the loudness and
 smooths the joins (fades, and a pause of at least 500 ms after each passage), for any engine. Until
-you choose, a speech server gets both, Phonon even loudness only, and Kokoro and ZONOS3 neither;
+you choose, a speech server gets both, Phonon even loudness only, and ZONOS3 neither;
 changing either makes the speech again, after a restart.
 
 ### Reading maths
@@ -191,8 +185,9 @@ not.
 ## Licence and credits
 
 Rail Narrator is released under the [MIT licence](LICENSE). It is built on RailReaderCore and
-uses PDFium, SkiaSharp, Avalonia, ONNX Runtime and PortAudio, with Kokoro and Phonon (Gradium)
-for speech, Docling Heron for layout, and PP-FormulaNet for formulas. Each is under its own
+uses PDFium, SkiaSharp, Avalonia, ONNX Runtime and PortAudio, with Phonon (Gradium) for speech,
+Docling Heron for layout, Cohere Transcribe's alignment heads for word timing, and PP-FormulaNet
+for formulas. Each is under its own
 licence: see [THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt). Icons are from Lucide
 (ISC).
 

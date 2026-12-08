@@ -1,6 +1,6 @@
 # ADR-0008: Docling Heron as the layout model
 
-**Status:** accepted · **Date:** 2026-11-18 · **Supersedes:** the implicit PP-DocLayoutV3 default
+**Status:** accepted; amended by ADR-0019 on 2026-12-08 (a release carries the INT8 file in `layout/` beside the application, looked for after the reader's own directories) · **Date:** 2026-11-18 · **Supersedes:** the implicit PP-DocLayoutV3 default
 
 ## Decision
 

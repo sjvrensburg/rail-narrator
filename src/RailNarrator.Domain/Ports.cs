@@ -107,8 +107,8 @@ public sealed record TtsSynthesisResult(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Implementations exist for an in-process Kokoro runtime, a ZONOS3 sidecar over HTTP, and a
-/// deterministic fake for tests. Nothing here may block a caller's thread: synthesis is the slowest
+/// Implementations exist for Phonon in process, a ZONOS3 sidecar over HTTP, any server with OpenAI's
+/// speech route, and a deterministic fake for tests. Nothing here may block a caller's thread: synthesis is the slowest
 /// step in the pipeline and runs under bounded lookahead.
 /// </para>
 /// <para>

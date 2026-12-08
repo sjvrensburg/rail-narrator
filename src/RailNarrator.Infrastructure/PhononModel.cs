@@ -24,8 +24,23 @@ public static class PhononModel
     public const string Licence = LicenceName + " (Gradium's phonon-31m-en and voices)";
     private const string Hub = "https://huggingface.co/gradium";
 
-    /// <summary>Where the application looks for Phonon's model when no setting says otherwise.</summary>
+    /// <summary>The reader's own copy of Phonon's model: where a download from the application and tools/setup-phonon.sh put it.</summary>
     public static string DefaultDirectory => Path.Combine(XdgPaths.Data, "phonon", "phonon-31m-en");
+
+    /// <summary>The folder beside the application in which a release carries the model and its voices.</summary>
+    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "phonon-31m-en");
+
+    /// <summary>
+    /// The model folder to use when no setting names one: the reader's own when it holds the
+    /// model, else the one a release carries when that does, else the reader's own, which is
+    /// where a download would put it.
+    /// </summary>
+    public static string Locate(string? own = null, string? bundled = null)
+    {
+        own ??= DefaultDirectory;
+        bundled ??= BundledDirectory;
+        return IsInstalled(own) || !IsInstalled(bundled) ? own : bundled;
+    }
 
     /// <summary>The model's own files: name, size, SHA-256.</summary>
     public static IReadOnlyList<(string File, long Bytes, string Sha256)> ModelFiles { get; } =

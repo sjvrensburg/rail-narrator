@@ -15,8 +15,9 @@ export) and the setting that chose between them: the coordinator no longer takes
 an engine, and Gradium's library is built as published. The third put the aligner's files in every
 release: hosted on Hugging Face as the recipe writes them, fetched by the package builds
 (`tools/fetch-word-aligner.sh`, a pinned revision and a SHA-256 per file) into `cohere-aligner/`
-beside the application, where it looks when the reader's models directory has none. Still to
-come, decided on the same day: the in-process Kokoro engine removed. Without the files (a build
+beside the application, where it looks when the reader's models directory has none. The
+in-process Kokoro engine was removed the same day, and the voice and the layout model joined
+the aligner in a release (ADR-0019). Without the files (a build
 from the source code that has not fetched them) a passage is highlighted whole.
 
 Timings an engine or MFA gave to audio already in a reader's cache, and those in a narration

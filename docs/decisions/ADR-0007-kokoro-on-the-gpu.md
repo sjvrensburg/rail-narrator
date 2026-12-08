@@ -1,6 +1,6 @@
 # ADR-0007: Kokoro on the GPU through WebGPU
 
-**Status:** accepted · **Date:** 2026-11-18
+**Status:** superseded by ADR-0019 on 2026-12-08 (in-process Kokoro, and with it this GPU path, its model conversion and its output check, were removed) · **Date:** 2026-11-18
 
 ## Decision
 

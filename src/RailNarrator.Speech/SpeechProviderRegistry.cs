@@ -14,14 +14,11 @@ namespace RailNarrator.Speech;
 /// </remarks>
 public static class SpeechProviderIds
 {
-    /// <summary>Phonon first when installed, else Kokoro (ADR-0009). A setting, not a provider.</summary>
+    /// <summary>Phonon when installed (ADR-0009). A setting, not a provider.</summary>
     public const string Auto = "auto";
 
     /// <summary>In-process Phonon through Gradium's C library (ADR-0009).</summary>
     public const string Phonon = PhononTtsProvider.Id;
-
-    /// <summary>In-process Kokoro via ONNX Runtime.</summary>
-    public const string Kokoro = "kokoro";
 
     /// <summary>ZONOS3-Mini through its native ggml sidecar's v2 HTTP API.</summary>
     public const string Zonos = "zonos3-mini";
@@ -32,9 +29,22 @@ public static class SpeechProviderIds
     /// <summary>Deterministic provider for tests and offline development.</summary>
     public const string Fake = "fake";
 
-    public static IReadOnlyList<string> All { get; } = [Phonon, Kokoro, Zonos, OpenAiSpeech, Fake];
+    public static IReadOnlyList<string> All { get; } = [Phonon, Zonos, OpenAiSpeech, Fake];
 
     public static bool IsKnown(string id) => All.Contains(id);
+
+    /// <summary>
+    /// The engine a <c>SpeechProviderId</c> setting names: Phonon for "automatic", for nothing, and
+    /// for the id of an engine that is no longer part of Rail Narrator ("kokoro"), so that such
+    /// settings still start with a voice. "zonos3" is what the Settings dialogue saved for ZONOS3
+    /// before it used the provider's own id.
+    /// </summary>
+    public static string Resolve(string? setting) => setting switch
+    {
+        "zonos3" => Zonos,
+        { } id when IsKnown(id) => id,
+        _ => Phonon,
+    };
 }
 
 /// <summary>

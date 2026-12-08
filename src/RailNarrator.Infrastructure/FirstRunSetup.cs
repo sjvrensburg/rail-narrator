@@ -5,24 +5,22 @@ namespace RailNarrator.Infrastructure;
 /// <summary>What is installed and configured, as the set-up window and the start-up check see it.</summary>
 /// <param name="PhononRuntime">Phonon's library is where the application looks for it (a release carries it).</param>
 /// <param name="PhononModel">Phonon's model and voices are installed.</param>
-/// <param name="KokoroModel">The Kokoro speech model is installed.</param>
-/// <param name="KokoroUsable">The Kokoro file these settings would start is there.</param>
 /// <param name="OtherVoice">An engine the reader set up by hand (a ZONOS3 speaker, or a speech server with OpenAI's speech route).</param>
 /// <param name="LayoutModel">A layout model the settings would use is installed.</param>
 /// <param name="FormulaModel">Both files of the formula model are installed.</param>
 /// <param name="MathsModel">A language model is chosen for maths.</param>
 public sealed record SetupState(
-    bool PhononRuntime, bool PhononModel, bool KokoroModel, bool KokoroUsable,
+    bool PhononRuntime, bool PhononModel,
     bool OtherVoice, bool LayoutModel, bool FormulaModel, bool MathsModel)
 {
     public bool PhononUsable => PhononRuntime && PhononModel;
 
     /// <summary>Something can speak. Without it the application opens and reads nothing aloud.</summary>
-    public bool HasVoice => PhononUsable || KokoroUsable || OtherVoice;
+    public bool HasVoice => PhononUsable || OtherVoice;
 }
 
 /// <summary>The voice chosen in the set-up window.</summary>
-public enum SetupVoice { None, Phonon, Kokoro }
+public enum SetupVoice { None, Phonon }
 
 /// <summary>What the reader chose to download in the set-up window.</summary>
 public sealed record SetupChoices(SetupVoice Voice, bool LayoutModel, bool FormulaModel);
@@ -50,16 +48,6 @@ public static class FirstRunSetup
     /// <summary>Set to 1 to start without the set-up window whatever is installed (tests that drive the window).</summary>
     public const string SkipVariable = "RN_SKIP_SETUP";
 
-    /// <summary>
-    /// The Kokoro file the application starts: the reader's own, else the default export.
-    /// </summary>
-    public static string KokoroModelPath(RailNarratorSettings settings, string? modelsDirectory = null)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        string models = modelsDirectory ?? XdgPaths.Models;
-        return settings.KokoroModelPath ?? Path.Combine(models, ModelManifest.KokoroFp16.FileName);
-    }
-
     /// <summary>Reads what is installed. Only files' presence: the downloads verify their digests.</summary>
     /// <param name="phononLibrary">Where the application looks for Phonon's library.</param>
     /// <param name="phononModelDirectory">Where it looks for Phonon's model.</param>
@@ -71,11 +59,9 @@ public static class FirstRunSetup
         return new SetupState(
             PhononRuntime: File.Exists(phononLibrary),
             PhononModel: PhononModel.IsInstalled(phononModelDirectory),
-            KokoroModel: File.Exists(settings.KokoroModelPath ?? Path.Combine(models, ModelManifest.KokoroFp16.FileName)),
-            KokoroUsable: File.Exists(KokoroModelPath(settings, models)),
             OtherVoice: settings.ZonosSpeakerId is { Length: > 0 } || settings.HasOpenAiSpeech(),
             LayoutModel: LayoutModelResolver.Resolve(settings.LayoutAnalyzer, settings.LayoutModelPath,
-                layoutDirectories ?? [models, XdgPaths.RailReader2Models]) is not null,
+                layoutDirectories ?? [models, XdgPaths.RailReader2Models, LayoutModelResolver.BundledDirectory]) is not null,
             FormulaModel: File.Exists(settings.FormulaModelPath ?? Path.Combine(models, ModelManifest.FormulaModel.FileName))
                 && File.Exists(settings.FormulaModelConfigPath ?? Path.Combine(models, ModelManifest.FormulaModelConfig.FileName)),
             MathsModel: HasMathsModel(settings));
@@ -109,7 +95,8 @@ public static class FirstRunSetup
     public static SetupChoices Recommended(SetupState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var voice = state.HasVoice ? SetupVoice.None : state.PhononRuntime ? SetupVoice.Phonon : SetupVoice.Kokoro;
+        // Without Phonon's runtime (a build from the source code that has not made it) there is no voice to download.
+        var voice = !state.HasVoice && state.PhononRuntime ? SetupVoice.Phonon : SetupVoice.None;
         return new SetupChoices(voice, LayoutModel: !state.LayoutModel, FormulaModel: false);
     }
 
@@ -122,7 +109,6 @@ public static class FirstRunSetup
         if (choices.Voice == SetupVoice.Phonon && state.PhononRuntime && !state.PhononModel)
             list.Add(new SetupDownload("Phonon speech model and 25 voices", PhononModel.TotalBytes, PhononModel.Licence,
                 Host(PhononModel.Assets[0]), PhononModel.Assets, Phonon: true));
-        if (choices.Voice == SetupVoice.Kokoro && !state.KokoroModel) list.Add(One("Kokoro speech model", ModelManifest.KokoroFp16));
         if (choices.LayoutModel && !state.LayoutModel) list.Add(One("Layout model (Docling Heron)", ModelManifest.LayoutHeronInt8));
         if (choices.FormulaModel && !state.FormulaModel)
         {
@@ -140,19 +126,17 @@ public static class FirstRunSetup
         => Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) ? uri.Host : asset.Url;
 
     /// <summary>
-    /// The settings a choice of voice changes: the engine chosen is the one used (with both
-    /// installed the automatic choice is Phonon, which is not what a reader who chose Kokoro
-    /// asked for). Nothing else is touched, and no voice chosen changes nothing.
+    /// The settings a choice of voice changes: the engine chosen is the one used, whatever the
+    /// settings named before. Nothing else is touched, and no voice chosen changes nothing.
     /// </summary>
-    /// <param name="phononId">The speech provider ids, which the Speech project owns.</param>
-    public static RailNarratorSettings Apply(RailNarratorSettings settings, SetupChoices choices, string phononId, string kokoroId)
+    /// <param name="phononId">The speech provider's id, which the Speech project owns.</param>
+    public static RailNarratorSettings Apply(RailNarratorSettings settings, SetupChoices choices, string phononId)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(choices);
         return choices.Voice switch
         {
             SetupVoice.Phonon => settings with { SpeechProviderId = phononId },
-            SetupVoice.Kokoro => settings with { SpeechProviderId = kokoroId },
             _ => settings,
         };
     }

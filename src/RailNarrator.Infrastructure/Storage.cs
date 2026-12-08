@@ -122,8 +122,8 @@ public sealed record RailNarratorSettings
     // Infrastructure deliberately does not reference the Speech assembly, so the default id is
     // the literal rather than SpeechProviderIds.Auto. Keep the two in sync.
     /// <summary>
-    /// The speech engine: <c>phonon</c>, <c>kokoro</c>, <c>zonos3-mini</c>, or <c>auto</c> (the default):
-    /// Phonon when installed (tools/setup-phonon.sh), else Kokoro. ADR-0009.
+    /// The speech engine: <c>phonon</c>, <c>zonos3-mini</c>, <c>openai-speech</c>, or <c>auto</c> (the
+    /// default): Phonon when installed. ADR-0009. An id no longer known (<c>kokoro</c>) is read as <c>auto</c>.
     /// </summary>
     public string SpeechProviderId { get; init; } = "auto";
 
@@ -138,18 +138,6 @@ public sealed record RailNarratorSettings
 
     /// <summary>CPU threads for Phonon. 4 was as fast as 8 on the reference laptop.</summary>
     public int PhononThreads { get; init; } = 4;
-    public string? KokoroModelPath { get; init; }
-    public string? KokoroVoicesDirectory { get; init; }
-    public string? KokoroVoiceId { get; init; }
-
-    /// <summary>
-    /// Where Kokoro runs. <c>Auto</c> uses the GPU (WebGPU, so Vulkan on Linux) when the converted
-    /// model from <c>tools/kokoro-webgpu-model.sh</c> is installed; <c>Cpu</c> never does. ADR-0007.
-    /// </summary>
-    public SpeechAcceleration KokoroAcceleration { get; init; } = SpeechAcceleration.Auto;
-
-    /// <summary>The WebGPU Kokoro model; defaults to <c>kokoro-fp32-webgpu.onnx</c> in the models directory.</summary>
-    public string? KokoroGpuModelPath { get; init; }
     public string? ZonosBaseUrl { get; init; } = "http://127.0.0.1:19191";
     public string? ZonosSpeakerId { get; init; }
     public double ZonosSpeakerCfgScale { get; init; } = 1.5;

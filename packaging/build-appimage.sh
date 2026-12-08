@@ -5,7 +5,7 @@
 # The AppImage carries PortAudio as well, built here from a pinned commit with ALSA only (needs the
 # ALSA headers: libasound2-dev or alsa-lib-devel), so it runs without a system PortAudio package;
 # ALSA itself, which PipeWire and PulseAudio serve, is the system's. Everything else is the Linux
-# archive's: the .NET runtime, Phonon's runtime, Kokoro's voices, no models.
+# archive's: the .NET runtime, Phonon's runtime, and the voice, layout model and word aligner it carries.
 #
 # Build it on the oldest system it must run on (the release does, on Ubuntu 22.04): the AppImage
 # runs where its libraries' glibc does.

@@ -65,23 +65,24 @@ jobs:
           if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
 
       # PortAudio is built with CMake and MSVC, Phonon's runtime (ptts_ffi.dll) with the runner's
-      # Rust toolchain (MSVC target), and the installer with Inno Setup; the word alignment model
-      # is fetched from Hugging Face and checked by digest. All four are required.
+      # Rust toolchain (MSVC target), and the installer with Inno Setup; the voice, the layout
+      # model and the word aligner are fetched from Hugging Face and checked by digest. All are required.
       - name: Package
         shell: bash
         env:
           WITH_PORTAUDIO: "yes"
           WITH_PHONON: "yes"
           WITH_INSTALLER: "yes"
-          WITH_ALIGNER: "yes"
+          WITH_MODELS: "yes"
         run: packaging/build-windows.sh
 
-      # The package carries both native libraries and the word alignment model.
-      - name: Native libraries and the word aligner present
+      # The package carries both native libraries, the voice, the layout model and the word aligner.
+      - name: Native libraries and models present
         shell: bash
         run: |
           dir=$(echo dist/rail-narrator-*-win-x64)
-          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/install-phonon.sh" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/* "$dir/cohere-aligner"/*
+          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/* "$dir/cohere-aligner"/* "$dir/layout"/* "$dir/phonon-31m-en/model.q8.gguf" "$dir/phonon-31m-en/voices.tsv"
+          test "$(ls "$dir/phonon-31m-en/voices" | wc -l)" -eq 25
 
       # The packaged model on Windows gives the reference's features, labels and word times (the
       # tests are skipped without the model, which would pass, so none may be skipped).
@@ -111,6 +112,22 @@ jobs:
           cat usage.txt
           [[ $code == 2 ]] && grep -q "rail-narrator-cli narrate" usage.txt
 
+      # What a reader gets: in an empty profile, with nothing downloaded, the package narrates a
+      # real document (the website's sample note) with the voice, the layout model and the word
+      # aligner it carries. No key is set and none is needed: the note's maths is read as printed
+      # and nothing is sent to a model.
+      - name: A fresh install reads aloud
+        shell: bash
+        run: |
+          work="$(cygpath -u "$RUNNER_TEMP")/fresh"; mkdir -p "$work"/{config,data,cache,state}
+          cp site/samples/smoothing-note.pdf "$work/note.pdf"
+          export XDG_CONFIG_HOME="$(cygpath -w "$work/config")" XDG_DATA_HOME="$(cygpath -w "$work/data")"
+          export XDG_CACHE_HOME="$(cygpath -w "$work/cache")" XDG_STATE_HOME="$(cygpath -w "$work/state")"
+          dist/rail-narrator-*-win-x64/rail-narrator-cli.exe narrate "$(cygpath -w "$work/note.pdf")" --allow-uninterpreted 2>&1 | tee narrate.txt
+          grep -q "on phonon)" narrate.txt
+          awk '/passages with word timing:/ { sub(/\r$/, ""); ok = ($NF > 0 && $(NF-2) == $NF) } END { exit ok ? 0 : 1 }' narrate.txt
+          ! grep -q "No layout model is installed" narrate.txt
+
       # The installer installs per user without a prompt, the installed copy runs, and it uninstalls
       # leaving nothing of its own behind.
       - name: Installer round trip
@@ -118,7 +135,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "rail-narrator-installed"
           Start-Process -Wait -FilePath "dist\rail-narrator-setup-x64.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=pdfassoc"
-          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","voices\af_heart.npy","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
+          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","phonon-31m-en\model.q8.gguf","phonon-31m-en\voices.tsv","layout\docling-layout-heron-int8.onnx","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "Not installed: $f" }
           }
           & (Join-Path $dir "rail-narrator-cli.exe") *> usage.txt
@@ -157,7 +174,7 @@ jobs:
       - name: Package
         env:
           WITH_PHONON: "yes"
-          WITH_ALIGNER: "yes"
+          WITH_MODELS: "yes"
           COMPRESS: "gz"
         run: |
           packaging/build-release.sh
@@ -195,7 +212,42 @@ jobs:
           test -f squashfs-root/usr/share/metainfo/io.github.sjvrensburg.RailNarrator.metainfo.xml
           test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/aligner.json
           test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/encoder.onnx.data
+          test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/model.q8.gguf
+          test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/voices.tsv
+          test -s squashfs-root/usr/lib/rail-narrator/layout/docling-layout-heron-int8.onnx
           test -f squashfs-root/io.github.sjvrensburg.RailNarrator.desktop
+
+      # What a reader gets: the AppImage, in an empty profile with nothing downloaded, narrates a
+      # real document (the website's sample note) with the voice, the layout model and the word
+      # aligner it carries. No key is set and none is needed: the note's maths is read as printed
+      # and nothing is sent to a model.
+      - name: A fresh install reads aloud
+        run: |
+          set -o pipefail
+          work="$RUNNER_TEMP/fresh"; mkdir -p "$work"/{config,data,cache,state}
+          cp site/samples/smoothing-note.pdf "$work/note.pdf"
+          XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" \
+            APPIMAGE_EXTRACT_AND_RUN=1 dist/rail-narrator-x86_64.AppImage narrate "$work/note.pdf" --allow-uninterpreted 2>&1 | tee narrate.txt
+          grep -q "on phonon)" narrate.txt
+          awk '/passages with word timing:/ { sub(/\r$/, ""); ok = ($NF > 0 && $(NF-2) == $NF) } END { exit ok ? 0 : 1 }' narrate.txt
+          ! grep -q "No layout model is installed" narrate.txt
+
+      # For information, never failing: what the carried layout model makes of the note and of a
+      # synthetic two-column page on this runner's processor (blocks by kind, passages planned).
+      # The INT8 model's blocks depend on the processor: on a runner without VNNI the note's three
+      # display equations were not found and the synthetic page planned to nothing (ADR-0019).
+      - name: Layout model on this runner
+        if: always()
+        continue-on-error: true
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          grep -o -w -E "avx2|avx512f|avx512_vnni|avx_vnni" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+          dotnet build tools/RailNarrator.Smoke -c Release >/dev/null
+          dotnet build tools/RailNarrator.OrderSurvey -c Release >/dev/null
+          tools/RailNarrator.Smoke/bin/Release/net10.0/rail-narrator-smoke fixture twocol "$RUNNER_TEMP/twocol.pdf"
+          model=$(echo dist/rail-narrator-*-linux-x64/usr/lib/rail-narrator/layout/docling-layout-heron-int8.onnx)
+          tools/RailNarrator.OrderSurvey/bin/Release/net10.0/rail-narrator-order-survey heron "$model" "$RUNNER_TEMP/survey.json" \
+            "$RUNNER_TEMP/twocol.pdf" site/samples/smoothing-note.pdf
 
       - name: Upload packages
         uses: actions/upload-artifact@v7

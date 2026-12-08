@@ -21,8 +21,8 @@ public sealed record PhononProviderSettings(
     float SilenceThreshold = 0.005f);
 
 /// <summary>
-/// Phonon (Gradium's phonon-31m-en), in process through Gradium's own runtime, as a second engine
-/// beside Kokoro (ADR-0009).
+/// Phonon (Gradium's phonon-31m-en), in process through Gradium's own runtime: the engine a release
+/// carries, model and voices included (ADR-0009).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -199,7 +199,7 @@ public sealed class PhononTtsProvider : ITtsProvider
         if (!File.Exists(_settings.LibraryPath))
             return $"Phonon's runtime is not installed at '{_settings.LibraryPath}'. A release of Rail Narrator carries it beside the application; from the source code, tools/setup-phonon.sh builds it.";
         if (!File.Exists(Path.Combine(_settings.ModelDirectory, "config.json")))
-            return $"Phonon's model is not installed in '{_settings.ModelDirectory}'. Download it from Models and endpoints ▸ Download Phonon speech model.";
+            return $"Phonon's model is not installed in '{_settings.ModelDirectory}'. A release of Rail Narrator carries it beside the application; otherwise download it from Models and endpoints ▸ Download Phonon speech model.";
         try
         {
             // The runtime reads its thread count from the environment once, when it first starts.
