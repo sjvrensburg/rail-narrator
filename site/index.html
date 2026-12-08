@@ -43,7 +43,7 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": ["Linux", "Windows"],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "softwareVersion": "0.1.15",
+    "softwareVersion": "0.1.17",
     "license": "https://opensource.org/licenses/MIT",
     "author": { "@type": "Person", "name": "Stéfan Janse van Rensburg" },
     "codeRepository": "https://github.com/sjvrensburg/rail-narrator"
@@ -252,7 +252,7 @@
         <div class="feature-row__text">
           <p class="feature-row__eyebrow label-sm">Reading aloud</p>
           <h3>Your eyes and ears in the same place</h3>
-          <p>The passage being read is highlighted where it is printed. With a voice that times its words, the highlight moves word by word; the view follows the reading at any zoom.</p>
+          <p>The passage being read is highlighted where it is printed, and each word as it is spoken, whichever voice reads it; the view follows the reading at any zoom.</p>
           <p>Scroll away to look at a figure, and following pauses, then picks up again. Click any sentence to read from there. The script of every passage is in the sidebar.</p>
         </div>
         <div class="feature-row__media">
@@ -287,8 +287,8 @@
       <div class="feature-row" data-reveal>
         <div class="feature-row__text">
           <p class="feature-row__eyebrow label-sm">Set-up</p>
-          <h3>Nothing fetched until you say so</h3>
-          <p>Rail Narrator comes without speech models. The first time it starts, a set-up window takes you through a voice, the layout model and maths, and lists every download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
+          <h3>Reads aloud as installed</h3>
+          <p>A voice, the layout model and the word aligner come with Rail Narrator, so it reads aloud with nothing to download first. The first time it starts, a set-up window offers what is optional, the formula model and maths, and lists each download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
           <p>Speech, layout and formula models run on your computer. Passages with maths go to Claude or OpenAI only once you give it a key, with a link to where one is made; choose no language model, or one of your own, and nothing leaves your computer.</p>
         </div>
         <div class="feature-row__media">
@@ -312,12 +312,12 @@
         <p><strong>File &rarr; Export audiobook (M4B)&hellip;</strong> turns a saved narration into an audiobook with a chapter at each heading (needs <a href="https://ffmpeg.org/">ffmpeg</a>, which you install).</p>
       </div>
       <div class="feature" data-reveal>
-        <h3>Two speech engines</h3>
-        <p><strong>Phonon</strong> (71&nbsp;MB): fast, 25 British and American voices, each word highlighted as it is spoken. <strong>Kokoro</strong> (164&nbsp;MB): another set of voices, slower, with word timing as an extra download.</p>
+        <h3>Voices</h3>
+        <p><strong>Phonon</strong> comes with Rail Narrator: fast, with 25 British and American voices. Or any speech server that answers OpenAI&rsquo;s speech route can read: OpenAI itself, or Kokoro on your own machine.</p>
       </div>
       <div class="feature" data-reveal>
         <h3>Word timing that is measured</h3>
-        <p>A word is highlighted only when its timing comes from the voice model itself or from a forced aligner. Where neither has it, the whole sentence is highlighted instead; a time is never guessed from the letters.</p>
+        <p>Each word&rsquo;s time is found in the audio by a word aligner that comes with the app, for any voice. When maths is said in other words, the words it keeps from the page are followed one by one, and the rest lights the part of the page it explains. A time is never guessed from the letters.</p>
       </div>
       <div class="feature" data-reveal>
         <h3>From the command line</h3>
@@ -374,10 +374,10 @@
         choose <strong>More info</strong>, then <strong>Run anyway</strong>.
       </li>
       <li>
-        <strong>Set up:</strong> the first start takes you through a voice (Phonon, 71&nbsp;MB,
-        recommended), the layout model (69&nbsp;MB, recommended) and maths, then downloads what
-        you chose. For maths said in plain words, paste a key for Claude or OpenAI there or later
-        in <strong>Settings &rarr; Maths</strong>. You can skip it and come back from
+        <strong>Set up:</strong> it reads aloud as installed. The first start offers what is
+        optional: the formula model (594&nbsp;MB, runs on your computer) and maths said in plain
+        words, for which you paste a key for Claude or OpenAI there or later in
+        <strong>Settings &rarr; Maths</strong>. You can skip it and come back from
         <strong>Help &rarr; Set up Rail Narrator&hellip;</strong>
       </li>
       <li>
@@ -467,10 +467,13 @@
         timings are the app&rsquo;s own.
       </p>
       <p>
-        The word highlights are the timings saved with each passage: from the voice model&rsquo;s
-        own attention (Phonon) or its phoneme durations (Kokoro). No forced aligner was installed.
-        A passage without word timing (a maths passage, or one the engine could not time
-        word for word) is highlighted whole, as in the app.
+        The recordings were made with version 0.1.13, and the word highlights are the timings
+        saved with each passage then: from the voice model&rsquo;s own attention (Phonon) or its
+        phoneme durations (Kokoro, which then ran inside the app). A passage without word timing
+        (a maths passage, or one the engine could not time word for word) is highlighted whole,
+        as in the app. Since 0.1.17 every word is timed by the word aligner that comes with the
+        app, a maths passage said in other words is followed on the page, the layout model is
+        PP-DocLayoutV4, and Kokoro reads through a speech server.
       </p>
       <p>
         Without a language model, a sentence with maths in it is read as printed, with the
