@@ -257,3 +257,61 @@ jobs:
             dist/*.tar.gz
             dist/*.AppImage
             dist/*.zsync
+
+  # TEMPORARY, for the choice of the layout model a release carries (to be removed before this
+  # branch merges): INT8 against FP32, for Docling Heron and for PP-DocLayoutV4, on this runner's
+  # processor, over three public papers and the website's sample note. The scripts each model
+  # gives are uploaded, to compare with the same runs on a processor with VNNI.
+  layout-survey:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Survey
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          grep -o -w -E "avx2|avx512f|avx512_vnni|avx_vnni" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+          dotnet build tools/RailNarrator.OrderSurvey -c Release >/dev/null
+          mkdir -p m p out
+          hf=https://huggingface.co
+          curl -fsSL --retry 3 -o m/heron-int8.onnx $hf/stefanj0/docling-layout-heron-int8-onnx/resolve/main/docling-layout-heron-int8.onnx
+          curl -fsSL --retry 3 -o m/heron.onnx $hf/docling-project/docling-layout-heron-onnx/resolve/main/model.onnx
+          curl -fsSL --retry 3 -o m/v4-int8.onnx $hf/stefanj0/PP-DocLayoutV4-int8-onnx/resolve/main/PP-DocLayoutV4-int8-v2.onnx
+          curl -fsSL --retry 3 -o m/v4.onnx $hf/stefanj0/PP-DocLayoutV4-ONNX/resolve/main/PP-DocLayoutV4.onnx
+          sha256sum -c <<'SUMS'
+          087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364  m/heron-int8.onnx
+          59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a  m/heron.onnx
+          1fb0d383267d168e4ce2d7970ad56264517d5538d149d24440f27cdbe01bd186  m/v4-int8.onnx
+          16474a93e29625c039920b2b07dee8ec5c1690fbde42b491582a45c664e2705b  m/v4.onnx
+          SUMS
+          for id in 2601.07483v1 2604.02692v1 2310.01285v1; do
+            curl -fsSL --retry 3 -A "rail-narrator-ci" -o p/$id.pdf https://arxiv.org/pdf/$id
+            sleep 4
+          done
+          cp site/samples/smoothing-note.pdf p/
+          sha256sum p/*.pdf | tee out/pdfs.sha256
+          survey=tools/RailNarrator.OrderSurvey/bin/Release/net10.0/rail-narrator-order-survey
+          $survey heron m/heron-int8.onnx out/heron-int8.json --script-dir out/heron-int8 p
+          $survey heron m/heron.onnx out/heron-fp32.json --script-dir out/heron-fp32 p
+          $survey pp-doclayout-v4 m/v4-int8.onnx out/v4-int8.json --script-dir out/v4-int8 p
+          $survey pp-doclayout-v4 m/v4.onnx out/v4-fp32.json --script-dir out/v4-fp32 p
+          for a in heron v4; do
+            echo "== $a: script lines that differ between INT8 and FP32 on this processor"
+            for f in out/$a-int8/*.txt; do
+              n=$(diff "$f" "out/$a-fp32/$(basename "$f")" | grep -c '^[<>]' || true)
+              echo "   $(basename "$f"): $n of $(wc -l < "$f")"
+            done
+          done
+
+      - name: Upload the survey
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: layout-survey
+          path: out
+
