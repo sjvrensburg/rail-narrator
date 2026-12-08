@@ -272,6 +272,77 @@ public sealed class CohereAlignerTests(ITestOutputHelper output)
         Assert.Equal(8, aligned.Words.Count);
         Assert.All(aligned.Words, w => Assert.True(w.EndSample > w.StartSample));
     }
+
+    // ---- the files a release carries: tools/fetch-word-aligner.sh ---------------------------
+
+    private static string FetchScript()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            string script = Path.Combine(dir.FullName, "tools", "fetch-word-aligner.sh");
+            if (File.Exists(script) && File.Exists(Path.Combine(dir.FullName, "RailNarrator.slnx"))) return File.ReadAllText(script);
+        }
+        throw new InvalidOperationException("tools/fetch-word-aligner.sh not found above the test's folder.");
+    }
+
+    /// <summary>Each file the script fetches, with the SHA-256 it must have.</summary>
+    private static Dictionary<string, string> FetchedFiles()
+        => System.Text.RegularExpressions.Regex.Matches(FetchScript(), @"(?m)^fetch (\S+)\s+([0-9a-f]{64})$")
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+
+    /// <summary>A branch name would let the hosted files change under a release build; a commit cannot.</summary>
+    [Fact]
+    public void TheFetchScript_TakesItsFilesFromOneCommit()
+    {
+        string script = FetchScript();
+        Assert.Matches(@"(?m)^repo=""[\w.-]+/[\w.-]+""$", script);
+        Assert.Matches(@"(?m)^rev=""[0-9a-f]{40}""$", script);
+    }
+
+    /// <summary>
+    /// A release's aligner is what that script fetches, so a file the aligner comes to need and the
+    /// script does not fetch would leave every release highlighting passages whole.
+    /// </summary>
+    [Fact]
+    public void TheFetchScript_FetchesEveryFileTheAlignerNeeds_AndItsNotice()
+    {
+        var fetched = FetchedFiles();
+        string directory = Directory.CreateTempSubdirectory("rn-aligner-files-").FullName;
+        try
+        {
+            Assert.False(CohereForcedAligner.IsInstalled(directory));
+            foreach (string name in fetched.Keys) File.WriteAllBytes(Path.Combine(directory, name), []);
+            Assert.True(CohereForcedAligner.IsInstalled(directory));
+            // What a release must carry with a changed Apache-2.0 work: the licence and what was changed.
+            Assert.Contains("NOTICE.md", fetched.Keys);
+            Assert.Contains("LICENSE", fetched.Keys);
+            // Not installed until the last file is there: the description is fetched last.
+            File.Delete(Path.Combine(directory, CohereAlignerManifest.FileName));
+            Assert.False(CohereForcedAligner.IsInstalled(directory));
+            File.WriteAllBytes(Path.Combine(directory, CohereAlignerManifest.FileName), []);
+            File.Delete(Path.Combine(directory, CohereForcedAligner.EncoderDataFile));
+            Assert.False(CohereForcedAligner.IsInstalled(directory));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    /// <summary>
+    /// The files hosted for releases are the ones tools/cohere-aligner-model.py writes and these
+    /// tests measure: with the recipe's output as the model directory, this holds the script's
+    /// digests to it. (The recipe writes no licence text; the script fetches it.)
+    /// </summary>
+    [CohereAlignerFact]
+    public void RealModel_ItsFilesAreTheOnesTheFetchScriptPins()
+    {
+        foreach (var (name, sha256) in FetchedFiles())
+        {
+            string path = Path.Combine(ModelDirectory, name);
+            if (name == "LICENSE" && !File.Exists(path)) continue;
+            Assert.True(File.Exists(path), $"{name} is not in the model directory.");
+            using var stream = File.OpenRead(path);
+            Assert.Equal(sha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)));
+        }
+    }
 }
 
 public sealed class CohereAlignerFactAttribute : FactAttribute

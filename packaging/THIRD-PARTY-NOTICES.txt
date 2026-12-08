@@ -31,19 +31,24 @@ Bundled code
   Inter typeface                                      SIL Open Font License 1.1
   Lucide icons                                        ISC
   PortAudio v19.7.0 (Windows: portaudio.dll)          MIT-style (licenses/portaudio.txt)
-  Phonon runtime: Gradium's xn-ptts v0.7.1            MIT OR Apache-2.0, built with Rail
-    (libptts_ffi.so / ptts_ffi.dll)                   Narrator's word-timing patch
+  Phonon runtime: Gradium's xn-ptts v0.7.1            MIT OR Apache-2.0
+    (libptts_ffi.so / ptts_ffi.dll)
     It links about 300 Rust crates, all under permissive licences (MIT, Apache-2.0, BSD,
     ISC, Zlib, Unicode-3.0 and similar) except two under MPL-2.0, used unmodified:
     colored 3.1.1 and option-ext 0.2.0. Their source is at https://crates.io/crates/colored
     and https://crates.io/crates/option-ext. The library's sources and its exact
     dependency versions are xn-ptts at commit 5f9522b3e245846d312caaeb460d3dcae5d1a991
-    (https://github.com/gradium-ai/xn-ptts), with tools/phonon-word-timing.patch from
-    https://github.com/sjvrensburg/rail-narrator.
+    (https://github.com/gradium-ai/xn-ptts), built as published.
   The .NET runtime                                    MIT
 
 Bundled data
   Kokoro voices (voices/*.npy)                        Apache-2.0 (voices/LICENSE)
+  Word alignment model (cohere-aligner/)              Apache-2.0 (cohere-aligner/LICENSE)
+    The encoder and alignment heads of Cohere Transcribe 2 Nano by Cohere Labs
+    (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), through the ONNX export
+    at https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx, changed by Rail
+    Narrator: the decoder and the encoder layers after the eighteenth are removed, and
+    weights stored in 32 bits are stored in 16. cohere-aligner/NOTICE.md has the revisions.
   PP-OCRv5 recognition models (RapidOcrNet)           Apache-2.0
 
 Downloaded only when you ask, under their own licences (shown before downloading)
@@ -52,7 +57,6 @@ Downloaded only when you ask, under their own licences (shown before downloading
   Docling Heron layout model                          Apache-2.0
   PP-DocLayoutV3 layout model                         Apache-2.0
   PP-FormulaNet_plus-M formula model                  Apache-2.0
-  Montreal Forced Aligner English models              CC BY 4.0
 
 Not included
   ffmpeg is not part of Rail Narrator. Exporting an audiobook runs the ffmpeg you installed

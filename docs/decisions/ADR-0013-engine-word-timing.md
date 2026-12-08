@@ -1,6 +1,6 @@
 # ADR-0013: Word timing from the speech engine itself
 
-**Status:** accepted · **Date:** 2026-11-23 · **Follows:** ADR-0004, ADR-0009
+**Status:** superseded by ADR-0018 on 2026-12-08 (the engines' own word timing, the patch to Gradium's library and the setting were removed; timings made this way in caches and saved narrations are still shown) · **Date:** 2026-11-23 · **Follows:** ADR-0004, ADR-0009
 
 ## Decision
 

@@ -419,12 +419,21 @@ public sealed class CoordinatorPreparationTests
 
     private const int ClipFrames = FakeTtsProvider.DefaultSampleRate * 4;   // four seconds
 
-    /// <summary>A word cue for every word of the text, spread over the clip.</summary>
-    private static IReadOnlyList<TimedCue> SpreadWords(string text, long frames)
+    /// <summary>An aligner that gives every word of the script a time, spread over the clip.</summary>
+    private sealed class SpreadAligner : IForcedAligner
     {
-        var words = SpokenWord.Tokenize(text);
-        long step = frames / words.Count;
-        return words.Select((w, i) => new TimedCue(i * step, (i + 1) * step - 1, w.Range, [], CueGranularity.Word, null, [])).ToArray();
+        public int Calls;
+        public string Revision => "spread/1";
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task WarmUpAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task<WordAlignment> AlignAsync(ReadOnlyMemory<byte> pcm, AudioFormat format, string script, CancellationToken ct = default)
+        {
+            var words = SpokenWord.Tokenize(script);
+            long step = pcm.Length / format.BytesPerFrame / words.Count;
+            var aligned = words.Select((w, i) => new AlignedWord(w.Range, i * step, (i + 1) * step - 1)).ToArray();
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult(new WordAlignment(aligned, []));
+        }
     }
 
     /// <summary>
@@ -437,14 +446,17 @@ public sealed class CoordinatorPreparationTests
     {
         var clock = new ManualClock();
         var transport = new FakeAudioTransport();
-        var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true, TimingFactory: SpreadWords, FixedFrameCount: ClipFrames));
+        var tts = new FakeTtsProvider(new FakeTtsOptions(FixedFrameCount: ClipFrames));
+        var aligner = new SpreadAligner();
         await using var coordinator = new NarrationCoordinator(tts, transport, clock: clock,
-            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0) with { WordTiming = WordTimingSource.Engine });
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 1, LookaheadSeconds: 0), aligner: aligner);
         var plan = PlanWith(2);
         await coordinator.LoadPlanAsync(plan);
         await coordinator.PlayAsync();
         Assert.Equal(PlaybackState.Playing, transport.State);
-        await Task.Delay(200);   // let the lookahead settle
+        // The word timing arrives after the passage can be played; then let the lookahead settle.
+        for (int i = 0; i < 300 && aligner.Calls == 0; i++) await Task.Delay(10);
+        await Task.Delay(200);
 
         var published = new List<PlaybackSnapshot>();
         var cues = new List<ActiveCue>();

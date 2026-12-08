@@ -11,6 +11,5 @@
   <ItemGroup>
     <PackageReference Include="KokoroSharp.CPU" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
-    <EmbeddedResource Include="alignment_worker.py" />
   </ItemGroup>
 </Project>

@@ -21,30 +21,12 @@
       "licence": "Apache-2.0 (Kokoro-82M weights)",
       "required": true,
       "optional": false,
-      "notes": "fp16 ONNX export of Kokoro-82M. Verified to have NO 'durations' output, so it cannot supply native phoneme timings. Word-level highlighting of English prose therefore comes from the optional local forced aligner (mfa-english-acoustic and mfa-english-uk-dictionary below; ADR-0004), which aligns the spoken script against this model's final trimmed PCM. Without the aligner, and always for equations, narration uses clip-boundary (sentence/equation) cues.",
+      "notes": "fp16 ONNX export of Kokoro-82M. Verified to have NO 'durations' output, so it cannot supply native phoneme timings. Word-level highlighting of English prose comes from the word aligner (Cohere Transcribe's alignment heads, ADR-0018), which times the spoken script against this model's final trimmed PCM. Without the aligner's files, and always for equations, narration uses clip-boundary (sentence/equation) cues.",
       "measured": {
         "synthesisRtf": 0.11,
         "coldStartMs": 398,
         "outputFormat": "24000 Hz mono float32",
         "voicesDiscovered": 157
-      }
-    },
-    {
-      "id": "kokoro-timed-fp16",
-      "component": "Kokoro with phoneme durations: word timing without an aligner (optional)",
-      "file": "kokoro-timed-fp16.onnx",
-      "source": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/dd4401a9add81ac692d20e240d22ec9dda82cc29/onnx/model_fp16.onnx",
-      "revision": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped at commit dd4401a9add81ac692d20e240d22ec9dda82cc29",
-      "bytes": 163232776,
-      "sha256": "220724d5c5e0cc01be30f38faa6cf0c895a7cde6e7773e91db2973c8c7e5123c",
-      "licence": "Apache-2.0 (Kokoro-82M weights)",
-      "required": false,
-      "optional": true,
-      "notes": "Kokoro-82M v1.0 with a second output, 'durations': the frames the model gave each phoneme (max(1, round(d)) frames of 600 samples add up to the clip to the sample). Word times are read from it with no aligner (ADR-0013). It names its phoneme ids 'input_ids', which KokoroSharp's engine cannot feed, so it runs in the application's own ONNX Runtime session on the CPU. Downloaded by Models and endpoints > Download Kokoro with word timing; used when Settings > Reading > Word timing is the speech engine's own and no other Kokoro model path is set.",
-      "measured": {
-        "wordStartsVsMfa": "376 words in 29 passages, bf_isabella: mean 16 ms, median 13 ms, 100 % within 105 ms, no bias, after taking three frames off the leading pad as Kokoro's reference code does",
-        "wordEndsVsMfa": "median 17 ms, 90th percentile 212 ms (a word before a pause)",
-        "synthesisSeconds": "52 s of audio in 58 s on the i7-12700H laptop, the same as kokoro-fp16 through KokoroSharp's engine in the same run"
       }
     },
     {
@@ -90,6 +72,61 @@
       "required": true,
       "optional": false,
       "notes": "61 .npy voice files shipped inside the KokoroSharp NuGet package. Not downloaded separately. PackageReference does not copy a package's 'content' folder to the output directory, so KokoroProviderSettings.LocatePackageVoices() resolves them from the global packages cache; override with KokoroVoicesDirectory."
+    },
+    {
+      "id": "cohere-word-aligner",
+      "component": "Word aligner: where each spoken word lies in the audio, for every voice (ADR-0018)",
+      "file": "cohere-aligner/",
+      "source": "https://huggingface.co/stefanj0/rail-narrator-word-aligner/resolve/b0c68897659c095279c2b82cb358502dcee2cd86/",
+      "revision": "stefanj0/rail-narrator-word-aligner at b0c68897659c095279c2b82cb358502dcee2cd86; bundle nano-1ea4724e-l18-fp16/1, made by tools/cohere-aligner-model.py from whisperian/cohere-transcribe-2.0-nano-onnx at 0f160e8363f4febc59b4d8524a12239995f25b5f (CohereLabs/cohere-transcribe-2.0-nano at 1ea4724e9732ff393f54a14063c70fe1641fd6a6)",
+      "bytes": 231226551,
+      "files": [
+        {
+          "file": "encoder.onnx",
+          "bytes": 419466,
+          "sha256": "0f8f8060caca437e614697b807a11bb20ec80bb046bba64dee28ed0259a6d382"
+        },
+        {
+          "file": "encoder.onnx.data",
+          "bytes": 202005504,
+          "sha256": "18c463c065b07c89b6b1e6dba85d462c12889563170f9c44427274282df7ab43"
+        },
+        {
+          "file": "heads.onnx",
+          "bytes": 27015434,
+          "sha256": "27eb430ebbfca3a8e1928d410311ec1ef62ba499ecafcf9bd48917e8eaaf9582"
+        },
+        {
+          "file": "tokenizer.json",
+          "bytes": 1639617,
+          "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+        },
+        {
+          "file": "frontend.f32",
+          "bytes": 133184,
+          "sha256": "9146ac7cbdcc9daa9d28e4ef7ee9959b44a6990a30e8af2698ead4ab49176f9f"
+        },
+        {
+          "file": "aligner.json",
+          "bytes": 1423,
+          "sha256": "325b1348b3b5bc5b6a6fbebb84cccee0d73be92c6e5aea020045fed1d5a527e1"
+        },
+        {
+          "file": "NOTICE.md",
+          "bytes": 565,
+          "sha256": "38501d5f93033182f69dbf28189a073649a0fca41e8ca48d60f9e1d3d2e60d7b"
+        },
+        {
+          "file": "LICENSE",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ],
+      "licence": "Apache-2.0 (Cohere Labs' model, whisperian's ONNX export; NOTICE.md states the changes)",
+      "required": false,
+      "optional": true,
+      "bundled": true,
+      "notes": "The one model a release carries: fetched by the package build (tools/fetch-word-aligner.sh, each file checked against the SHA-256 here) into cohere-aligner/ beside the application, never by the application. The encoder of Cohere Transcribe 2 Nano as far as its alignment heads read it (layer 18), and the heads; no decoder. Without the files (a build from the source code that has not fetched them) every passage is highlighted whole."
     },
     {
       "id": "zonos-backbone-ptq",
@@ -186,62 +223,12 @@
       "required": false,
       "optional": true,
       "notes": "The tokeniser's 50,000-token vocabulary as YAML. Read by FormulaVocabulary, which needs only the vocab and added_tokens blocks. Needed beside pp-formulanet-plus-m. ADR-0011."
-    },
-    {
-      "id": "mfa-english-acoustic",
-      "component": "Word highlighting: forced-alignment acoustic model",
-      "file": "alignment/models/acoustic/english_mfa.zip",
-      "source": "mfa model download acoustic english_mfa (run by tools/setup-word-alignment.sh)",
-      "revision": "english_mfa 3.1.0 (meta.json train_date 2024-06-12)",
-      "bytes": 92170811,
-      "sha256": "2c08bd4f82c3943dd57ac09aeac99dbce17a1e1bfe9fd932c8d95cd13d971068",
-      "licence": "CC BY 4.0 per the MFA model card; the archive itself carries no licence field",
-      "required": false,
-      "optional": true,
-      "notes": "Only needed for word-by-word prose highlighting. Installed by the explicit setup script, never by the application, into $XDG_DATA_HOME/rail-narrator/alignment together with a micromamba environment (MFA 3.3.9, Kalpy 0.10.5, Kaldi 5.5.1172, Python 3.11) that is several GB and is not listed as a single file here. Its hash is folded into the alignment revision, so replacing it retimes cached audio without resynthesis. See docs/word-highlighting.md.",
-      "measured": {
-        "alignedWords": 9,
-        "audioSeconds": 2.952,
-        "coldWorkerSeconds": 2.913,
-        "warmWorkerSeconds": 0.017
-      }
-    },
-    {
-      "id": "mfa-english-uk-dictionary",
-      "component": "Word highlighting: pronunciation dictionary",
-      "file": "alignment/models/dictionary/english_uk_mfa.dict",
-      "source": "mfa model download dictionary english_uk_mfa (run by tools/setup-word-alignment.sh)",
-      "revision": "english_uk_mfa as downloaded by MFA 3.3.9 on 17 Nov 2026; 51770 entries",
-      "bytes": 2310199,
-      "sha256": "a4104e3ef5f98eb86baa11b032da77059dc6180227ddbca31a0c6fa3d5c1802c",
-      "licence": "CC BY 4.0 per the MFA model card; the file itself carries no licence field",
-      "required": false,
-      "optional": true,
-      "notes": "A word missing from this dictionary gets a pronunciation from the G2P model below (or, for an all-capitals acronym, is spelled from this dictionary's letter names); only a word with neither falls the sentence back to sentence highlighting. It never blocks playback. Hash folded into the alignment revision like the acoustic model."
-    },
-    {
-      "id": "mfa-english-uk-g2p",
-      "component": "Word highlighting: pronunciations for words the dictionary lacks",
-      "file": "alignment/models/g2p/english_uk_mfa.zip",
-      "source": "mfa model download g2p english_uk_mfa (run by tools/setup-word-alignment.sh)",
-      "revision": "english_uk_mfa G2P as downloaded by MFA 3.3.9 on 18 Nov 2026 (meta.json version 2.2.6.dev1, phonetisaurus, train_date 2023-05-07)",
-      "bytes": 10969592,
-      "sha256": "117658c503af884535c202c04be38bd72af0830694b16f0e279a9463e619c52e",
-      "licence": "CC BY 4.0 per the MFA model card; the archive itself carries no licence field",
-      "required": false,
-      "optional": true,
-      "notes": "Same phone set as the dictionary. Without it, 45% of the prose sentences of a 24-page forecasting chapter held a word the dictionary lacks and were highlighted whole. Hash folded into the alignment revision. See docs/word-highlighting.md.",
-      "measured": {
-        "sampledSentencesWithUnknownWords": 40,
-        "alignedWordByWord": 38,
-        "stillSentenceHighlighted": 2
-      }
     }
   ],
   "excluded": [
     {
       "id": "fusealign-hub",
-      "reason": "ZONOS3's /v2/edit/align belongs to the speech-editing feature set and needs an edit backbone, encoder companions and a Python worker with fusealign-hub. A synthesis-only installation does not have them, and their presence in documentation is not evidence this install can use them. Sentence and equation highlighting ships without any aligner, and word highlighting uses the local MFA aligner listed above instead of this endpoint."
+      "reason": "ZONOS3's /v2/edit/align belongs to the speech-editing feature set and needs an edit backbone, encoder companions and a Python worker with fusealign-hub. A synthesis-only installation does not have them, and their presence in documentation is not evidence this install can use them. Sentence and equation highlighting ships without any aligner, and word highlighting uses the word aligner listed above (cohere-word-aligner) instead of this endpoint."
     }
   ]
 }

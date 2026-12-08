@@ -499,20 +499,6 @@ public sealed class SettingsViewModel : ViewModelBase
         set => Save(s => s with { WordHighlighting = value });
     }
 
-    public IReadOnlyList<SettingOption<WordTimingSource>> WordTimingOptions { get; } =
-    [
-        new(WordTimingSource.Aligner, "The aligner, when it is installed",
-            "Each passage is timed against its audio by the local aligner, to about 20 ms. The aligner is optional, Linux only and installed from the source code only (" + ProjectLinks.WordHighlighting + "). Until that arrives, and where no aligner is installed, the speech engine's own timing is shown if it has one."),
-        new(WordTimingSource.Engine, "The speech engine's own timing",
-            "Phonon reports where it is in the text as it speaks, and Kokoro, with its word-timing model (Models and endpoints), how long each sound lasts. Words are timed the moment the audio exists and nothing else is installed or run. Against the aligner: about 30 ms on average for Phonon, which works in 80 ms steps, and 16 ms for Kokoro. A passage the engine cannot time still goes to the aligner if there is one."),
-    ];
-
-    public SettingOption<WordTimingSource>? WordTiming
-    {
-        get => WordTimingOptions.First(o => o.Value == _s.WordTiming);
-        set { if (value is not null) SaveChoice(s => s with { WordTiming = value.Value }); }
-    }
-
     // ---- Speech: after a restart -------------------------------------------------------------
 
     public IReadOnlyList<SettingOption<string>> SpeechProviders { get; } =
@@ -556,8 +542,8 @@ public sealed class SettingsViewModel : ViewModelBase
         set => SaveChoice(s => s with { PauseBetweenPassagesMs = (int)Math.Clamp(Math.Round(value / 10) * 10, 0, 2000) });
     }
 
-    /// <summary>The aligner is installed where the settings say, or where its set-up script puts it.</summary>
-    public bool AlignerInstalled => File.Exists(_s.AlignerExecutable());
+    /// <summary>The word aligner's files are where the application looks for them.</summary>
+    public bool AlignerInstalled => CohereForcedAligner.IsInstalled(ServiceRegistry.WordAlignerDirectory());
 
     public IReadOnlyList<SettingOption<SpeechAcceleration>> SpeechAccelerations { get; } =
     [

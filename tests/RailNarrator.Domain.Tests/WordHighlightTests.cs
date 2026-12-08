@@ -219,67 +219,40 @@ public sealed class WordHighlightTests
         }
     }
 
-    // ---- the speech engine's own word timing ---------------------------------------------
+    // ---- one source of word timing: the aligner (ADR-0018) ---------------------------------
 
-    /// <summary>A word cue for every word of the text the engine was given, half a second each.</summary>
+    /// <summary>A word cue for every word of the text the engine was given, as an engine that times its own words reports them.</summary>
     private static IReadOnlyList<TimedCue> EngineWords(string text, long frames)
         => SpokenWord.Tokenize(text).Select((w, i) => new TimedCue(i * 2000L, i * 2000L + 1800, w.Range, [], CueGranularity.Word, null, [])).ToArray();
 
-    private static async Task<(SpeechAsset Asset, TestAligner Aligner)> SpeakWith(WordTimingSource source, bool alignerFails = false)
+    [Fact]
+    public async Task AnEnginesOwnWordCues_AreNotUsed_TheAlignerTimesThePassage()
     {
         var plan = await Plan("The small dog saw the small dog today.");
         var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true, TimingFactory: EngineWords));
         var transport = new FakeAudioTransport();
-        var aligner = new TestAligner { Fail = alignerFails };
-        await using var coordinator = new NarrationCoordinator(tts, transport,
-            options: NarrationCoordinatorOptions.Default with { WordTiming = source }, aligner: aligner);
+        var aligner = new TestAligner();
+        await using var coordinator = new NarrationCoordinator(tts, transport, aligner: aligner);
         await coordinator.LoadPlanAsync(plan);
         await coordinator.PlayAsync();
         for (int i = 0; i < 300 && transport.Loaded.Count == 0; i++) await Task.Delay(10);
-        // The aligner, when it runs, runs after the passage can be played.
-        for (int i = 0; i < 100 && source == WordTimingSource.Aligner && aligner.Calls == 0; i++) await Task.Delay(10);
-        await Task.Delay(100);
-        return (Assert.Single(transport.Loaded).Asset, aligner);
-    }
+        // The aligner runs after the passage can be played.
+        for (int i = 0; i < 300 && aligner.Calls == 0; i++) await Task.Delay(10);
 
-    [Fact]
-    public async Task WithTheEnginePreferred_ItsWordTimingStands_AndTheAlignerIsNotRun()
-    {
-        var (asset, aligner) = await SpeakWith(WordTimingSource.Engine);
-
-        Assert.Equal(TimingProvenance.NativeDuration, asset.TimingProvenance);
-        Assert.Equal(8, asset.Timings.Count);
-        Assert.All(asset.Timings, c => Assert.Equal(CueGranularity.Word, c.Granularity));
-        Assert.All(asset.Timings, c => Assert.NotEmpty(c.AnchorIds));
-        Assert.Equal(0, aligner.Calls);
-        // Nor is it started ahead of need: its start-up would compete with the speech.
-        Assert.Equal(0, aligner.WarmUps);
-    }
-
-    [Fact]
-    public async Task WithTheAlignerPreferred_TheEnginesTimingIsThereAtOnce_AndTheAlignerStillRuns()
-    {
-        var (asset, aligner) = await SpeakWith(WordTimingSource.Aligner);
-
-        // What the transport was given when the passage became playable: the engine's words.
-        Assert.Equal(TimingProvenance.NativeDuration, asset.TimingProvenance);
-        Assert.Equal(8, asset.Timings.Count);
+        // What the transport was given when the passage became playable: no word of the engine's.
+        Assert.DoesNotContain(Assert.Single(transport.Loaded).Asset.Timings, c => c.Granularity == CueGranularity.Word);
         Assert.Equal(1, aligner.Calls);
         Assert.Equal(1, aligner.WarmUps);
     }
 
     [Fact]
-    public async Task WithTheEnginePreferred_APassageItCannotTime_StartsTheAligner_WithoutHoldingUpWhatFollows()
+    public async Task WhileTheAlignerStarts_ThePassagesAheadAreStillPrepared_AndNoneIsAlignedBeforeItIsUp()
     {
-        // The engine gives no timing here, so the aligner is needed after all; it is started for
-        // the load, and while it starts (half a minute for the real one) the passages ahead are
-        // still prepared and no alignment is asked of a worker that is not up.
         var plan = await Plan("The first sentence is read aloud here.", "A second sentence follows it closely.", "And a third one ends the page.");
         var tts = new FakeTtsProvider();
         var transport = new FakeAudioTransport();
         var aligner = new TestAligner { WarmUpHold = new TaskCompletionSource() };
-        await using var coordinator = new NarrationCoordinator(tts, transport,
-            options: NarrationCoordinatorOptions.Default with { WordTiming = WordTimingSource.Engine }, aligner: aligner);
+        await using var coordinator = new NarrationCoordinator(tts, transport, aligner: aligner);
 
         await coordinator.LoadPlanAsync(plan);
         // The warm-up begins on the thread pool: on a slow machine the fake engine finished every
@@ -294,27 +267,6 @@ public sealed class WordHighlightTests
         for (int i = 0; i < 300 && aligner.Calls < plan.SegmentCount; i++) await Task.Delay(10);
         Assert.Equal(plan.SegmentCount, aligner.Calls);
         Assert.True(aligner.WarmedBeforeFirstCall, "An alignment was asked of an aligner that had not finished starting.");
-    }
-
-    [Fact]
-    public async Task WithTheEnginePreferred_AndTimingGiven_ADeclinedPassageStartsTheAlignerThen()
-    {
-        // The engine times its words, except for one passage: the aligner is not started at load,
-        // and is started, and waited for, by the passage that needs it.
-        var plan = await Plan("The first sentence is read aloud here.", "A second sentence follows it closely.");
-        string declined = plan.Segments[1].SpokenText;
-        var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true,
-            TimingFactory: (text, frames) => text == declined ? [] : EngineWords(text, frames)));
-        var aligner = new TestAligner();
-        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
-            options: NarrationCoordinatorOptions.Default with { WordTiming = WordTimingSource.Engine }, aligner: aligner);
-
-        await coordinator.LoadPlanAsync(plan);
-        for (int i = 0; i < 300 && aligner.Calls == 0; i++) await Task.Delay(10);
-
-        Assert.Equal(1, aligner.Calls);
-        Assert.Equal(1, aligner.WarmUps);
-        Assert.True(aligner.WarmedBeforeFirstCall);
     }
 
     private sealed class MemoryStore : ISpeechAssetStore
@@ -333,18 +285,14 @@ public sealed class WordHighlightTests
         public Task InvalidateAsync(string documentContentHash, CancellationToken ct = default) { _items.Clear(); return Task.CompletedTask; }
     }
 
-    /// <summary>
-    /// A cached passage already timed by this aligner on this audio is not aligned again, and does
-    /// not start the aligner to find that out: the start-up (half a minute for the real worker) was
-    /// awaited before the check that it was not needed.
-    /// </summary>
+    /// <summary>A cached passage already timed by this aligner on this audio is not aligned again.</summary>
     [Fact]
-    public async Task ACachedPassageAlreadyAligned_DoesNotStartTheAligner()
+    public async Task ACachedPassageAlreadyAligned_IsNotAlignedAgain()
     {
         var plan = await Plan("The small dog saw the small dog today.");
         var store = new MemoryStore();
         // Long enough for every word the test aligner places, twelve thousand frames apart.
-        var tts = new FakeTtsProvider(new FakeTtsOptions(EmitTimings: true, TimingFactory: EngineWords, FixedFrameCount: 240_000));
+        var tts = new FakeTtsProvider(new FakeTtsOptions(FixedFrameCount: 240_000));
 
         // A first session aligns the passage and stores the timing with it.
         var first = new TestAligner();
@@ -354,45 +302,15 @@ public sealed class WordHighlightTests
             await WaitUntil(() => store.Assets.Any(a => a.TimingProvenance == TimingProvenance.ForcedAlignment), "the aligned passage to be stored");
         }
 
-        // A second session prefers the engine's timing, so nothing starts the aligner at load.
         var second = new TestAligner();
         var transport = new FakeAudioTransport();
-        await using var again = new NarrationCoordinator(tts, transport, store,
-            options: NarrationCoordinatorOptions.Default with { WordTiming = WordTimingSource.Engine }, aligner: second);
+        await using var again = new NarrationCoordinator(tts, transport, store, aligner: second);
         await again.LoadPlanAsync(plan);
         await again.PlayAsync();
         Assert.Equal(TimingProvenance.ForcedAlignment, Assert.Single(transport.Loaded).Asset.TimingProvenance);
         await Task.Delay(200);
 
-        Assert.Equal(0, second.WarmUps);
         Assert.Equal(0, second.Calls);
-    }
-
-    [Fact]
-    public void EngineWordCues_TakeTheScriptsWords_AndTwoNamesOfOneLetterBecomeOneCue()
-    {
-        // The engine was given "double you sub tee"; mapped back, both names fall in "w".
-        const string script = "w sub t";
-        TimedCue[] cues =
-        [
-            new(0, 900, new TextRange(0, 1), [], CueGranularity.Word, null, []),
-            new(900, 2000, new TextRange(0, 1), [], CueGranularity.Word, null, []),
-            new(2000, 3000, new TextRange(2, 3), [], CueGranularity.Word, null, []),
-            new(3000, 4000, new TextRange(6, 1), [], CueGranularity.Word, null, []),
-        ];
-
-        var placed = NarrationCoordinator.ToScriptWords(cues, script);
-
-        Assert.Equal([new TextRange(0, 1), new TextRange(2, 3), new TextRange(6, 1)], placed.Select(c => c.SpokenRange!.Value));
-        Assert.Equal((0L, 2000L), (placed[0].StartSample, placed[0].EndSample));
-    }
-
-    [Fact]
-    public void AnEngineCueThatFallsInNoWordOfTheScript_LeavesNoWordTiming()
-    {
-        TimedCue[] cues = [new(0, 900, new TextRange(1, 1), [], CueGranularity.Word, null, [])];   // the space in "a b"
-
-        Assert.Empty(NarrationCoordinator.ToScriptWords(cues, "a b"));
     }
 
     private sealed class TestAligner : IForcedAligner

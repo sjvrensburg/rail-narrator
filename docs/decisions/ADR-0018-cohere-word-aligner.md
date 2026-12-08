@@ -1,16 +1,28 @@
 # ADR-0018: Word timing from Cohere Transcribe's alignment heads
 
-**Status:** accepted, first step · **Date:** 2026-12-08 · **Follows:** ADR-0004 (alignment policy), ADR-0013 (engine word timing)
+**Status:** accepted · **Date:** 2026-12-08 · **Follows:** ADR-0004 (alignment policy) · **Supersedes:** ADR-0013 (engine word timing)
 
 ## Decision
 
-The word aligner becomes the alignment heads of Cohere Transcribe 2 Nano, run in process on ONNX
-Runtime (`CohereForcedAligner`, an `IForcedAligner`), in place of the Montreal Forced Aligner
-environment. This change adds it and uses it when its files are installed
-(`<models>/cohere-aligner`); MFA is used otherwise. The steps that follow, decided on the same day
-and not made here: MFA is removed, the engines' own word timing (ADR-0013) and the patch carried
-against Gradium's library are removed, and the in-process Kokoro engine is removed, so that there
-is one source of word timing for every engine and no choice of it to offer the reader.
+The word aligner is the alignment heads of Cohere Transcribe 2 Nano, run in process on ONNX
+Runtime (`CohereForcedAligner`, an `IForcedAligner`), and it is the one source of word timing, for
+every voice, with no choice of source to offer the reader.
+
+Made in steps. The first added the aligner beside the Montreal Forced Aligner. The second removed
+MFA (its worker, settings and set-up script), the engines' own word timing (ADR-0013: Phonon's
+attention with the patch carried against Gradium's library, and the offer of Kokoro's timed
+export) and the setting that chose between them: the coordinator no longer takes word cues from
+an engine, and Gradium's library is built as published. The third put the aligner's files in every
+release: hosted on Hugging Face as the recipe writes them, fetched by the package builds
+(`tools/fetch-word-aligner.sh`, a pinned revision and a SHA-256 per file) into `cohere-aligner/`
+beside the application, where it looks when the reader's models directory has none. Still to
+come, decided on the same day: the in-process Kokoro engine removed. Without the files (a build
+from the source code that has not fetched them) a passage is highlighted whole.
+
+Timings an engine or MFA gave to audio already in a reader's cache, and those in a narration
+saved with a document, are shown as recorded (`TimingProvenance.ModelAttention` and
+`NativeDuration` remain for that); a cached passage is measured again by the aligner when it is
+next prepared. Phonon's audio is made again once, because its revision named the timing recipe.
 
 - **Only the encoder is used.** Given the transcript, the model times words from two heads on its
   encoder: a score for every label each 80 ms, read at layer 8, and a score for "a word starts" and
@@ -98,12 +110,18 @@ Phonon's own timing is from.
 
 - **Nothing checks that the audio speaks the script.** MFA did not either (its refusals were the
   dictionary's and, three times in the cache, a beam it could not keep to), so this is no worse;
-  but with the engines' own timing gone there will be no second measurement to compare with.
-- **How the files reach a reader is not decided**: a download from Models and endpoints, or in the
-  release itself beside the application (with Phonon's model and voices, 69 MB, and the Heron
-  layout model, 69 MB, a release would be about 500 MB against 156 to 188 MB now; this would end
-  the rule that no model is bundled). Until then the files are made with
-  `tools/cohere-aligner-model.py`.
+  but with the engines' own timing gone there is no second measurement to compare with.
+- **A release carries a model, and is larger for it.** The rule was that no model is bundled, with
+  Kokoro's voices the one exception. The aligner's files are the second: every voice's word
+  highlighting needs them, only this application reads them, and a download offered at set-up
+  would be one more choice for a feature that was the engine's own before. The Linux archive
+  built here was 357 MB with them (zstd, without Phonon's library), against 156 to 188 MB for the
+  packages of 0.1.16; the files compress to about 190 MB. A reader who updates downloads them
+  again with each release, except through the AppImage's zsync, which fetches only what changed.
+- **Releases depend on Hugging Face being reachable** when they are built, as they already do on
+  GitHub for Gradium's sources. The digests are in this repository, so the files can be hosted
+  elsewhere (`HF_ENDPOINT` names a mirror) or made again with the recipe, and a file that is not
+  the pinned one stops the build.
 - **English only is still the coordinator's rule** (`AlignAssetAsync`), from the MFA model. The
   Cohere model times fourteen languages; its card says word timing was evaluated on English,
   French and Dutch.

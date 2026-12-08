@@ -7,8 +7,9 @@
 # cross-publishes the .NET part only, which is enough to check the publish, and leaves a release
 # without audio unless PORTAUDIO_DLL names a portaudio.dll built elsewhere.
 #
-# Like the Linux archive: self-contained, and models are NOT included (they are downloaded on
-# explicit approval at runtime, see docs/model-manifest.json). ffmpeg is never included either:
+# Like the Linux archive: self-contained, and speech, layout and formula models are NOT included
+# (they are downloaded on explicit approval at runtime, see docs/model-manifest.json); the word
+# alignment model is (ADR-0018; WITH_ALIGNER and ALIGNER_DIR in packaging/common.sh). ffmpeg is never included either:
 # it is a separate program the reader installs, used only to export an audiobook.
 #
 # Environment:
@@ -95,6 +96,8 @@ else
   echo "==> No Phonon runtime in this folder (tools/setup-phonon.sh, run from Git Bash, builds it)."
 fi
 
+add_word_aligner "$STAGE"
+
 cat > "$STAGE/NATIVE-DEPENDENCIES.txt" <<'TXT'
 Native libraries Rail Narrator uses on Windows.
 
@@ -108,6 +111,9 @@ Bundled in this folder
   ptts_ffi.dll        Phonon's runtime, MIT OR Apache-2.0, when the release was built with Rust.
   voices\*.npy        Kokoro's 54 voices, 27 MB, Apache-2.0 (from KokoroSharp's package). The
                       Kokoro model they belong to is not bundled.
+  cohere-aligner\     The word alignment model, 231 MB, Apache-2.0: the alignment heads of
+                      Cohere Transcribe 2 Nano (NOTICE.md beside them), which time each word
+                      of any voice for word-by-word highlighting.
 
 Downloaded on explicit user approval (never bundled, never fetched implicitly)
   Kokoro ONNX model, layout models, formula model: see Models and endpoints in Settings.
@@ -116,9 +122,6 @@ Downloaded on explicit user approval (never bundled, never fetched implicitly)
 Not bundled, installed by you if wanted
   ffmpeg              Only to export an audiobook (M4B). Install it, for example with
                       'winget install ffmpeg', so that ffmpeg.exe is on the PATH.
-
-Not available on Windows yet
-  Word alignment (MFA). Word highlighting from Phonon's or Kokoro's own timing works.
 TXT
 
 cat > "$STAGE/README.txt" <<TXT
@@ -130,7 +133,7 @@ Narrate or export from a terminal:  rail-narrator-cli.exe narrate file.pdf
 Settings:      %APPDATA%\\rail-narrator
 Models, cache: %LOCALAPPDATA%\\rail-narrator
 
-Models are not included. Get a voice first:
+Speech models are not included. Get a voice first:
   Kokoro: Models and endpoints > Download Kokoro speech model, in the app; or
   Phonon: install-phonon.sh, run from Git Bash (about 70 MB; needs curl).
 Each download shows its size and licence before anything is fetched.

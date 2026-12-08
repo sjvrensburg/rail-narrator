@@ -1,6 +1,6 @@
 # ADR-0004: Local forced alignment for word highlighting, with validated fallback
 
-**Status:** accepted, revised after timing review · **Date:** 2026-11-17
+**Status:** accepted, revised after timing review; the aligner itself (MFA) was replaced by ADR-0018 on 2026-12-08, and the policy stands: no invented timings, validated evidence, a stated fallback · **Date:** 2026-11-17
 
 ## Decision
 

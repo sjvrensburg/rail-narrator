@@ -6,14 +6,13 @@ namespace RailNarrator.Infrastructure;
 /// <param name="PhononRuntime">Phonon's library is where the application looks for it (a release carries it).</param>
 /// <param name="PhononModel">Phonon's model and voices are installed.</param>
 /// <param name="KokoroModel">The Kokoro speech model is installed.</param>
-/// <param name="KokoroTimedModel">Kokoro's export with durations, for its own word timing, is installed.</param>
 /// <param name="KokoroUsable">The Kokoro file these settings would start is there.</param>
 /// <param name="OtherVoice">An engine the reader set up by hand (a ZONOS3 speaker, or a speech server with OpenAI's speech route).</param>
 /// <param name="LayoutModel">A layout model the settings would use is installed.</param>
 /// <param name="FormulaModel">Both files of the formula model are installed.</param>
 /// <param name="MathsModel">A language model is chosen for maths.</param>
 public sealed record SetupState(
-    bool PhononRuntime, bool PhononModel, bool KokoroModel, bool KokoroTimedModel, bool KokoroUsable,
+    bool PhononRuntime, bool PhononModel, bool KokoroModel, bool KokoroUsable,
     bool OtherVoice, bool LayoutModel, bool FormulaModel, bool MathsModel)
 {
     public bool PhononUsable => PhononRuntime && PhononModel;
@@ -26,8 +25,7 @@ public sealed record SetupState(
 public enum SetupVoice { None, Phonon, Kokoro }
 
 /// <summary>What the reader chose to download in the set-up window.</summary>
-/// <param name="KokoroWordTiming">With Kokoro: its export with durations too, and word timing taken from the engine.</param>
-public sealed record SetupChoices(SetupVoice Voice, bool KokoroWordTiming, bool LayoutModel, bool FormulaModel);
+public sealed record SetupChoices(SetupVoice Voice, bool LayoutModel, bool FormulaModel);
 
 /// <summary>One line of what will be downloaded: what it is, how big, under which licence, from where.</summary>
 /// <param name="Phonon">Phonon's files go to its own folder through <see cref="PhononModel.InstallAsync"/>.</param>
@@ -53,18 +51,13 @@ public static class FirstRunSetup
     public const string SkipVariable = "RN_SKIP_SETUP";
 
     /// <summary>
-    /// The Kokoro file the application starts: the reader's own, else the export with durations when
-    /// word timing is to come from the engine and it is installed, else the default export.
+    /// The Kokoro file the application starts: the reader's own, else the default export.
     /// </summary>
     public static string KokoroModelPath(RailNarratorSettings settings, string? modelsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         string models = modelsDirectory ?? XdgPaths.Models;
-        string timed = Path.Combine(models, ModelManifest.KokoroTimed.FileName);
-        return settings.KokoroModelPath
-            ?? (settings.WordTiming == WordTimingSource.Engine && File.Exists(timed)
-                ? timed
-                : Path.Combine(models, ModelManifest.KokoroFp16.FileName));
+        return settings.KokoroModelPath ?? Path.Combine(models, ModelManifest.KokoroFp16.FileName);
     }
 
     /// <summary>Reads what is installed. Only files' presence: the downloads verify their digests.</summary>
@@ -79,7 +72,6 @@ public static class FirstRunSetup
             PhononRuntime: File.Exists(phononLibrary),
             PhononModel: PhononModel.IsInstalled(phononModelDirectory),
             KokoroModel: File.Exists(settings.KokoroModelPath ?? Path.Combine(models, ModelManifest.KokoroFp16.FileName)),
-            KokoroTimedModel: File.Exists(Path.Combine(models, ModelManifest.KokoroTimed.FileName)),
             KokoroUsable: File.Exists(KokoroModelPath(settings, models)),
             OtherVoice: settings.ZonosSpeakerId is { Length: > 0 } || settings.HasOpenAiSpeech(),
             LayoutModel: LayoutModelResolver.Resolve(settings.LayoutAnalyzer, settings.LayoutModelPath,
@@ -118,7 +110,7 @@ public static class FirstRunSetup
     {
         ArgumentNullException.ThrowIfNull(state);
         var voice = state.HasVoice ? SetupVoice.None : state.PhononRuntime ? SetupVoice.Phonon : SetupVoice.Kokoro;
-        return new SetupChoices(voice, KokoroWordTiming: true, LayoutModel: !state.LayoutModel, FormulaModel: false);
+        return new SetupChoices(voice, LayoutModel: !state.LayoutModel, FormulaModel: false);
     }
 
     /// <summary>What the choices would fetch, leaving out what is already installed. Empty when nothing is needed.</summary>
@@ -130,11 +122,7 @@ public static class FirstRunSetup
         if (choices.Voice == SetupVoice.Phonon && state.PhononRuntime && !state.PhononModel)
             list.Add(new SetupDownload("Phonon speech model and 25 voices", PhononModel.TotalBytes, PhononModel.Licence,
                 Host(PhononModel.Assets[0]), PhononModel.Assets, Phonon: true));
-        if (choices.Voice == SetupVoice.Kokoro)
-        {
-            if (!state.KokoroModel) list.Add(One("Kokoro speech model", ModelManifest.KokoroFp16));
-            if (choices.KokoroWordTiming && !state.KokoroTimedModel) list.Add(One("Kokoro with word timing", ModelManifest.KokoroTimed));
-        }
+        if (choices.Voice == SetupVoice.Kokoro && !state.KokoroModel) list.Add(One("Kokoro speech model", ModelManifest.KokoroFp16));
         if (choices.LayoutModel && !state.LayoutModel) list.Add(One("Layout model (Docling Heron)", ModelManifest.LayoutHeronInt8));
         if (choices.FormulaModel && !state.FormulaModel)
         {
@@ -154,8 +142,7 @@ public static class FirstRunSetup
     /// <summary>
     /// The settings a choice of voice changes: the engine chosen is the one used (with both
     /// installed the automatic choice is Phonon, which is not what a reader who chose Kokoro
-    /// asked for), and Kokoro with its timed export takes its word timing from the engine.
-    /// Nothing else is touched, and no voice chosen changes nothing.
+    /// asked for). Nothing else is touched, and no voice chosen changes nothing.
     /// </summary>
     /// <param name="phononId">The speech provider ids, which the Speech project owns.</param>
     public static RailNarratorSettings Apply(RailNarratorSettings settings, SetupChoices choices, string phononId, string kokoroId)
@@ -165,11 +152,7 @@ public static class FirstRunSetup
         return choices.Voice switch
         {
             SetupVoice.Phonon => settings with { SpeechProviderId = phononId },
-            SetupVoice.Kokoro => settings with
-            {
-                SpeechProviderId = kokoroId,
-                WordTiming = choices.KokoroWordTiming ? WordTimingSource.Engine : settings.WordTiming,
-            },
+            SetupVoice.Kokoro => settings with { SpeechProviderId = kokoroId },
             _ => settings,
         };
     }

@@ -1,5 +1,5 @@
 # Shared by build-release.sh and build-windows.sh: the files every release carries besides the
-# application. Sourced, not run. Needs ROOT and the staging directory as $1.
+# application. Sourced, not run. Needs ROOT; each function takes the directory it adds to.
 
 # The licence, the third-party notices, the licence texts that come with bundled components, and
 # install-phonon.sh: tools/setup-phonon.sh in its model-only mode, since a release already carries
@@ -23,6 +23,28 @@ add_release_files() {
       "$ROOT/tools/setup-phonon.sh" > "$stage/install-phonon.sh"
   grep -q 'PHONON_MODEL_ONLY:-1' "$stage/install-phonon.sh" || { echo "install-phonon.sh: the model-only default was not set." >&2; return 1; }
   chmod 0755 "$stage/install-phonon.sh"
+}
+
+# The word aligner's files (ADR-0018), into cohere-aligner/ beside the application, which looks
+# there when the reader's models directory has none. They are the one model a release carries
+# (231 MB, Apache-2.0): every voice's word highlighting needs them, and they are data that only
+# this application reads. Fetched by the script a developer uses, each file checked by SHA-256.
+#   WITH_ALIGNER=yes|no  require / skip them (default: fetch them when curl is available)
+#   ALIGNER_DIR=path     start from a copy already made; it is verified, and completed if need be
+add_word_aligner() {
+  local to="$1/cohere-aligner"
+  if [[ "${WITH_ALIGNER:-auto}" == "no" ]]; then
+    echo "==> WITH_ALIGNER=no: this package has no word alignment model, so passages are highlighted whole."
+    return 0
+  fi
+  if ! command -v curl >/dev/null && [[ -z "${ALIGNER_DIR:-}" ]]; then
+    if [[ "${WITH_ALIGNER:-auto}" == "yes" ]]; then echo "WITH_ALIGNER=yes needs curl, or ALIGNER_DIR." >&2; return 1; fi
+    echo "==> No curl: this package has no word alignment model (tools/fetch-word-aligner.sh fetches it)."
+    return 0
+  fi
+  mkdir -p "$to"
+  if [[ -n "${ALIGNER_DIR:-}" ]]; then cp "$ALIGNER_DIR"/* "$to/"; fi
+  "$ROOT/tools/fetch-word-aligner.sh" "$to"
 }
 
 # Every file readable by everyone, and executable only if it is a program: an ELF that is not a

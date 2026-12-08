@@ -83,6 +83,18 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // The same folder Models and endpoints ▸ Download Phonon fills (PhononModel), and tools/setup-phonon.sh.
         return (library, settings.PhononModelDirectory ?? PhononModel.DefaultDirectory);
     }
+
+    /// <summary>
+    /// Where the word aligner's files are (ADR-0018): the reader's models directory when they are
+    /// there, else beside the application, where a release carries them.
+    /// </summary>
+    public static string WordAlignerDirectory()
+    {
+        string installed = Path.Combine(XdgPaths.Models, CohereForcedAligner.DirectoryName);
+        string beside = Path.Combine(AppContext.BaseDirectory, CohereForcedAligner.DirectoryName);
+        return CohereForcedAligner.IsInstalled(installed) || !CohereForcedAligner.IsInstalled(beside) ? installed : beside;
+    }
+
     public required IAudioOutputDevice AudioDevice { get; init; }
     public required AudioPlaybackEngine AudioEngine { get; init; }
     public required NarrationCoordinator Coordinator { get; init; }
@@ -388,27 +400,14 @@ public sealed class ServiceRegistry : IAsyncDisposable
             transcriber = new FormulaModelTranscriber(formulas);
         }
 
-        // The word aligner (ADR-0018): Cohere's alignment heads, in process, when their files are
-        // installed; the MFA environment otherwise.
-        string alignmentRoot = Path.Combine(XdgPaths.Data, "alignment");
-        string alignmentModel = Path.Combine(XdgPaths.Models, CohereForcedAligner.DirectoryName);
-        bool alignsInProcess = settings.WordHighlighting && CohereForcedAligner.IsInstalled(alignmentModel);
-        IForcedAligner? aligner = alignsInProcess ? new CohereForcedAligner(new CohereAlignerSettings(alignmentModel))
-            : settings.WordHighlighting ? new MfaForcedAligner(new MfaAlignerSettings(
-            settings.AlignerExecutable(),
-            settings.MfaDictionaryPath ?? Path.Combine(alignmentRoot, "models", "dictionary", "english_uk_mfa.dict"),
-            settings.MfaAcousticModelPath ?? Path.Combine(alignmentRoot, "models", "acoustic", "english_mfa.zip"),
-            Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
-            G2pModelPath: settings.MfaG2pModelPath ?? Path.Combine(alignmentRoot, "models", "g2p", "english_uk_mfa.zip"))) : null;
-        if (alignsInProcess)
-            notes.Add(settings.WordTiming == WordTimingSource.Engine
-                ? "Word highlighting uses the speech engine's own word timing; a passage it cannot time goes to the word alignment model."
-                : "Word highlighting uses the word alignment model, and the speech engine's own word timing until its timing arrives.");
-        else if (aligner is not null)
-            notes.Add((settings.WordTiming == WordTimingSource.Engine
-                          ? "Word highlighting uses the speech engine's own word timing; a passage it cannot time goes to the local aligner when one is installed. "
-                          : "Word highlighting uses the local aligner when it is installed, and the speech engine's own word timing otherwise. ") +
-                      $"The aligner is optional, Linux only and installed from the source code: {ProjectLinks.WordHighlighting}");
+        // The word aligner (ADR-0018): the one source of word timing, for every engine. Without its
+        // files a passage is highlighted whole.
+        string alignmentModel = WordAlignerDirectory();
+        IForcedAligner? aligner = settings.WordHighlighting && CohereForcedAligner.IsInstalled(alignmentModel)
+            ? new CohereForcedAligner(new CohereAlignerSettings(alignmentModel))
+            : null;
+        if (settings.WordHighlighting && aligner is null)
+            notes.Add($"The word alignment model is not installed, so each passage is highlighted whole rather than word by word: {ProjectLinks.WordHighlighting}");
 
         // The configured provider, or a fake that reports unavailability. The coordinator and the
         // voice list both use this one.
@@ -426,7 +425,6 @@ public sealed class ServiceRegistry : IAsyncDisposable
                 PlaybackRate: settings.PlaybackRate,
                 FollowMode: settings.FollowMode,
                 RequestTimings: settings.WordHighlighting,
-                WordTiming: settings.WordTiming,
                 // A hosted service answers several passages at once; a local model serving one
                 // request at a time would only queue them, and slow the passage being waited for.
                 // By the address, not the provider: a hosted model reached as OpenAI-compatible

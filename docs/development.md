@@ -45,8 +45,9 @@ curl -L -o ~/.local/share/rail-narrator/models/kokoro-fp16.onnx \
 dotnet run --project src/RailNarrator.App -c Release -- path/to/document.pdf
 ```
 
-For word-by-word highlighting measured by a forced aligner, run `bash tools/setup-word-alignment.sh`
-after installing micromamba. See [setup and timing verification](word-highlighting.md).
+For word-by-word highlighting when running from the source code, fetch the word aligner's files
+(231 MB, Apache-2.0; a release carries them) with `bash tools/fetch-word-aligner.sh`. See
+[word highlighting](word-highlighting.md).
 
 ## Headless verification harness
 
@@ -73,7 +74,7 @@ $S all --kokoro-model <path>         # whole chain, printed pass/fail summary
 |---|---|---|
 | `RailNarrator.Domain` | Anchors, reading units, plans, source maps, cue scheduling, playback state, follow policy, caching keys | *nothing* |
 | `RailNarrator.Pdf` | RailReaderCore adapter: extraction snapshots, page rasters rendered off the UI thread, coordinate transforms, hit-testing, overlays | Core, SkiaSharp |
-| `RailNarrator.Speech` | Phonon (Gradium's C library), Kokoro, ZONOS3 and OpenAI-speech-route adapters, local MFA word alignment, PCM/WAV codecs | Domain, KokoroSharp |
+| `RailNarrator.Speech` | Phonon (Gradium's C library), Kokoro, ZONOS3 and OpenAI-speech-route adapters, the word aligner (Cohere Transcribe's alignment heads on ONNX Runtime), PCM/WAV codecs | Domain, KokoroSharp |
 | `RailNarrator.Audio` | Output device, resampling, pitch-preserving speed, media clock | Domain |
 | `RailNarrator.Inference` | Maths interpretation (page image + context → words), transcription, verbalisation, validation, local rule reader; over an OpenAI-compatible endpoint or Claude; the formula model in-process | Domain, Core.Vlm, Anthropic SDK, ONNX Runtime, SkiaSharp |
 | `RailNarrator.Infrastructure` | XDG settings, caches, model manifest and downloads, sidecar lifecycle | Domain |
@@ -98,9 +99,10 @@ Recorded in `docs/decisions/`, each with the measurement that drove it:
 - **[ADR-0010](decisions/ADR-0010-claude-for-maths.md)** — Claude as an option for both maths endpoints, beside any OpenAI-compatible one: Core's client for the vision model, Anthropic's .NET SDK for interpretation; tested against a stubbed transport and, on one drawn equation, the real API
 - **[ADR-0011](decisions/ADR-0011-formula-model.md)** — PP-FormulaNet_plus-M as a formula model for display equations, in-process on the CPU: its LaTeX given to the language model with or in place of the page image, read by rule when there is no interpretation, and checked against the page's text layer; 80 equations of one paper in 72 s, 15 of them compared with the page
 - **[ADR-0012](decisions/ADR-0012-saved-narration.md)** — a whole document narrated once to a file beside the PDF (script, Opus audio, timings) and played from it with no model and no engine; an M4B audiobook with chapters from it
-- **[ADR-0013](decisions/ADR-0013-engine-word-timing.md)** — word timing from the speech engine itself, beside the aligner: Phonon from the attention head that follows its text (30 ms mean from the aligner), Kokoro from its phoneme durations (16 ms)
+- **[ADR-0013](decisions/ADR-0013-engine-word-timing.md)** — superseded by ADR-0018: word timing from the speech engine itself, beside the aligner (Phonon from the attention head that follows its text, Kokoro from its phoneme durations)
 - **[ADR-0014](decisions/ADR-0014-review-annotations.md)** — review annotations: pause, note what was just read, carry on; RailReader2's tools through Core's model, kept by content hash beside (never in) the PDF, exported as Markdown, an annotated copy or RailReader2 JSON, and carried to a revised PDF by the words they are on
 - **[ADR-0015](decisions/ADR-0015-hosted-maths-by-default.md)** — a hosted language model for maths by default: Claude for a new installation, OpenAI a service of its own, None a choice
+- **[ADR-0018](decisions/ADR-0018-cohere-word-aligner.md)** — one word aligner for every voice: the alignment heads of Cohere Transcribe 2 Nano, encoder only, in process; no dictionary to fall outside of; MFA and the engines' own word timing removed
 - **[ADR-0017](decisions/ADR-0017-loudness-and-joins.md)** — one loudness and clean joins for any engine: a BS.1770 gain to −23 LUFS, 10 ms run-in and fades, a 500 ms least pause; by default both for a speech server, loudness for Phonon, neither for Kokoro and ZONOS3
 - **[ADR-0016](decisions/ADR-0016-openai-speech-route.md)** — any server with OpenAI's `/v1/audio/speech` as the voice: contract fields only, WAV read by its header, no `speed`, voices from settings
 
@@ -133,9 +135,12 @@ and cargo) `build-windows.sh` also builds PortAudio v19.7.0 from a pinned commit
 which a GUI executable cannot serve on Windows. `.github/workflows/windows.yml` builds, tests and
 packages on a Windows runner for every pull request.
 
-Both carry Kokoro's 54 voices (27 MB, Apache-2.0), Phonon's runtime, `install-phonon.sh` (the
-model and voices only, from `tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1`), the licence and
-`THIRD-PARTY-NOTICES.txt`. Models are never included. ffmpeg is never bundled on any platform:
+Both carry Kokoro's 54 voices (27 MB, Apache-2.0), the word aligner's files (`cohere-aligner/`,
+231 MB, Apache-2.0, fetched by `tools/fetch-word-aligner.sh` and checked by SHA-256; ADR-0018),
+Phonon's runtime, `install-phonon.sh` (the model and voices only, from `tools/setup-phonon.sh`
+with `PHONON_MODEL_ONLY=1`), the licence and `THIRD-PARTY-NOTICES.txt`. Speech, layout and formula
+models are never included. `WITH_ALIGNER=no` builds a package without the aligner's files, and
+`ALIGNER_DIR=<directory>` starts from a copy already on the machine. ffmpeg is never bundled on any platform:
 audiobook export runs the ffmpeg the reader installed, so its licence binds no one here.
 
 ## The website
@@ -156,12 +161,10 @@ remake them, and its screenshots (`site/img/`), taken from the app with the head
 
 See `docs/status.md` for the full list. The headline items:
 
-- Word-by-word highlighting comes from the speech engine's own timing (Phonon through the
-  patched library, or Kokoro's timed model; ADR-0013) or from the optional local aligner, which
-  replaces it when installed. Without either the highlight covers the whole sentence. With the
-  aligner, words missing from its dictionary get a generated pronunciation (acronyms are spelled
-  out); a word that cannot be pronounced (letter–digit tokens such as "ggplot2") or an invalid
-  interval gives sentence highlighting for that sentence, with the reason.
+- Word-by-word highlighting comes from one word aligner for every voice (Cohere Transcribe's
+  alignment heads, ADR-0018), whose files a release carries. Without them (a build from the source
+  code that has not fetched them) the highlight covers the whole passage. It has no dictionary, so no word is refused, and no
+  confidence, so it cannot tell that the audio does not speak the script.
 - Acoustic word-boundary error and audible-to-visible latency still need corpus
   and loopback measurements; no millisecond accuracy guarantee is claimed.
 - Real audible playback and the full GUI interaction loop have not been verified by
