@@ -105,6 +105,15 @@ Since PR #10:
   the maths; the interpret-ahead change measured (180 s for speaking and model together, the
   model's 70 s beside it). Two defects fixed: the description under a Settings list, and the
   count of uninterpreted maths in a saved narration.
+- **A word aligner without a dictionary** (ADR-0018, `feat/cohere-aligner`): the alignment heads of
+  Cohere Transcribe 2 Nano, encoder only, in process (`CohereForcedAligner`), used when its files
+  are in `<models>/cohere-aligner` (made by `tools/cohere-aligner-model.py`, 231 MB) and MFA
+  otherwise. On 495 cached passages every one aligned (MFA, run again on 195 of them, aligned
+  138), word starts a median 10 ms from MFA's. Through `narrate`: 5 of 5 passages timed,
+  "ggplot2" and "25th" among them. Decided and still to do: remove MFA, the engines' own word
+  timing with the patch to Gradium's library, and in-process Kokoro, so that this is the one
+  source of word timing; and how its files reach a reader (a download, or in the release with
+  the other models). Not yet watched in the window.
 - **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner

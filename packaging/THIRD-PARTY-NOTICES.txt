@@ -24,6 +24,9 @@ Bundled code
   Clipper2                                            BSL-1.0
   Anthropic .NET SDK                                  Apache-2.0
   OpenAI .NET SDK                                     MIT
+  Word timing (CtcWordPath, AlignmentTokenizer)       follows Hugging Face Transformers'
+                                                      implementation for Cohere ASR V2,
+                                                      Apache-2.0
   Tmds.DBus.Protocol, MicroCom                        MIT
   Inter typeface                                      SIL Open Font License 1.1
   Lucide icons                                        ISC
