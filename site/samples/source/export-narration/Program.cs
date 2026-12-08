@@ -33,6 +33,30 @@ static JsonArray Rects(IReadOnlyDictionary<int, IReadOnlyList<PageRect>> byPage)
             a.Add(new JsonArray(page, Math.Round(r.Left, 1), Math.Round(r.Top, 1), Math.Round(r.Width, 1), Math.Round(r.Height, 1)));
     return a;
 }
+// NarrationCoordinator.ShownTimings (private there), step for step: each cue bound to the links its
+// words overlap; a word linked to a region (SourceLink.About) made a phrase cue, and consecutive
+// phrase cues of one region joined.
+static IReadOnlyList<TimedCue> Shown(NarrationSegment segment, IReadOnlyList<TimedCue> timings)
+{
+    var bound = timings.Select(c => c.SpokenRange is { } range
+        ? c with
+        {
+            AnchorIds = segment.SourceLinks.Where(l => l.SpokenRange.Overlaps(range)).SelectMany(l => l.AnchorIds).Distinct().ToArray(),
+            Granularity = segment.IsMaths ? CueGranularity.Equation
+                : segment.SourceLinks.Any(l => l.About && l.SpokenRange.Overlaps(range)) ? CueGranularity.Phrase : c.Granularity,
+        }
+        : c).ToList();
+    var joined = new List<TimedCue>(bound.Count);
+    foreach (var cue in bound)
+    {
+        if (joined.Count > 0 && joined[^1] is { Granularity: CueGranularity.Phrase } last && cue.Granularity == CueGranularity.Phrase
+            && last.AnchorIds.SequenceEqual(cue.AnchorIds) && last.SpokenRange is { } a && cue.SpokenRange is { } b)
+            joined[^1] = last with { EndSample = Math.Max(last.EndSample, cue.EndSample), SpokenRange = TextRange.FromBounds(a.Start, Math.Max(a.End, b.End)) };
+        else joined.Add(cue);
+    }
+    return joined;
+}
+
 foreach (var seg in plan.Segments)
 {
     var clip = await saved.TryGetAsync(seg) ?? throw new Exception($"no clip for {seg.Id}");
@@ -43,17 +67,23 @@ foreach (var seg in plan.Segments)
     var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(clip.Pcm.Span);
     if (samples.Length != asset.FrameCount) throw new Exception($"{seg.Id}: {samples.Length} samples, asset says {asset.FrameCount}");
     double start = pcm.Count / (double)rate;
-    // As CueScheduler.AttachClip does: only validated cues are drawn.
-    var check = TimedCueValidator.Validate(asset.Timings, asset.FrameCount, seg.SpokenText, known, provenance: asset.TimingProvenance);
+    // As the coordinator's AttachTimings does: the cues shown (ShownTimings), validated against the
+    // passage as spoken; only validated cues are drawn. A word a paraphrase keeps is a word cue; what
+    // it says between such words is a phrase cue ("g": "p") lighting the region it explains.
+    var check = TimedCueValidator.Validate(Shown(seg, asset.Timings), asset.FrameCount, seg.SpokenText, known, provenance: asset.TimingProvenance);
     var words = new JsonArray();
     if (check.IsUsable)
-        foreach (var c in check.Accepted.Where(c => c.Granularity == CueGranularity.Word && c.SpokenRange is not null))
-            words.Add(new JsonObject
+        foreach (var c in check.Accepted.Where(c => c.Granularity is CueGranularity.Word or CueGranularity.Phrase && c.SpokenRange is not null))
+        {
+            var w = new JsonObject
             {
                 ["s"] = Math.Round(c.StartSample / (double)rate, 3), ["e"] = Math.Round(c.EndSample / (double)rate, 3),
                 ["at"] = c.SpokenRange!.Value.Start, ["n"] = c.SpokenRange.Value.Length,
                 ["rects"] = Rects(map.HighlightRectsByPage(c.AnchorIds)),
-            });
+            };
+            if (c.Granularity == CueGranularity.Phrase) w["g"] = "p";
+            words.Add(w);
+        }
     switch (seg.Provenance)
     {
         case ScriptProvenance.ModelGenerated: interpreted++; break;

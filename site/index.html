@@ -147,8 +147,6 @@
             <button type="button" class="chip" data-voice="hugh">Hugh<small>Phonon · British</small></button>
             <button type="button" class="chip" data-voice="harper">Harper<small>Phonon · American</small></button>
             <button type="button" class="chip" data-voice="easton">Easton<small>Phonon · American</small></button>
-            <button type="button" class="chip" data-voice="isabella">Isabella<small>Kokoro · British</small></button>
-            <button type="button" class="chip" data-voice="michael">Michael<small>Kokoro · American</small></button>
           </div>
         </fieldset>
 
@@ -214,8 +212,8 @@
       <article class="reading reading--para">
         <h3>A language model</h3>
         <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. Claude (here) or OpenAI with a key from your account, or a model on your own computer.</p>
-        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:15</span></button>
-        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast y hat sub t plus one equals lambda times the newest observation y sub t, plus one minus lambda times the previous forecast y hat sub t.</blockquote>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:18</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast for period t plus one, y hat sub t plus one, equals lambda times the latest observation, y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
       </article>
     </div>
 
@@ -225,8 +223,9 @@
       Either sends each passage with maths to that company, as a picture of that part of the page
       with the text around it, and is paid for by use. A model on your own computer, through any
       OpenAI-compatible server (llama.cpp&rsquo;s <code>llama-server</code>, Ollama, LM Studio),
-      sends nothing out and costs nothing. A passage spoken in other words than the page&rsquo;s is
-      highlighted in violet, so it is plain that what you hear is not what is printed.
+      sends nothing out and costs nothing. What a passage says in other words than the page&rsquo;s
+      is highlighted in violet, so it is plain that what you hear is not what is printed; the words
+      it keeps from the page are lit as they are said.
       <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/maths.md">Reading maths</a>
       says what each choice downloads, sends and costs.
     </p>
@@ -459,21 +458,20 @@
       <p>
         The sample note was written for this page and typeset with LaTeX. Each recording is the
         file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
-        with the Docling Heron layout model; the formula model read the equations where it is
-        named, and Claude (<code>claude-opus-5-5</code>) where it is named, asked afresh for each
-        voice, so the voices word the maths differently. For the web its audio
+        with version 0.1.17 as released, which brings its voice, layout model (PP-DocLayoutV4) and
+        word aligner; the formula model read the equations where it is named, and Claude
+        (<code>claude-opus-5-5</code>) where it is named, asked afresh for each voice, so the
+        voices word the maths differently. For the web its audio
         was brought to one loudness (&minus;16&nbsp;LUFS, so that changing voice does not change
         the volume) and converted to MP3. Nothing was cut, re-ordered or re-recorded, and the
         timings are the app&rsquo;s own.
       </p>
       <p>
-        The recordings were made with version 0.1.13, and the word highlights are the timings
-        saved with each passage then: from the voice model&rsquo;s own attention (Phonon) or its
-        phoneme durations (Kokoro, which then ran inside the app). A passage without word timing
-        (a maths passage, or one the engine could not time word for word) is highlighted whole,
-        as in the app. Since 0.1.17 every word is timed by the word aligner that comes with the
-        app, a maths passage said in other words is followed on the page, the layout model is
-        PP-DocLayoutV4, and Kokoro reads through a speech server.
+        The word highlights are the timings saved with each passage, found in the audio by the
+        word aligner that comes with the app. Where Claude says a passage in other words, the words
+        it keeps from the page are lit as they are said, and the part of the page it explains
+        while it explains it, in violet. An equation said on its own, or announced, is highlighted
+        whole, as in the app.
       </p>
       <p>
         Without a language model, a sentence with maths in it is read as printed, with the
