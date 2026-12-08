@@ -363,7 +363,7 @@ warning, "ggplot2", "ERA5", "25th" and "1980s" each given a time; 9 s waiting fo
 
 | Gap | Why | What would close it |
 |---|---|---|
-| **The layout model on other processors without VNNI** | PP-DocLayoutV4's INT8 file, which a release carries, read 49 pages on one runner without VNNI (AMD EPYC 7763) as its FP32 file does but for figure labels, where Heron's INT8 file found no equation or caption (item 148, ADR-0020). One processor | The same survey on an Intel processor before Ice Lake; the Linux package check asserts the sample note's equations on whatever runner it gets |
+| **The layout model on other processors without VNNI** | PP-DocLayoutV4's INT8 file, which a release carries, read 49 pages on one runner without VNNI (AMD EPYC 7763) as its FP32 file does but for figure labels, where Heron's INT8 file found no equation or caption, and one page on another (EPYC 9V74) (item 148, ADR-0020). No Intel processor | The same survey on an Intel processor before Ice Lake; the Linux package check asserts the sample note's equations on whatever runner it gets |
 | **A paper heard under PP-DocLayoutV4** | The switch was judged by scripts: 44 papers planned under both models and compared (item 148). Nobody has listened to one, and maths was not interpreted end to end under it | Listen to a paper; `rail-narrator-mathbench` on a paper with a language model |
 | **The new word aligner where it matters** | Measured against MFA and the reference only (above) | Watch the highlight at high zoom on a paper with the aligner's files installed; listen at a few of the words MFA refused; run the opt-in tests on Windows |
 | **Audible playback by a human ear** | The signal reaching the output device was recorded and matches the synthesised clips, but nobody has listened, and the Bluetooth leg after the sink was not captured | Play a document through speakers and confirm speech is intelligible and correctly paced |
@@ -2808,10 +2808,13 @@ threads meeting.
      their lines.
      *The stamp in the margin:* PP-DocLayoutV4 gives arXiv's identifier, printed up the left
      edge of a first page, to its class for margin text, which was read: 12 of the 44 scripts
-     had "arXiv:2601… [cs.CV] 12 Jan 2026" in them, Heron's none. On three papers the block is a
-     strip 4 % of the page wide, turned a quarter (`UprightTurns` 1, glyphs at 270°). An aside
-     turned on its side is now not read (`MarginStamps`, `ProsePipeline` bumped); after it the
-     three scripts open with the title.
+     had "arXiv:2601… [cs.CV] 12 Jan 2026" in them, Heron's none. Every aside in the corpus was
+     listed: 29, being those 12, an IEEE conference's line down the edge of two first pages,
+     and 15 empty strips in one scanned document. Each of the 14 with text is a strip 2 to 4 %
+     of the page wide at the left edge, turned a quarter (`UprightTurns` 1, glyphs at 270°). An
+     aside turned on its side is now not read (`MarginStamps`, `ProsePipeline` bumped); after it
+     none of the 14 is in its script, and the five looked at open with the title. The corpus has
+     no aside set upright: that such a one is still read is a test's word.
      *Without VNNI* (a job in the pull request's workflow for one run; three arXiv papers and
      the sample note, 49 pages, each model as INT8 and FP32, on the runner's AMD EPYC 7763 and
      here): both FP32 files gave the same script on the two machines, every line. Heron INT8 on
@@ -2822,6 +2825,15 @@ threads meeting.
      there than here (text 344 against 383, figures 30 against 41) with the same reading units
      but for captions. The fourth paper's pages are pictures of pages with their text; its
      script differs by hundreds of lines between any two runs and was left out.
+     *The package:* built here with the models it is 377 MB compressed and 557 MB unpacked (380
+     and 563 with Heron's file), and from an empty profile it narrated the sample note in 22
+     passages with the carried file. (That run was not told to leave maths alone and this
+     machine has Anthropic credentials, so the note's 7 maths passages were interpreted by
+     Claude and 15 of 22 passages word-timed, the rest being interpretations, which are never
+     word-aligned.) The pull request's workflow, with no key: on Windows and from the AppImage
+     on Ubuntu 22.04 the packaged copy narrated the note, 22 of 22 passages word-timed on each;
+     and on the Linux runner, this time an AMD EPYC 9V74 exposing AVX2 only, the carried file
+     found the note's three display equations, which the workflow now requires.
      *The real files:* the opt-in tests pass here: INT8 reads a two-column page left column
      first in the model's order; FP32 gives the same blocks and reading on the GPU (WebGPU) as
      on the CPU. The fetch script fetched the file, found it whole on a second run, and replaced

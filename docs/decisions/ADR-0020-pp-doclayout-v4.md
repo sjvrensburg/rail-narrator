@@ -72,12 +72,16 @@ most as their first. Heron, with
 no such class, calls the stamp a page header, which is not read. (ADR-0008 recorded the same of
 PP-DocLayoutV3.)
 
-On three arXiv papers the block is a strip 4 % of the page wide and 40 % of it tall, at the left
+Every aside it found in the 44 papers was listed (`rail-narrator-order-survey --list Aside`): 29,
+of which 12 are arXiv's stamp, 2 are an IEEE conference's line down the left edge of a first page,
+and 15 are empty strips at the edge of one scanned document's pages, with no text to read. Each
+of the 14 with text is a strip 2 to 4 % of the page wide and 40 to 80 % of it tall, at the left
 edge, which Core reports as turned (`UprightTurns` 1) and whose glyphs PDFium gives at 270°.
 `MarginStamps` takes exactly that: **a block the model called an aside and the analysis found
 turned on its side**. An aside set upright is a margin note and is the author's; sideways text
 that is not an aside (the caption of a landscape figure) is content. Both are still read, and a
-test holds each half. The rule runs for any model with the class, so PP-DocLayoutV3 gets it too.
+test holds each half; the corpus has no upright aside, so that half rests on the test. After the
+rule none of the 14 is in its paper's script. The rule runs for any model with the class, so PP-DocLayoutV3 gets it too.
 `NarrationVersions.ProsePipeline` is bumped, as for every rule about what is skipped.
 
 ### INT8 on a processor without VNNI
@@ -110,7 +114,10 @@ for captions (display equations 53 and 53, prose 829 and 830, headings 77 and 80
 18).
 
 The pull request's workflow now holds this: on the Linux runner the carried file must find the
-sample note's three display equations.
+sample note's three display equations. On its first run the runner was another processor
+exposing AVX2 only (AMD EPYC 9V74), and it found them; the AppImage then planned the note in the
+22 passages the Windows runner and the reference machine plan, where Heron's INT8 file had made
+25 of it with the equations read as prose.
 
 ### Speed
 
@@ -127,7 +134,11 @@ FP32 on a processor with VNNI, at recall 0.990 and precision 0.988 on 40 pages.
 - `tools/fetch-layout-model.sh` fetches the file, finds it whole on a second run, and replaces
   a file of that name with another digest (the export this one superseded, which RailReader2 may
   have left in its models directory under the same name).
-- On three arXiv papers the script now opens with the title, not the stamp.
+- On three arXiv papers and the two with an IEEE stamp the script now opens with the title.
+- The package built here (377 MB compressed, 557 MB unpacked; 380 MB and 563 MB with Heron's
+  file) narrated the sample note from an empty profile with the carried file: 22 passages.
+- The pull request's workflow: on Windows and from the AppImage on Ubuntu 22.04 the packaged
+  copy narrated the note in an empty profile with no key, 22 of 22 passages word-timed.
 
 ## Considered
 
@@ -142,8 +153,8 @@ FP32 on a processor with VNNI, at recall 0.990 and precision 0.988 on 40 pages.
 
 ## Not done, and risks
 
-- **One runner, 49 pages.** "Holds without VNNI" is that measurement. Other processors without
-  VNNI (Intel before Ice Lake, AMD before Zen 4) were not run.
+- **Two runners, 49 pages on one and one page on the other.** "Holds without VNNI" is that
+  measurement. No Intel processor without VNNI (before Ice Lake) was run.
 - **Heron INT8 is still what a reader with RailReader2's files and no release gets** when no
   PP-DocLayoutV4 file is found, and it is Core's default. On a processor without VNNI it reads
   as described above. A matter for RailReaderCore's issues; the application does not check the
