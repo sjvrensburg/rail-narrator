@@ -18,6 +18,24 @@ aligner, Phonon's word starts are a mean 30 ms away and Kokoro's 16 ms. The rest
 document is about the aligner.
 
 
+## An aligner without a dictionary (from the source code, for now)
+
+The alignment heads of Cohere Transcribe 2 Nano time a known script from the model's encoder alone,
+in the application's own process (ADR-0018). There is no dictionary, so no passage is refused for a
+token such as "ggplot2", "25th" or "1c". It is used in place of MFA when its files are in the models
+directory:
+
+```bash
+pip install onnx numpy
+python3 tools/cohere-aligner-model.py ~/.local/share/rail-narrator/models/cohere-aligner
+```
+
+That downloads about 260 MB of Apache-2.0 files from Hugging Face, checks each against its SHA-256,
+and writes 231 MB. Against MFA on 495 passages of this application's narration its word starts were
+a median 10 ms away, and it aligned all of them; MFA, run again on 195 of them, aligned 138. It cannot
+tell that a script is not what was spoken: it places whatever it is given. The rest of this document
+is about MFA.
+
 ## Setup on Linux
 
 Install micromamba, then run from the repository:

@@ -388,14 +388,23 @@ public sealed class ServiceRegistry : IAsyncDisposable
             transcriber = new FormulaModelTranscriber(formulas);
         }
 
+        // The word aligner (ADR-0018): Cohere's alignment heads, in process, when their files are
+        // installed; the MFA environment otherwise.
         string alignmentRoot = Path.Combine(XdgPaths.Data, "alignment");
-        IForcedAligner? aligner = settings.WordHighlighting ? new MfaForcedAligner(new MfaAlignerSettings(
+        string alignmentModel = Path.Combine(XdgPaths.Models, CohereForcedAligner.DirectoryName);
+        bool alignsInProcess = settings.WordHighlighting && CohereForcedAligner.IsInstalled(alignmentModel);
+        IForcedAligner? aligner = alignsInProcess ? new CohereForcedAligner(new CohereAlignerSettings(alignmentModel))
+            : settings.WordHighlighting ? new MfaForcedAligner(new MfaAlignerSettings(
             settings.AlignerExecutable(),
             settings.MfaDictionaryPath ?? Path.Combine(alignmentRoot, "models", "dictionary", "english_uk_mfa.dict"),
             settings.MfaAcousticModelPath ?? Path.Combine(alignmentRoot, "models", "acoustic", "english_mfa.zip"),
             Path.Combine(XdgPaths.Cache, "alignment"), settings.MfaRuntimeRevision,
             G2pModelPath: settings.MfaG2pModelPath ?? Path.Combine(alignmentRoot, "models", "g2p", "english_uk_mfa.zip"))) : null;
-        if (aligner is not null)
+        if (alignsInProcess)
+            notes.Add(settings.WordTiming == WordTimingSource.Engine
+                ? "Word highlighting uses the speech engine's own word timing; a passage it cannot time goes to the word alignment model."
+                : "Word highlighting uses the word alignment model, and the speech engine's own word timing until its timing arrives.");
+        else if (aligner is not null)
             notes.Add((settings.WordTiming == WordTimingSource.Engine
                           ? "Word highlighting uses the speech engine's own word timing; a passage it cannot time goes to the local aligner when one is installed. "
                           : "Word highlighting uses the local aligner when it is installed, and the speech engine's own word timing otherwise. ") +
@@ -620,6 +629,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // ConfigureAwait(false) throughout: this is awaited at exit from the UI thread, and a
         // continuation that needs that thread back would wait on the very call that is blocking it.
         await Coordinator.DisposeAsync().ConfigureAwait(false);
+        // Not the coordinator's to close: a narration job's coordinator shares it and ends first.
+        (Aligner as IDisposable)?.Dispose();
         await AudioEngine.DisposeAsync().ConfigureAwait(false);
         AudioDevice.Dispose();
         if (Sidecar is not null) await Sidecar.DisposeAsync().ConfigureAwait(false);

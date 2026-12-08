@@ -20,6 +20,8 @@ models/
 *.pcm
 *.mp3
 !tests/fixtures/**/*.wav
+# A recording a test is held to (the word aligner's passage: one sentence in Phonon's voice, 180 kB).
+!tests/**/Fixtures/**/*.wav
 # The website's recordings are published (site/samples/README.md says how they were made).
 !site/samples/*.mp3
 
