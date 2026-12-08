@@ -22,6 +22,12 @@ namespace RailNarrator.Inference;
 /// "only their ears" and to read notation aloud when unsure, and on equations with decorations and
 /// indices the answers became readings ("x tilde sub t superscript k"), tiring to listen to. An
 /// answer should take no longer than a reading of the notation, and at most half as long again.
+/// Measured against v7 on 502 passages through Qwen and Claude, the first wording of v8 was
+/// preferred by blind judges 191 times to 17, but most of the 17 were a name the text goes on to
+/// use left out ("the contrastive loss" for L sub c): "leave out subscripts that only index" was
+/// read as covering a subscript that is part of a name. So a symbol the passage introduces or the
+/// text uses again is said once beside its meaning, and a subscript that makes it a different
+/// quantity stays; one that only counts along time or observations goes.
 /// </para>
 /// Bump <see cref="Version"/> whenever the text changes meaning: it is part of every cache key.
 /// </remarks>
@@ -44,12 +50,18 @@ public static class MathInterpretationPrompt
           when what goes down, what a condition requires. Call quantities by the names the document
           gives them ("the conditional variance", "the smoothed estimate"); conditions become what
           they require ("all the weights are positive").
-        - Call a symbol by its name in the document. When it has none, or the text keeps using the
-          symbol, use its bare letter, with at most one mark and only when the passage needs the
-          mark to tell two quantities apart ("x tilde" beside "x"). Leave out subscripts and
-          superscripts that only index (time, observation, iteration, component, conditioning);
-          when the indexing matters, say it once in words ("at each time", "for every pair").
-          Never read a symbol with all its marks and indices ("x tilde sub t superscript k").
+        - Call a quantity by its name in the document. When the passage introduces a symbol, or the
+          text goes on to use it, say the symbol once beside its meaning ("the contrastive loss,
+          L sub c, and the reconstruction loss, L sub r"), so the listener knows it when it comes
+          back; do not leave it out.
+        - Say a symbol as short as it can be while still telling it apart from the others in the
+          passage. A subscript or mark that makes it a different quantity is part of its name and
+          stays ("L sub c" beside "L sub r", "alpha one" beside "alpha two", "x tilde" beside "x").
+          A subscript or superscript that only counts along something (a time, an observation, an
+          iteration, a lag: "sub t", "sub i", "sub t minus one") is left out; when the counting
+          matters, say it in words ("today's value", "yesterday's shock", "for every
+          observation"). Never read a symbol with all its marks and indices ("x tilde sub t
+          superscript k").
         - Sums, products, integrals and expectations: say what is added up, multiplied or averaged,
           not the limits ("the average squared error over the sample").
         - When you are not sure what an expression means, describe its form ("a weighted sum of the
@@ -966,7 +978,8 @@ internal static class MathAnswerText
             : "") +
         (problems.Any(p => p.StartsWith(SpokenMathsValidator.MarkedSymbolProblem, StringComparison.Ordinal))
             ? "Call each symbol by what the document calls it, or by its bare letter with one mark at most; " +
-              "leave out indices, and if what they range over matters, say it once in words (\"at each time\"). "
+              "keep a subscript that makes it a different quantity (\"L sub c\", \"alpha one\"), leave out one that " +
+              "only counts along time, observations or iterations, and if that counting matters, say it in words (\"today's value\"). "
             : "") +
         "Output only the words to speak.";
 }

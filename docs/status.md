@@ -2927,8 +2927,31 @@ threads meeting.
      t, E star): the prompt's "leave out subscripts that only index" was taken to cover a
      subscript that is part of a name. One v8 answer is wrong (a set of tuples of measures called
      "the M empirical measures"). Phonon recordings of eight pairs were made for listening.
+     *Names kept* (same day, the wording v8 ships with): a symbol the passage introduces or the
+     text uses again is said once beside its meaning, and a subscript that makes it a different
+     quantity stays ("L sub c" beside "L sub r", "alpha one"); one that only counts along time,
+     observations or iterations goes, said in words when it matters. Run again on the same
+     passages: Claude 186 characters median, 12% over 1.5 × the reading, notation 0.16; Qwen
+     164, 11%, 0.13; every answer interpreted and accepted. Judged blind against v7 (250 pairs:
+     Claude's 130 that differ, Qwen's 120 at random): v8 preferred 163 times, v7 23, tie 64
+     (p < 1e-26; Claude 89 to 12, Qwen 74 to 11); judged wrong v7 2, v8 1; "tiring" 1.46 → 1.03.
+     The names the first wording dropped are back ("E star", "Z sub N", "V sub T"), and v7's
+     wins are now scattered matters of taste.
+     *Models on the Qwen token plan* (the 106 passages of the unit-root notes, TimeGMM and the
+     AR/MA notes pages 1–12, all run at once, v8; seconds are the requests' own, without the
+     formula model): `qwen4-max` 3.7 s median a passage, 5.1 s at the 90th percentile, no failed
+     request; with thinking on equations (the default) the smaller models think at length and
+     are slower: `qwen3.8-flash` 8.5 s (35 s), `qwen3.6-flash` 12.8 s, `qwen3.7-plus` 13.4 s,
+     `glm-5.4` 8.9 s with 6 failed requests and no images; `deepseek-v4.1-flash` 3.0 s (5.9 s),
+     but judged blind against `qwen4-max` (103 pairs) preferred 12 times to 41, tie 50, equally
+     often wrong (1 each), reading notation term by term more often. With thinking off,
+     `qwen3.8-flash` takes 1.3 s median but 15 s at the 90th percentile and 64 s at most, with
+     3 failed requests, and was preferred 13 times to 41 (98 pairs) and judged to leave out what
+     the argument needs in 10 passages, against none for `qwen4-max`; `qwen3.6-flash` with
+     thinking off was no faster (4.8 s). Claude Opus answered the same passages in 1.4 s median.
+     So `qwen4-max` stays the token plan's model for maths.
      *Not verified:* listened to by a person; the judges are Claude, which also answered half
-     the pairs (as both A and B), and found no omission in 496 answers, which looks lenient;
+     the pairs (as both A and B), and found few omissions, which looks lenient;
      the factors (1.5, 200, 4, two marks) were not tuned on these data. The fine-tuned model in
      `rail-narrator-math-e4b` was distilled from answers to v7 and keeps that style until it is
      distilled again.
