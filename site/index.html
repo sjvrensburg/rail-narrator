@@ -43,7 +43,7 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": ["Linux", "Windows"],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "softwareVersion": "0.1.15",
+    "softwareVersion": "0.1.17",
     "license": "https://opensource.org/licenses/MIT",
     "author": { "@type": "Person", "name": "Stéfan Janse van Rensburg" },
     "codeRepository": "https://github.com/sjvrensburg/rail-narrator"
@@ -147,8 +147,6 @@
             <button type="button" class="chip" data-voice="hugh">Hugh<small>Phonon · British</small></button>
             <button type="button" class="chip" data-voice="harper">Harper<small>Phonon · American</small></button>
             <button type="button" class="chip" data-voice="easton">Easton<small>Phonon · American</small></button>
-            <button type="button" class="chip" data-voice="isabella">Isabella<small>Kokoro · British</small></button>
-            <button type="button" class="chip" data-voice="michael">Michael<small>Kokoro · American</small></button>
           </div>
         </fieldset>
 
@@ -214,8 +212,8 @@
       <article class="reading reading--para">
         <h3>A language model</h3>
         <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. Claude (here) or OpenAI with a key from your account, or a model on your own computer.</p>
-        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:15</span></button>
-        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast y hat sub t plus one equals lambda times the newest observation y sub t, plus one minus lambda times the previous forecast y hat sub t.</blockquote>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:18</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast for period t plus one, y hat sub t plus one, equals lambda times the latest observation, y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
       </article>
     </div>
 
@@ -225,8 +223,9 @@
       Either sends each passage with maths to that company, as a picture of that part of the page
       with the text around it, and is paid for by use. A model on your own computer, through any
       OpenAI-compatible server (llama.cpp&rsquo;s <code>llama-server</code>, Ollama, LM Studio),
-      sends nothing out and costs nothing. A passage spoken in other words than the page&rsquo;s is
-      highlighted in violet, so it is plain that what you hear is not what is printed.
+      sends nothing out and costs nothing. What a passage says in other words than the page&rsquo;s
+      is highlighted in violet, so it is plain that what you hear is not what is printed; the words
+      it keeps from the page are lit as they are said.
       <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/maths.md">Reading maths</a>
       says what each choice downloads, sends and costs.
     </p>
@@ -252,7 +251,7 @@
         <div class="feature-row__text">
           <p class="feature-row__eyebrow label-sm">Reading aloud</p>
           <h3>Your eyes and ears in the same place</h3>
-          <p>The passage being read is highlighted where it is printed. With a voice that times its words, the highlight moves word by word; the view follows the reading at any zoom.</p>
+          <p>The passage being read is highlighted where it is printed, and each word as it is spoken, whichever voice reads it; the view follows the reading at any zoom.</p>
           <p>Scroll away to look at a figure, and following pauses, then picks up again. Click any sentence to read from there. The script of every passage is in the sidebar.</p>
         </div>
         <div class="feature-row__media">
@@ -287,8 +286,8 @@
       <div class="feature-row" data-reveal>
         <div class="feature-row__text">
           <p class="feature-row__eyebrow label-sm">Set-up</p>
-          <h3>Nothing fetched until you say so</h3>
-          <p>Rail Narrator comes without speech models. The first time it starts, a set-up window takes you through a voice, the layout model and maths, and lists every download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
+          <h3>Reads aloud as installed</h3>
+          <p>A voice, the layout model and the word aligner come with Rail Narrator, so it reads aloud with nothing to download first. The first time it starts, a set-up window offers what is optional, the formula model and maths, and lists each download with its size, its licence and where it comes from. Nothing is fetched before its last button.</p>
           <p>Speech, layout and formula models run on your computer. Passages with maths go to Claude or OpenAI only once you give it a key, with a link to where one is made; choose no language model, or one of your own, and nothing leaves your computer.</p>
         </div>
         <div class="feature-row__media">
@@ -312,12 +311,12 @@
         <p><strong>File &rarr; Export audiobook (M4B)&hellip;</strong> turns a saved narration into an audiobook with a chapter at each heading (needs <a href="https://ffmpeg.org/">ffmpeg</a>, which you install).</p>
       </div>
       <div class="feature" data-reveal>
-        <h3>Two speech engines</h3>
-        <p><strong>Phonon</strong> (71&nbsp;MB): fast, 25 British and American voices, each word highlighted as it is spoken. <strong>Kokoro</strong> (164&nbsp;MB): another set of voices, slower, with word timing as an extra download.</p>
+        <h3>Voices</h3>
+        <p><strong>Phonon</strong> comes with Rail Narrator: fast, with 25 British and American voices. Or any speech server that answers OpenAI&rsquo;s speech route can read: OpenAI itself, or Kokoro on your own machine.</p>
       </div>
       <div class="feature" data-reveal>
         <h3>Word timing that is measured</h3>
-        <p>A word is highlighted only when its timing comes from the voice model itself or from a forced aligner. Where neither has it, the whole sentence is highlighted instead; a time is never guessed from the letters.</p>
+        <p>Each word&rsquo;s time is found in the audio by a word aligner that comes with the app, for any voice. When maths is said in other words, the words it keeps from the page are followed one by one, and the rest lights the part of the page it explains. A time is never guessed from the letters.</p>
       </div>
       <div class="feature" data-reveal>
         <h3>From the command line</h3>
@@ -374,10 +373,10 @@
         choose <strong>More info</strong>, then <strong>Run anyway</strong>.
       </li>
       <li>
-        <strong>Set up:</strong> the first start takes you through a voice (Phonon, 71&nbsp;MB,
-        recommended), the layout model (69&nbsp;MB, recommended) and maths, then downloads what
-        you chose. For maths said in plain words, paste a key for Claude or OpenAI there or later
-        in <strong>Settings &rarr; Maths</strong>. You can skip it and come back from
+        <strong>Set up:</strong> it reads aloud as installed. The first start offers what is
+        optional: the formula model (594&nbsp;MB, runs on your computer) and maths said in plain
+        words, for which you paste a key for Claude or OpenAI there or later in
+        <strong>Settings &rarr; Maths</strong>. You can skip it and come back from
         <strong>Help &rarr; Set up Rail Narrator&hellip;</strong>
       </li>
       <li>
@@ -459,18 +458,20 @@
       <p>
         The sample note was written for this page and typeset with LaTeX. Each recording is the
         file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
-        with the Docling Heron layout model; the formula model read the equations where it is
-        named, and Claude (<code>claude-opus-5-5</code>) where it is named, asked afresh for each
-        voice, so the voices word the maths differently. For the web its audio
+        with version 0.1.17 as released, which brings its voice, layout model (PP-DocLayoutV4) and
+        word aligner; the formula model read the equations where it is named, and Claude
+        (<code>claude-opus-5-5</code>) where it is named, asked afresh for each voice, so the
+        voices word the maths differently. For the web its audio
         was brought to one loudness (&minus;16&nbsp;LUFS, so that changing voice does not change
         the volume) and converted to MP3. Nothing was cut, re-ordered or re-recorded, and the
         timings are the app&rsquo;s own.
       </p>
       <p>
-        The word highlights are the timings saved with each passage: from the voice model&rsquo;s
-        own attention (Phonon) or its phoneme durations (Kokoro). No forced aligner was installed.
-        A passage without word timing (a maths passage, or one the engine could not time
-        word for word) is highlighted whole, as in the app.
+        The word highlights are the timings saved with each passage, found in the audio by the
+        word aligner that comes with the app. Where Claude says a passage in other words, the words
+        it keeps from the page are lit as they are said, and the part of the page it explains
+        while it explains it, in violet. An equation said on its own, or announced, is highlighted
+        whole, as in the app.
       </p>
       <p>
         Without a language model, a sentence with maths in it is read as printed, with the

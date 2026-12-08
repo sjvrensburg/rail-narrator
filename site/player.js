@@ -2,7 +2,9 @@
 // from the timings saved with it, by the app's own rules (CueScheduler.Resolve): before a
 // passage's first word nothing is lit; inside a word, that word; in a gap between words, the word
 // before; a passage with no word timing is lit whole. A passage spoken in other words than the
-// page's (maths interpreted by a model, or read by rule) is violet, as in the app.
+// page's (maths interpreted by a model, or read by rule) is violet, as in the app; where such a
+// passage keeps words of the page, each kept word is lit as read, and what it says between them
+// (a phrase cue, "g": "p") lights the part of the page it explains, in violet.
 (function () {
   'use strict';
 
@@ -15,11 +17,7 @@
     'harper/claude': { file: 'phonon-harper-claude', label: 'Harper · maths by Claude' },
     'harper/formula':{ file: 'phonon-harper',      label: 'Harper · maths by the formula model' },
     'easton/claude': { file: 'phonon-easton-claude', label: 'Easton · maths by Claude' },
-    'easton/formula':{ file: 'phonon-easton',      label: 'Easton · maths by the formula model' },
-    'isabella/claude':  { file: 'kokoro-bf-isabella-claude', label: 'Isabella · maths by Claude' },
-    'isabella/formula': { file: 'kokoro-bf-isabella', label: 'Isabella · maths by the formula model' },
-    'michael/claude':   { file: 'kokoro-am-michael-claude',  label: 'Michael · maths by Claude' },
-    'michael/formula':  { file: 'kokoro-am-michael',  label: 'Michael · maths by the formula model' }
+    'easton/formula':{ file: 'phonon-easton',      label: 'Easton · maths by the formula model' }
   };
   var PAGE_W = 595.28;
   var CONTENT_LEFT = 60, CONTENT_RIGHT = 536;   // points: the text block with a little margin
@@ -138,7 +136,9 @@
     switch (p.provenance) {
       case 'ModelGenerated':
         tags.push(L('Maths interpreted by Claude', true));
-        why = 'Spoken in other words than the page’s, so the highlight is violet. An interpreted passage is never word-timed.';
+        why = p.words.length
+          ? 'Spoken in other words than the page’s. The words it keeps from the page are lit as they are said; while it explains, the part of the page it explains is lit in violet.'
+          : 'Spoken in other words than the page’s, so the highlight is violet.';
         break;
       case 'LocalRule':
         tags.push(L('Equation read by rule', true));
@@ -151,7 +151,7 @@
       default:
         tags.push(L('As printed'));
     }
-    if (p.words.length) tags.push(L(p.timing === 'ModelAttention' ? 'Word timing: Phonon' : 'Word timing: Kokoro'));
+    if (p.words.length) tags.push(L({ ForcedAlignment: 'Word timing: word aligner', ModelAttention: 'Word timing: Phonon', NativeDuration: 'Word timing: Kokoro' }[p.timing] || 'Word timing'));
     else if (p.provenance === 'SourceVerbatim') why = why || 'The voice could not time this passage word for word (it holds maths read as printed), so it is lit whole.';
     return { tags: tags, why: why };
   }
@@ -187,8 +187,9 @@
     var rects;
     if (w === -2) rects = joinLines(p.rects);         // no word timing: the whole passage
     else if (w === -1) rects = [];                    // before the first word
-    else rects = p.words[w].rects;
-    draw(rects, isPara(p));
+    else rects = p.words[w].g === 'p' ? joinLines(p.words[w].rects) : p.words[w].rects;
+    // A word a paraphrase keeps is lit as read; the rest of an interpreted passage in violet.
+    draw(rects, isPara(p) && (w < 0 || p.words[w].g === 'p'));
     showWord(p, w);
     follow(rects.length ? rects : p.rects);
   }
