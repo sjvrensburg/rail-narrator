@@ -127,7 +127,7 @@ Since PR #10:
   139 MB. The pull request's workflow narrated a real page from the packaged copy on both runners:
   Phonon spoke on Windows for the first time. It also found that **the carried INT8 layout
   model reads differently on a processor without VNNI**: on the Linux runner it missed all three
-  display equations of the sample note, which it finds here and on the Windows runner
+  display equations of the sample note, which it finds here, as the FP32 export does
   (`status.md` item 146). That is the next thing to settle, together with the choice of layout
   model below: measure INT8 and FP32 on such a processor. Not yet seen: most of the window.
   Still to do, decided: following a paraphrased passage by mapping its words

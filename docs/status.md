@@ -363,7 +363,7 @@ warning, "ggplot2", "ERA5", "25th" and "1980s" each given a time; 9 s waiting fo
 
 | Gap | Why | What would close it |
 |---|---|---|
-| **The layout model on a processor without VNNI** | On the pull request's Linux runner (AVX2 only) the carried INT8 Heron file found none of the three display equations on the website's sample note, which it finds here and on the Windows runner, as FP32 does (item 146). One page, one runner | Survey a set of real pages on such a processor with INT8 and FP32 of Heron and of PP-DocLayoutV4; then carry FP32, an INT8 export that does not saturate there, or choose by processor |
+| **The layout model on a processor without VNNI** | On the pull request's Linux runner (AVX2 only) the carried INT8 Heron file found none of the three display equations on the website's sample note, which it finds here, as FP32 does (item 146). One page, one runner | Survey a set of real pages on such a processor with INT8 and FP32 of Heron and of PP-DocLayoutV4; then carry FP32, an INT8 export that does not saturate there, or choose by processor |
 | **The new word aligner where it matters** | Measured against MFA and the reference only (above) | Watch the highlight at high zoom on a paper with the aligner's files installed; listen at a few of the words MFA refused; run the opt-in tests on Windows |
 | **Audible playback by a human ear** | The signal reaching the output device was recorded and matches the synthesised clips, but nobody has listened, and the Bluetooth leg after the sink was not captured | Play a document through speakers and confirm speech is intelligible and correctly paced |
 | **Audible-to-visible delay** | Highlights agree with the device's own DAC timestamps; whether those timestamps are right for a given device is unmeasured | Loopback microphone plus display capture, at several speeds and on wired and Bluetooth outputs |
@@ -2743,8 +2743,9 @@ threads meeting.
      *Found there, and open:* the carried INT8 layout model reads differently on a processor
      without VNNI. On the Linux runner (AMD EPYC 7763, AVX2 only) it found no display equation
      on the note (8 headings, 15 text blocks, a header; hence 25 passages, the equations read as
-     prose), where here (AVX-VNNI) and on the Windows runner it gives the 3 equations, as the
-     FP32 export does here (6 headings, 9 text blocks, a header). A synthetic two-column page
+     prose), where here (AVX-VNNI) it gives the 3 equations, as the FP32 export does (6
+     headings, 9 text blocks, a header); the Windows runner's 22 passages are what the
+     application plans here, so it found them too, though its blocks were not printed. A synthetic two-column page
      that plans to 6 passages here planned to none there, which is why the step narrates a real
      page. One page and one runner; how often and how badly is not measured. The file is the
      one set-up has downloaded since ADR-0008.
