@@ -18,8 +18,10 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
 
 - **Reads aloud with the page in front of you.** The sentence being read is highlighted where it
   is printed, and the highlight moves word by word, whichever voice reads: a model that comes
-  with Rail Narrator measures where each word lies in the audio. (A passage of maths read in
-  other words than the page's is highlighted whole.) The view follows the reading, at any zoom.
+  with Rail Narrator measures where each word lies in the audio. A passage of maths said in
+  other words than the page's is followed too: the words it keeps of the sentence are
+  highlighted one by one, and the equation or symbols it is explaining while it explains them
+  (an equation on its own is highlighted whole). The view follows the reading, at any zoom.
 - **Reads maths for meaning.** Give it a key for Claude (the default) or OpenAI, or point it at a
   model on your own computer (any OpenAI-compatible server). The model looks at each equation and each
   sentence with maths in it, and the narrator then says what the maths means. Without a model,

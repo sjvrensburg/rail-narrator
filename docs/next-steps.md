@@ -4,9 +4,10 @@ Handover note, 8 December 2026, after 0.1.16 and not yet released: one word alig
 voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
 removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
 `chore/remove-in-process-kokoro`), then PP-DocLayoutV4 as the layout model (ADR-0020, `status.md`
-item 148, `feat/pp-doclayout-v4`). It builds with 0 warnings; the test runner reports 1229 passed
-and 21 skipped.
-`status.md` gives 1226 passing and 24 opt-in, because it
+item 148, `feat/pp-doclayout-v4`), then a passage of maths said in other words followed on the
+page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`). It builds with 0 warnings; the
+test runner reports 1240 passed and 21 skipped.
+`status.md` gives 1237 passing and 24 opt-in, because it
 counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -150,7 +151,12 @@ Since PR #10:
   the transcription had. The default (both) stands, and the formula model stays optional: it
   saves repairs, not interpretations. Found, not fixed: the formula model's crop cutting into an
   equation at its sides.
-- **Still to do, decided:** following a paraphrased passage by mapping its words to the page's.
+- **A paraphrase followed on the page** (ADR-0021, `status.md` item 149): an interpreted passage's
+  words that are the page's, in order, linked to those words and timed by the aligner; what it
+  says between them shown as the region between (the symbols or the equation it explains); an
+  equation alone still highlighted whole. On the sample note all 7 interpreted passages were
+  linked so, and 22 of 22 passages were word-timed (15 of 22 before). To check in use: listen to
+  a lead-in and its equation with the page in front of you; nobody has yet.
 - **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner

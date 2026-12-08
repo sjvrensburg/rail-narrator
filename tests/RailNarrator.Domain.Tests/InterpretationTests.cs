@@ -8,7 +8,8 @@ namespace RailNarrator.Domain.Tests;
 /// <summary>
 /// Maths interpreted during playback: the planner leaves maths passages pending with an honest
 /// fallback, the resolver asks once per passage with the definitions around it, and the
-/// coordinator speaks the interpretation and never word-aligns it.
+/// coordinator speaks the interpretation. How an interpretation is followed on the page is in
+/// FollowingTests.
 /// </summary>
 public sealed class InterpretationTests
 {
@@ -96,9 +97,12 @@ public sealed class InterpretationTests
         Assert.Contains("deterministic component", request.ContextAfter, StringComparison.Ordinal);
         Assert.Equal(ScriptProvenance.ModelGenerated, resolved.Provenance);
         Assert.Equal(plan.Segments[2].ScriptRevision + 1, resolved.ScriptRevision);
+        // An equation alone has no word of the page to keep: it is one region, highlighted whole.
         var link = Assert.Single(resolved.SourceLinks);
         Assert.Equal(resolved.SpokenText.Length, link.SpokenRange.Length);
         Assert.Equal(plan.Segments[2].AnchorIds, link.AnchorIds);
+        Assert.True(link.About);
+        Assert.False(NarrationCoordinator.FollowsThePage(resolved));
     }
 
     private sealed class UnreachableInterpreter : IMathInterpreter

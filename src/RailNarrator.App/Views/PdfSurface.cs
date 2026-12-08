@@ -554,10 +554,12 @@ public sealed class PdfSurface : Control
     public void ShowPassage(string segmentId)
     {
         if (_viewModel is not { } vm || vm.FollowMode == FollowMode.Off || _source is null) return;
-        if (vm.Coordinator.Scheduler?.SourceMap is not { } map || map.Segment(segmentId) is not { } segment) return;
+        if (vm.Coordinator.Scheduler?.SourceMap is not { } map
+            || (vm.Coordinator.Plan?.Segment(segmentId) ?? map.Segment(segmentId)) is not { } segment) return;
         // The page the camera will hold while it is read: where it starts when its words can be
-        // timed, else the page holding most of it (SourceMap.FramingPage).
-        bool wholePassage = !NarrationCoordinator.SpeaksItsSourceWordForWord(segment);
+        // timed, else the page holding most of it (SourceMap.FramingPage). The coordinator's plan
+        // holds an interpreted passage as interpreted.
+        bool wholePassage = !NarrationCoordinator.FollowsThePage(segment);
         if (map.FramingPage(segment.AnchorIds, wholePassage) is not { } page) return;
         var rects = map.HighlightRects(segment.AnchorIds, page);
         if (rects.Count == 0) return;

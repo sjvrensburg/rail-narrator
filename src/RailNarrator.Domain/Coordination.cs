@@ -1675,7 +1675,7 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // Not the caller's token: Play's ends when the passage starts, and this outlives it. A
         // result for a superseded generation is dropped below instead.
         var ct = _lifetime.Token;
-        if (!_options.RequestTimings || _aligner is null || !SpeaksItsSourceWordForWord(segment)) return;
+        if (!_options.RequestTimings || _aligner is null || !FollowsThePage(segment)) return;
         var task = Task.Run(async () =>
         {
             try
@@ -1825,11 +1825,11 @@ public sealed class NarrationCoordinator : IAsyncDisposable
 
         if (_options.RequestTimings && asset.HasTimings)
         {
-            var revalidated = TimedCueValidator.Validate(BindTimings(segment, asset.Timings), asset.FrameCount, segment.SpokenText, known,
+            var revalidated = TimedCueValidator.Validate(ShownTimings(segment, asset.Timings), asset.FrameCount, segment.SpokenText, known,
                 provenance: asset.TimingProvenance);
             diagnostics.AddRange(revalidated.Rejected.Select(r => $"cue rejected: {r.Reason}"));
             if (!revalidated.IsUsable) diagnostics.Add("Incomplete or invalid timing evidence; highlighting the sentence.");
-            scheduler.AttachClip(asset, revalidated.IsUsable ? revalidated.Accepted : [], diagnostics);
+            scheduler.AttachClip(asset, revalidated.IsUsable ? revalidated.Accepted : [], diagnostics, segment);
         }
         else
         {
@@ -1843,11 +1843,43 @@ public sealed class NarrationCoordinator : IAsyncDisposable
     private static IReadOnlyList<TimedCue> WithoutWordCues(IReadOnlyList<TimedCue> cues)
         => cues.Any(c => c.Granularity == CueGranularity.Word) ? cues.Where(c => c.Granularity != CueGranularity.Word).ToArray() : cues;
 
-    private IReadOnlyList<TimedCue> BindTimings(NarrationSegment segment, IReadOnlyList<TimedCue> timings)
+    /// <summary>Gives each timed word the anchors its script range is linked to: the cues a clip is stored with.</summary>
+    private static IReadOnlyList<TimedCue> BindTimings(NarrationSegment segment, IReadOnlyList<TimedCue> timings)
         => timings.Select(c => c.SpokenRange is { } range
             ? c with { AnchorIds = segment.SourceLinks.Where(l => l.SpokenRange.Overlaps(range))
                 .SelectMany(l => l.AnchorIds).Distinct().ToArray(), Granularity = segment.IsMaths ? CueGranularity.Equation : c.Granularity }
             : c).ToArray();
+
+    /// <summary>
+    /// The cues a clip is shown with: each bound to its links (<see cref="BindTimings"/>), and a
+    /// word linked to a region (<see cref="SourceLink.About"/>: what a paraphrase says between two
+    /// words of the page) made a phrase cue, consecutive phrase cues of one region joined into one,
+    /// so the region is lit, and framed, once for as long as it is spoken about. Done when a clip is
+    /// attached, not when it is stored, so stored timing stays one cue a word.
+    /// </summary>
+    private static IReadOnlyList<TimedCue> ShownTimings(NarrationSegment segment, IReadOnlyList<TimedCue> timings)
+    {
+        var bound = BindTimings(segment, timings).Select(c => c.SpokenRange is { } range && !segment.IsMaths
+            && segment.SourceLinks.Any(l => l.About && l.SpokenRange.Overlaps(range))
+                ? c with { Granularity = CueGranularity.Phrase } : c).ToList();
+
+        var joined = new List<TimedCue>(bound.Count);
+        foreach (var cue in bound)
+        {
+            if (joined.Count > 0 && joined[^1] is { Granularity: CueGranularity.Phrase } last && cue.Granularity == CueGranularity.Phrase
+                && last.AnchorIds.SequenceEqual(cue.AnchorIds) && last.SpokenRange is { } a && cue.SpokenRange is { } b)
+            {
+                joined[^1] = last with
+                {
+                    EndSample = Math.Max(last.EndSample, cue.EndSample),
+                    SpokenRange = TextRange.FromBounds(a.Start, Math.Max(a.End, b.End)),
+                    Confidence = last.Confidence is { } x && cue.Confidence is { } y ? Math.Min(x, y) : last.Confidence ?? cue.Confidence,
+                };
+            }
+            else joined.Add(cue);
+        }
+        return joined;
+    }
 
     /// <summary>
     /// True when a passage's words are the page's words in order, so each can be timed and shown
@@ -1861,11 +1893,25 @@ public sealed class NarrationCoordinator : IAsyncDisposable
             && segment.Provenance is ScriptProvenance.SourceVerbatim or ScriptProvenance.UserEdited;
     }
 
+    /// <summary>
+    /// True when a passage's words are timed: it speaks the page word for word, or it is a
+    /// paraphrase that keeps some of the page's words, each linked to its word and what it says
+    /// between them to a region (<see cref="ParaphraseLinks"/>). A paraphrase linked whole, an
+    /// equation and an announcement are highlighted, and framed, as a whole.
+    /// </summary>
+    public static bool FollowsThePage(NarrationSegment segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        return SpeaksItsSourceWordForWord(segment)
+            || (!segment.IsMaths && segment.Provenance is ScriptProvenance.ModelGenerated or ScriptProvenance.LocalRule
+                && segment.SourceLinks.Count > 1 && segment.SourceLinks.Any(l => !l.About));
+    }
+
     private async Task<SpeechAsset> AlignAssetAsync(NarrationSegment segment, SpeechAsset asset, ReadOnlyMemory<byte> pcm, CancellationToken ct)
     {
-        // A paraphrase or an announcement has no word-for-word link to the page: highlight the whole
-        // passage rather than align words that would point nowhere.
-        if (!_options.RequestTimings || _aligner is null || !SpeaksItsSourceWordForWord(segment)) return asset;
+        // A paraphrase linked whole or an announcement has no word of the page to show: highlight the
+        // whole passage rather than time words that would all point at it.
+        if (!_options.RequestTimings || _aligner is null || !FollowsThePage(segment)) return asset;
         // The initial bundled dictionary/acoustic model is English. Never apply it to other languages.
         if (!segment.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return asset;
         string hash = CacheKey.Sha256Hex(pcm.Span);

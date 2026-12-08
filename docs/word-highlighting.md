@@ -54,6 +54,10 @@ export stores in 32, and writes the same bytes.
 - Requires a time for every word, valid ordered intervals and known anchors
   (`TimedCueValidator`). The model gives no usable confidence, so confidence is left unknown
   rather than invented.
+- Times a passage of maths said in other words too, when it keeps words of the page
+  (ADR-0021): those words are linked to the page's words, and what it says between two of them
+  to the part of the page between them, shown as one region while it is said. A paraphrase that
+  keeps no word of the page (an equation alone) is highlighted whole and not timed.
 - Falls back to whole-passage highlighting when the files are missing or alignment fails.
   Playback remains available and the timing status shows the reason. It never spreads words
   evenly across a clip.
