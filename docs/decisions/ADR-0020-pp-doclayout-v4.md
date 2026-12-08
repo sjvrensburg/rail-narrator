@@ -143,7 +143,7 @@ FP32 on a processor with VNNI, at recall 0.990 and precision 0.988 on 40 pages.
 ## Considered
 
 - **Carry PP-DocLayoutV4 FP32 instead** (136 MB against 63 MB; one file for both devices; the
-  same on every processor by measurement). Not taken: INT8 holds without VNNI on what was
+  same on every processor by measurement). Not taken, and put to the operator, who kept INT8: INT8 holds without VNNI on what was
   measured, is faster on the CPU, and is Core's routing. It is the fallback if INT8 is found
   wanting on other processors, a one-line change (`ModelManifest.Layout`) and the fetch script.
 - **Carry Heron FP32** (171 MB). Fixes the processor, keeps Heron's missing classes.
@@ -157,8 +157,8 @@ FP32 on a processor with VNNI, at recall 0.990 and precision 0.988 on 40 pages.
   measurement. No Intel processor without VNNI (before Ice Lake) was run.
 - **Heron INT8 is still what a reader with RailReader2's files and no release gets** when no
   PP-DocLayoutV4 file is found, and it is Core's default. On a processor without VNNI it reads
-  as described above. A matter for RailReaderCore's issues; the application does not check the
-  processor.
+  as described above. Reported as RailReaderCore issue #243; the application does not check
+  the processor.
 - **The corpus run used the INT8 export that the carried one superseded** (the file RailReader2
   had downloaded). Core's registry says the two differ only in the page-geometry head, with every
   other output identical; the processor comparison and the tests used the carried file.

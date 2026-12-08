@@ -142,8 +142,8 @@ Since PR #10:
   without VNNI, where Heron's finds no equation or caption; the Linux package check now asserts
   that. It calls arXiv's stamp an aside, so an aside turned on its side is no longer read
   (`MarginStamps`). Not done: nobody has listened to a paper under it, and Heron's INT8 file,
-  Core's default, is still what a reader with only RailReader2's files gets (a matter for
-  RailReaderCore's issues).
+  Core's default, is still what a reader with only RailReader2's files gets (reported as
+  RailReaderCore issue #243).
 - **What Claude is given for an equation** (`status.md` item 147): the page image, the formula
   model's LaTeX, or both, on 47 equation passages of two papers. All were interpreted under each;
   with the LaTeX none needed a repair (6 from the image alone); LaTeX alone lost a symbol where

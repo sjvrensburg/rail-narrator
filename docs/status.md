@@ -2838,6 +2838,7 @@ threads meeting.
      first in the model's order; FP32 gives the same blocks and reading on the GPU (WebGPU) as
      on the CPU. The fetch script fetched the file, found it whole on a second run, and replaced
      the superseded export of the same name.
+     Heron's INT8 file without VNNI is reported as RailReaderCore issue #243.
      *Not verified:* a paper listened to; maths interpreted under it with a language model;
-     another processor without VNNI; the corpus run used the INT8 export the carried one
+     an Intel processor without VNNI; the corpus run used the INT8 export the carried one
      superseded (Core: identical but for the page-geometry head).
