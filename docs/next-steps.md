@@ -1,14 +1,16 @@
 # Next steps and open decisions
 
-Handover note, 8 December 2026, released as 0.1.17 (`docs/releases/v0.1.17.md`): one word aligner for every
+Handover note, 9 December 2026, released as 0.1.18 (`docs/releases/v0.1.18.md`): spoken maths written for a
+casual listener with the page at hand (prompt `math-interpret/8`, PR #135, `status.md` item 151).
+Before it, released as 0.1.17 (`docs/releases/v0.1.17.md`): one word aligner for every
 voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
 removed and a release that reads aloud as installed (ADR-0019, `status.md` item 146,
 `chore/remove-in-process-kokoro`), then PP-DocLayoutV4 as the layout model (ADR-0020, `status.md`
 item 148, `feat/pp-doclayout-v4`), then a passage of maths said in other words followed on the
 page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`), and words split at a line end no
 longer read with a dash in them (`status.md` item 150, `fix/line-end-hyphens`). It builds with 0
-warnings; the test runner reports 1250 passed and 21 skipped.
-`status.md` gives 1247 passing and 24 opt-in, because it
+warnings; the test runner reports 1261 passed and 21 skipped.
+`status.md` gives 1258 passing and 24 opt-in, because it
 counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
