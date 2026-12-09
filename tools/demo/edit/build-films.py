@@ -30,14 +30,13 @@ CREDIT = dict(fontSize=20, fontFamily="Inter", bold=False, color="#211c15", back
 FILMS = {
     "reading": dict(
         take="reading-20261209-111535", title="Rail Narrator: read aloud", credit=None,
-        cuts=[(1.6, 8.2), (12.75, 20.2), (27.2, 34.1)],
+        cuts=[(1.6, 29.2)],  # one stretch: a cut inside it would skip words the viewer is following
         voice=[("reading-2", 2.5)],
         captions=[(1.9, 5.8, "Open a PDF. Press Play."),
-                  (6.0, 8.2, "Every word lights up as it is spoken"),
-                  (12.75, 16.4, "Every word lights up as it is spoken"),
-                  (16.6, 20.2, "…right where it is printed"),
-                  (27.4, 34.1, "And the page keeps up with the voice")],
-        zooms=[(6.5, 8.2, 1.5, 0.5, 0.6, "hide"), (12.75, 20.2, 1.5, 0.5, 0.46, "hide"), (27.2, 33.1, 1.5, 0.5, 0.46, "hide")]),
+                  (6.0, 12.6, "Every word lights up as it is spoken"),
+                  (12.9, 20.2, "…right where it is printed"),
+                  (20.5, 29.2, "And the page keeps up with the voice")],
+        zooms=[(6.5, 28.3, 1.5, 0.5, 0.58, "hide")]),
     "maths": dict(
         take="maths-20261209-114133", title="Rail Narrator: maths in plain words", credit=PAPER,
         cuts=[(5.6, 9.6), (15.9, 40.95)],
