@@ -41,7 +41,13 @@ namespace RailNarrator.App.Views;
 public sealed class PdfSurface : Control
 {
     /// <summary>Where a passage chosen by hand is placed vertically: the follow camera's reading height.</summary>
-    private static readonly double FollowVerticalBias = FollowOptions.Default.VerticalBias;
+    /// <summary>Where the line being read sits (a fraction of the height from the top): the reader's setting.</summary>
+    private double FollowVerticalBias
+        => FollowOptions.ClampVerticalBias(_viewModel?.Services.CurrentSettings.ReadingLineFraction ?? FollowOptions.Default.VerticalBias);
+
+    /// <summary>The reading line's height when the following camera may carry a page past its edges to seat it there; null when it may not.</summary>
+    private double? FollowOvershoot
+        => _viewModel?.Services.CurrentSettings.ReadingLineAtPageEdges ?? true ? FollowVerticalBias : null;
 
     /// <summary>Resolution of the previews kept for the pages around the one shown.</summary>
     private const int PreviewDpi = 72;
@@ -434,17 +440,18 @@ public sealed class PdfSurface : Control
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
         _offsetX = Bounds.Width / 2 - rect.MidX * Zoom;
         _offsetY = Bounds.Height * FollowVerticalBias - rect.MidY * Zoom;
-        ClampOffsets();
+        (_offsetX, _offsetY) = ClampedOffsets(_offsetX, _offsetY, following: true);
     }
 
     private void ClampOffsets() => (_offsetX, _offsetY) = ClampedOffsets(_offsetX, _offsetY);
 
-    private (double X, double Y) ClampedOffsets(double x, double y)
+    /// <param name="following">The camera is placing the reading line: it may go past a tall page's top or bottom to seat the line at its height (<see cref="PageOffsets"/>). The reader's own scrolling never does.</param>
+    private (double X, double Y) ClampedOffsets(double x, double y, bool following = false)
     {
         if (_source is null) return (x, y);
         var (w, h) = _source.PageSize(CurrentPage);
         double scaledW = w * Zoom, scaledH = h * Zoom;
-        double clampedY = Math.Clamp(y, Math.Min(0, Bounds.Height - scaledH), Math.Max(0, Bounds.Height - scaledH));
+        double clampedY = PageOffsets.ClampVertical(y, Bounds.Height, scaledH, following ? FollowOvershoot : null);
         // A page no wider than the view sits in the middle of it: there is nothing to scroll to.
         if (scaledW <= Bounds.Width) return ((Bounds.Width - scaledW) / 2, clampedY);
         // A page wider than the view may be scrolled past its edges by up to half the view, so the
@@ -496,7 +503,7 @@ public sealed class PdfSurface : Control
         var decision = CameraFollowPlanner.Plan(
             new PageViewport(newPage ? -1 : CurrentPage, visible), target,
             _viewModel?.FollowMode ?? FollowMode.Follow,
-            new FollowOptions(ReduceMotion: _viewModel?.Services.CurrentSettings.ReduceMotion ?? false));
+            new FollowOptions(VerticalBias: FollowVerticalBias, ReduceMotion: _viewModel?.Services.CurrentSettings.ReduceMotion ?? false));
 
         double beforeX = _offsetX, beforeY = _offsetY;
         bool redirect = !decision.ShouldMove && _glideTarget is not null && !decision.TargetVisible.Visible.IsEmpty;
@@ -504,7 +511,7 @@ public sealed class PdfSurface : Control
         {
             // Clamp the destination the way the offsets are clamped, so the glide ends where the view
             // can actually be, rather than straining against the page edge.
-            var (offX, offY) = ClampedOffsets(-decision.TargetVisible.Visible.Left * Zoom, -decision.TargetVisible.Visible.Top * Zoom);
+            var (offX, offY) = ClampedOffsets(-decision.TargetVisible.Visible.Left * Zoom, -decision.TargetVisible.Visible.Top * Zoom, following: true);
             var destination = (X: -offX / Zoom, Y: -offY / Zoom);
             if (decision.GlideSeconds <= 0 || newPage)
             {
@@ -579,7 +586,7 @@ public sealed class PdfSurface : Control
         double x = -_offsetX / Zoom, y = -_offsetY / Zoom;
         x = CameraGlide.Step(x, target.X, ref _glideVelocityX, _glideSeconds, dtSeconds);
         y = CameraGlide.Step(y, target.Y, ref _glideVelocityY, _glideSeconds, dtSeconds);
-        (_offsetX, _offsetY) = ClampedOffsets(-x * Zoom, -y * Zoom);
+        (_offsetX, _offsetY) = ClampedOffsets(-x * Zoom, -y * Zoom, following: true);
         if (CameraGlide.HasArrived(-_offsetX / Zoom, target.X, _glideVelocityX)
             && CameraGlide.HasArrived(-_offsetY / Zoom, target.Y, _glideVelocityY))
             CancelGlide();

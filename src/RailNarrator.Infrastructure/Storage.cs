@@ -292,6 +292,20 @@ public sealed record RailNarratorSettings
     public bool FitWidth { get; init; } = true;
     public bool ReduceMotion { get; init; }
 
+    /// <summary>
+    /// Where the line being read sits while the view follows the reading, as a fraction of the
+    /// reading area's height from the top (0.2 to 0.8; read through
+    /// <see cref="FollowOptions.ClampVerticalBias"/>). Slightly above the middle by default.
+    /// </summary>
+    public double ReadingLineFraction { get; init; } = FollowOptions.Default.VerticalBias;
+
+    /// <summary>
+    /// Keep the reading line at that height on the first and last lines of a page as well, by
+    /// letting the following camera move a tall page past its top or bottom edge. Off: the page
+    /// stops at its edges, so those lines sit nearer the edge. Scrolling by hand always stops there.
+    /// </summary>
+    public bool ReadingLineAtPageEdges { get; init; } = true;
+
     /// <summary>The sidebar (outline, script, maths review, notes) is shown. Hidden by default: a listener needs none of it.</summary>
     public bool SidebarVisible { get; init; }
 
