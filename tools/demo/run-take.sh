@@ -52,7 +52,12 @@ cp "$PDF" "$TAKE_DIR/docs/"; DOC=$TAKE_DIR/docs/$(basename "$PDF")
 # after a phone-sized crop. RN_DEMO_UI_SCALE=1.0 for the default.
 mkdir -p "$TAKE_DIR/rn/c/rail-narrator"
 # RN_DEMO_SETTINGS adds fields: RN_DEMO_SETTINGS='"ReadingLineFraction": 0.3'.
-echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}${RN_DEMO_SETTINGS:+, $RN_DEMO_SETTINGS}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
+# A build from source has no Phonon library: tools/demo/setup-phonon.sh copies one in (the model is read in place).
+PHONON=""
+if [ -f "$HERE/phonon/libptts_ffi.so" ]; then
+  PHONON=", \"PhononLibraryPath\": \"$HERE/phonon/libptts_ffi.so\", \"PhononModelDirectory\": \"${PHONON_MODEL_DIR:-$HOME/.local/share/rail-narrator/phonon/phonon-31m-en}\""
+fi
+echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}$PHONON${RN_DEMO_SETTINGS:+, $RN_DEMO_SETTINGS}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
 rn_env() { env RN_SKIP_SETUP=1 RN_FOLLOW_LOG=1 XDG_CONFIG_HOME="$TAKE_DIR/rn/c" XDG_DATA_HOME="$TAKE_DIR/rn/d" \
   XDG_CACHE_HOME="$TAKE_DIR/rn/s" XDG_STATE_HOME="$TAKE_DIR/rn/t" PIPEWIRE_NODE=rn_demo "$@"; }
 
@@ -78,6 +83,12 @@ echo "$T0" > "$TAKE_DIR/t0.txt"
 take
 wait $REC
 cp "$TAKE_DIR"/os/c/openscreen/recordings/* "$TAKE_DIR/" 2>/dev/null
+# OpenScreen draws its cursor at 3.6 (a 98 px arrow at 1080p, five times the system one); 1.1 is about
+# the size of an ordinary pointer. RN_DEMO_CURSOR_SIZE changes it, and so can the editor afterwards.
+python3 -I -c "
+import json,sys
+p=sys.argv[1]; d=json.load(open(p)); d['editor']['cursorSize']=float(sys.argv[2])
+json.dump(d,open(p,'w'),indent=1)" "$TAKE_DIR/take.openscreen" "${RN_DEMO_CURSOR_SIZE:-1.1}"
 cp "$TAKE_DIR"/rn/t/rail-narrator/logs/follow.log "$TAKE_DIR/" 2>/dev/null
 cat > "$TAKE_DIR/manifest.json" <<JSON
 {"script":"$NAME","document":"$(basename "$PDF")","duration_s":$DURATION,"display":"1920x1080",

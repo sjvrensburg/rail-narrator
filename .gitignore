@@ -38,3 +38,5 @@ appsettings.Local.json
 
 ## Demo takes (tools/demo)
 tools/demo/out/
+tools/demo/phonon/
+tools/demo/.extract-*/

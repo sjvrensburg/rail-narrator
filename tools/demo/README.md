@@ -7,6 +7,12 @@ tools/demo/run-take.sh tools/demo/scripts/reading.sh site/samples/smoothing-note
 tools/demo/run-take.sh tools/demo/scripts/reading.sh paper.pdf --shot-only   # a picture of the screen, to find coordinates
 ```
 
+`tools/demo/export-take.sh <take dir> [out.mp4]` renders a take with OpenScreen's cursor, background and zooms. `RN_DEMO_QUALITY=medium` (720p) gives a smaller file for a preview.
+
+A build from source cannot speak: run `tools/demo/setup-phonon.sh` once. It copies Phonon's library out of the installed AppImage into `tools/demo/phonon/` (not tracked); the model and voices are read in place from the AppImage's own profile. Takes then show the real voice name.
+
+OpenScreen draws its cursor five times the system size by default; takes set it to 1.1 (`RN_DEMO_CURSOR_SIZE`) in `take.openscreen`.
+
 Needs `Xvfb`, `openbox`, `xdotool`, ImageMagick (`import`), `bc`, PipeWire (`pactl`), OpenScreen 2.4 and the Rail Narrator AppImage (`RAIL_NARRATOR`, `OPENSCREEN` override the paths).
 
 ## What a take is
