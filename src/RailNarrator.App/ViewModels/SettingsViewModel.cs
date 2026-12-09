@@ -465,6 +465,22 @@ public sealed class SettingsViewModel : ViewModelBase
         set => SaveLive(s => s with { FollowAutoResumeSeconds = Math.Clamp(Math.Round(value), 0, 120) });
     }
 
+    /// <summary>The reading line's height as a fraction of the reading area, from the top (0.2 to 0.8).</summary>
+    public double ReadingLineFraction
+    {
+        get => FollowOptions.ClampVerticalBias(_s.ReadingLineFraction);
+        set => SaveLive(s => s with { ReadingLineFraction = Math.Round(FollowOptions.ClampVerticalBias(value), 3) });
+    }
+
+    public double ReadingLineMinimum => FollowOptions.MinVerticalBias;
+    public double ReadingLineMaximum => FollowOptions.MaxVerticalBias;
+
+    public bool ReadingLineAtPageEdges
+    {
+        get => _s.ReadingLineAtPageEdges;
+        set => SaveLive(s => s with { ReadingLineAtPageEdges = value });
+    }
+
     public bool ReduceMotion
     {
         get => _s.ReduceMotion;
@@ -729,6 +745,8 @@ public sealed class SettingsViewModel : ViewModelBase
         {
             FollowAutoResumeSeconds = _s.FollowAutoResumeSeconds,
             ReduceMotion = _s.ReduceMotion,
+            ReadingLineFraction = _s.ReadingLineFraction,
+            ReadingLineAtPageEdges = _s.ReadingLineAtPageEdges,
             HighlightAlpha = _s.HighlightAlpha,
             HighlightHighContrast = _s.HighlightHighContrast,
             DarkMode = _s.DarkMode,
@@ -775,6 +793,8 @@ public sealed class SettingsViewModel : ViewModelBase
             PreferredZoom = 1,
             FitWidth = true,
             ReduceMotion = false,
+            ReadingLineFraction = 0,
+            ReadingLineAtPageEdges = false,
             ColourEffect = "None",
             ColourEffectIntensity = 1,
             FollowAutoResumeSeconds = 0,

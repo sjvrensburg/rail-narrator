@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:RailNarrator.App.ViewModels"
         xmlns:infra="using:RailNarrator.Infrastructure"
+        xmlns:ctl="using:RailNarrator.App.Controls"
         x:Class="RailNarrator.App.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Settings"
@@ -146,6 +147,15 @@
               <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding ReduceMotion}"
                         Content="Reduce motion: jump to the reading instead of gliding" />
             </Grid>
+
+            <TextBlock Classes="section" Text="Where the line you are reading sits" />
+            <TextBlock Classes="hint" Text="Drag the line up or down (or click where it should go; the arrow keys also move it). The view keeps the line being read at this height, so you never scroll to follow it. Double-click to return to the default." />
+            <ctl:ReadingLinePicker HorizontalAlignment="Left" Value="{Binding ReadingLineFraction, Mode=TwoWay}"
+                                   Minimum="{Binding ReadingLineMinimum}" Maximum="{Binding ReadingLineMaximum}"
+                                   AutomationProperties.Name="Height of the line you are reading, from the top of the reading area"
+                                   ToolTip.Tip="Where the line being read sits in the reading area" />
+            <CheckBox IsChecked="{Binding ReadingLineAtPageEdges}"
+                      Content="Keep it there on the first and last lines of a page too (the page moves past its edge)" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>

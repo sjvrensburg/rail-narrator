@@ -1,0 +1,41 @@
+% A demo document for Rail Narrator's recordings: written for this repository (MIT, as the repository),
+% in the manner of a machine-learning paper. Typeset with: pdflatex attention-note.tex (twice).
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage[a4paper,margin=2.6cm]{geometry}
+\usepackage{microtype}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.7em}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Attention as a weighted lookup}\\[0.8em]
+  {\large A Rail Narrator demo document}
+\end{center}
+
+\vspace{0.6em}
+\begin{center}\begin{minipage}{0.88\textwidth}
+\textbf{Abstract.} Given queries $Q$, keys $K$ and values $V$, scaled dot-product attention returns, for each query, a weighted average of the values, with weights from a softmax over $QK^{\top}/\sqrt{d_k}$. This note shows how the function works and why the factor $1/\sqrt{d_k}$ is there.
+\end{minipage}\end{center}
+
+\section*{1\quad The attention function}
+
+Let $Q \in \mathbb{R}^{n \times d_k}$ hold $n$ queries, $K \in \mathbb{R}^{m \times d_k}$ hold $m$ keys and $V \in \mathbb{R}^{m \times d_v}$ hold the $m$ values that go with them. Each query is compared with every key by a dot product, the scores are turned into weights that sum to one, and the output for that query is the weighted average of the values:
+\begin{equation}
+  \operatorname{Attention}(Q, K, V) \;=\; \operatorname{softmax}\!\left(\frac{Q K^{\top}}{\sqrt{d_k}}\right) V .
+\end{equation}
+The softmax acts on each row separately, so row $i$ of the result is $\sum_{j=1}^{m} \alpha_{ij}\, v_j$ with $\alpha_{ij} \ge 0$ and $\sum_j \alpha_{ij} = 1$.
+
+\section*{2\quad Why the scores are scaled}
+
+Suppose the entries of a query $q$ and a key $k$ are independent, with mean zero and variance one. Their dot product $q \cdot k = \sum_{t=1}^{d_k} q_t k_t$ then has mean zero and variance $d_k$:
+\begin{equation}
+  \operatorname{Var}(q \cdot k) \;=\; \sum_{t=1}^{d_k} \operatorname{Var}(q_t k_t) \;=\; d_k .
+\end{equation}
+For large $d_k$ the scores are therefore large in magnitude, which pushes the softmax into a region where one weight is close to one and the rest are close to zero, and where its gradients are very small. Dividing the scores by $\sqrt{d_k}$ brings their variance back to one, and keeps the weights spread over several keys at the start of training.
+
+\end{document}

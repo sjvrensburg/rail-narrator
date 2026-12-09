@@ -35,3 +35,10 @@ appsettings.Local.json
 .vscode/
 .idea/
 .DS_Store
+
+## Demo takes (tools/demo)
+tools/demo/out/
+tools/demo/models/
+tools/demo/.extract-*/
+tools/demo/docs/attention-is-all-you-need.pdf
+tools/demo/cache/
