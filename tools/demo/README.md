@@ -1,0 +1,38 @@
+# Demo takes
+
+Records Rail Narrator with [OpenScreen](https://github.com/getopenscreen/openscreen) in a private X11 session, so a take can be made unattended and repeated.
+
+```bash
+tools/demo/run-take.sh tools/demo/scripts/reading.sh site/samples/smoothing-note.pdf
+tools/demo/run-take.sh tools/demo/scripts/reading.sh paper.pdf --shot-only   # a picture of the screen, to find coordinates
+```
+
+Needs `Xvfb`, `openbox`, `xdotool`, ImageMagick (`import`), `bc`, PipeWire (`pactl`), OpenScreen 2.4 and the Rail Narrator AppImage (`RAIL_NARRATOR`, `OPENSCREEN` override the paths).
+
+## What a take is
+
+`tools/demo/out/<script>-<time>/` (not tracked):
+
+| File | What it holds |
+|---|---|
+| `recording-*.mp4` | 1920×1080, 60 fps, the application's own audio (a private null sink) |
+| `recording-*.mp4.cursor.json` | OpenScreen's pointer and click samples; the editor's cursor styling and auto-zoom read it |
+| `take.openscreen` | OpenScreen project that references the recording |
+| `input.jsonl` | every move, click, wheel, key and named `step`, in seconds after the recorder said "Recording started" |
+| `follow.log` | the reader's own camera/frame log (`RN_FOLLOW_LOG=1`): the passage, page and camera rectangle over time |
+| `manifest.json` | script, document, duration, start time (UTC and Unix) |
+
+`input.jsonl` and the video can be about 0.1 s apart. Line them up on a click if frame accuracy matters.
+
+## How it is kept apart from the real desktop
+
+- The session runs under its own `dbus-run-session`, so no portal can open a picker on your screen.
+- The reader and OpenScreen use throwaway profiles inside the take folder; neither your settings nor your recordings are read or written.
+- Audio goes to a null sink created for the take and removed afterwards.
+- Cleanup finds the application by the take's own folder, never by name: the reader may be running their own copy.
+
+## Writing a script
+
+A script sets `DURATION` (seconds, fixed up front: OpenScreen's CLI records for a set time) and defines `take()`, using `pause`, `step NAME`, `ptr_to X Y [ms]`, `click_at X Y`, `click`, `wheel down|up N`, `key KEYSYM`, `typing TEXT` and `shot NAME` (`lib.sh`). Key names are X keysyms (`Control_L+p`, not `ctrl+p`). Every document is narrated first with `rail-narrator narrate --allow-uninterpreted` (so the audio is the same on every take); for a maths take, set `USE_NARRATION=path/to/paper.narration` made with the interpreter, or `NARRATE_ARGS=`.
+
+Not yet written: the maths and annotation takes.

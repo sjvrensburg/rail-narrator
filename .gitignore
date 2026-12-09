@@ -35,3 +35,6 @@ appsettings.Local.json
 .vscode/
 .idea/
 .DS_Store
+
+## Demo takes (tools/demo)
+tools/demo/out/
