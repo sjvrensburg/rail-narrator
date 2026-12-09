@@ -43,7 +43,7 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": ["Linux", "Windows"],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "softwareVersion": "0.1.17",
+    "softwareVersion": "0.1.18",
     "license": "https://opensource.org/licenses/MIT",
     "author": { "@type": "Person", "name": "Stéfan Janse van Rensburg" },
     "codeRepository": "https://github.com/sjvrensburg/rail-narrator"
@@ -212,8 +212,8 @@
       <article class="reading reading--para">
         <h3>A language model</h3>
         <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. Claude (here) or OpenAI with a key from your account, or a model on your own computer.</p>
-        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:18</span></button>
-        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> the forecast for period t plus one, y hat sub t plus one, equals lambda times the latest observation, y sub t, plus one minus lambda times the previous forecast, y hat sub t.</blockquote>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:13</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> next period&rsquo;s forecast, y hat, takes lambda times this period&rsquo;s observation plus one minus lambda times this period&rsquo;s forecast.</blockquote>
       </article>
     </div>
 
@@ -458,8 +458,9 @@
       <p>
         The sample note was written for this page and typeset with LaTeX. Each recording is the
         file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
-        with version 0.1.17 as released, which brings its voice, layout model (PP-DocLayoutV4) and
-        word aligner; the formula model read the equations where it is named, and Claude
+        with the version as released, which brings its voice, layout model (PP-DocLayoutV4) and
+        word aligner: 0.1.18 for the recordings with Claude, 0.1.17 for the others, whose
+        reading 0.1.18 does not change. The formula model read the equations where it is named, and Claude
         (<code>claude-opus-5-5</code>) where it is named, asked afresh for each voice, so the
         voices word the maths differently. For the web its audio
         was brought to one loudness (&minus;16&nbsp;LUFS, so that changing voice does not change

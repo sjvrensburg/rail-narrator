@@ -12,14 +12,16 @@ by hand except `source/smoothing-note.tex`.
 | `<recording>.mp3`, `<recording>.json` | One saved narration each: the audio of every passage end to end (as the app plays them, gaplessly), and per passage its script, provenance, start, highlight rectangles and validated word cues with their rectangles (PDF points, top-left origin). |
 | `eq1-*.mp3` | The lead-in and equation (1) from the Maeve recordings (passage 12, counted from zero, of `maeve-claude` and `maeve-formula`, where the lead-in and the equation are one passage); for `nothing`, passages 12 and 13, the lead-in and the announcement. |
 
-Recordings (made again on 2026-12-08 with the published Rail Narrator 0.1.17 Linux archive,
-checked against the release's `SHA256SUMS.txt`, as installed: Phonon, the layout model
-(PP-DocLayoutV4 INT8, on the CPU) and the word aligner from the folders it carries; each recording
-in a fresh profile with `SkipSetup`):
+Recordings (made with a published Rail Narrator Linux archive, checked against the release's
+`SHA256SUMS.txt`, as installed: Phonon, the layout model (PP-DocLayoutV4 INT8, on the CPU) and the
+word aligner from the folders it carries; each recording in a fresh profile with `SkipSetup`). The
+Claude recordings and `eq1-claude.mp3` were made on 2026-12-09 with 0.1.18, whose maths prompt
+(`math-interpret/8`) is the one change to what they say. The others were made on 2026-12-08 with
+0.1.17; 0.1.18 reads them the same:
 
 | Recording | Voice | Maths |
 |---|---|---|
-| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude` | Phonon: Maeve, Hugh, Harper, Easton | Claude (`claude-opus-5-5`, the default, prompt `math-interpret/7`), with the formula model's LaTeX; asked afresh for each voice (7 passages each, none refused), so their wording differs |
+| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude` | Phonon: Maeve, Hugh, Harper, Easton | Claude (`claude-opus-5-5`, the default, prompt `math-interpret/8`, 0.1.18), with the formula model's LaTeX; asked afresh for each voice (7 passages each, none refused), so their wording differs |
 | `maeve-formula`, `phonon-hugh`, `phonon-harper`, `phonon-easton` | the same four | formula model (PP-FormulaNet_plus-M), read by rule; `MathLlmProvider` `None` |
 | `maeve-nothing` | Phonon, Maeve | none (`UseFormulaModel` off, `MathLlmProvider` `None`) |
 
@@ -27,8 +29,9 @@ Every passage of the formula and Claude recordings is word-timed (22 of 22), and
 `maeve-nothing`, whose three announced equations are lit whole. An interpreted passage is followed
 on the page (ADR-0021): the exporter writes its kept words as word cues and what it says between
 them as phrase cues (`"g": "p"`), joined as `NarrationCoordinator.ShownTimings` joins them; each
-interpreted passage keeps 7 to 24 words of the page and lights 0 to 3 regions. Levelled as below
-with `TP=-1.5`: −16.4 to −16.9 LUFS, peaks −1.2 to −1.8 dBTP. Kokoro's recordings were removed:
+interpreted passage keeps 7 to 22 words of the page and lights 0 to 2 regions. Levelled as below
+with `TP=-1.5`: −16.4 to −16.9 LUFS, peaks −1.2 to −1.8 dBTP as measured from the MP3, except
+`maeve-claude` at −0.2 dBTP (`loudnorm` leaves it at −1.5 dBTP; the overshoot is the MP3 encoder's). Kokoro's recordings were removed:
 since 0.1.17 Kokoro is a speech server, not part of the application.
 
 ## Making them again
