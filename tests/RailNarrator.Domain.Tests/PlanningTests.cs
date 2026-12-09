@@ -256,6 +256,30 @@ public sealed class CameraFollowTests
         Assert.True(decision.GlideSeconds > 0, "a move on the same page glides");
     }
 
+    /// <summary>The reader's reading height (settings) is where the line goes, not only the default.</summary>
+    [Theory]
+    [InlineData(0.2)]
+    [InlineData(0.5)]
+    [InlineData(0.8)]
+    public void TheLineBeingRead_GoesToTheReadersChosenHeight(double height)
+    {
+        var word = new PageRect(100, 700, 140, 712);
+        var decision = Plan(Words(word, new PageRect(20, 700, 380, 712)), new FollowOptions(VerticalBias: height));
+
+        var to = decision.TargetVisible.Visible;
+        Assert.Equal(word.MidY, to.Top + Viewport.Height * height, precision: 3);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.2)]
+    [InlineData(0.1, 0.2)]
+    [InlineData(0.42, 0.42)]
+    [InlineData(0.95, 0.8)]
+    [InlineData(double.NaN, 0.42)]
+    [InlineData(double.PositiveInfinity, 0.42)]
+    public void AReadingHeight_IsHeldToTwentyToEightyPercent_AndNonsenseIsTheDefault(double saved, double expected)
+        => Assert.Equal(expected, FollowOptions.ClampVerticalBias(saved), 9);
+
     [Fact]
     public void TheNextWordOnTheSameFittingLine_DoesNotMoveTheCamera()
     {

@@ -816,3 +816,35 @@ public sealed class ReaderPositionStorageTests : IDisposable
         Assert.Equal(Position() with { PlanId = null, SourceCharOffset = null }, read);
     }
 }
+
+public sealed class SettingsStoreReadingLineTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("rn-settings-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Fact]
+    public void ASettingsFileWithoutTheReadingLine_GivesTheDefaultHeight_AndKeepsTheEdgesOn()
+    {
+        string path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, """{ "PlaybackRate": 1.5 }""");
+
+        var loaded = new RailNarrator.Infrastructure.SettingsStore(path).Load();
+
+        Assert.Equal(RailNarrator.Domain.FollowOptions.Default.VerticalBias, loaded.ReadingLineFraction);
+        Assert.True(loaded.ReadingLineAtPageEdges);
+        Assert.Equal(1.5, loaded.PlaybackRate);
+    }
+
+    [Fact]
+    public void TheReadingLine_IsSavedAndLoaded()
+    {
+        var store = new RailNarrator.Infrastructure.SettingsStore(Path.Combine(_dir, "settings.json"));
+
+        store.Save(store.Load() with { ReadingLineFraction = 0.3, ReadingLineAtPageEdges = false });
+        var loaded = store.Load();
+
+        Assert.Equal(0.3, loaded.ReadingLineFraction);
+        Assert.False(loaded.ReadingLineAtPageEdges);
+    }
+}

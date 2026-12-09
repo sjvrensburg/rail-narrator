@@ -278,6 +278,13 @@ public sealed record FollowOptions(
 {
     public static FollowOptions Default { get; } = new();
 
+    /// <summary>The highest and lowest the reader may seat the reading line: 20 % to 80 % of the view's height from the top, as RailReader2.</summary>
+    public const double MinVerticalBias = 0.2, MaxVerticalBias = 0.8;
+
+    /// <summary>A reading height from settings or a control, made usable: a value out of range is held to the nearest limit, one that is not a number is the default.</summary>
+    public static double ClampVerticalBias(double fraction)
+        => double.IsFinite(fraction) ? Math.Clamp(fraction, MinVerticalBias, MaxVerticalBias) : Default.VerticalBias;
+
     public static FollowOptions NoMotion { get; } = new(ReduceMotion: true, GlideSeconds: 0, ReturnGlideSeconds: 0);
 }
 
