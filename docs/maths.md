@@ -50,10 +50,13 @@ symbol by symbol. You hear the notation, not what it means.
 ## A language model
 
 A language model says what the maths means, in plain words, for equations and for maths inside
-sentences. Where a passage is mostly symbols (a chain of equalities, a list of the symbols a
-proof will use), it may read the notation aloud instead, "y equals Z alpha plus X beta plus u",
-because saying it more plainly would leave terms out. It is asked while you listen, a few
-passages ahead of the voice, and each answer is kept, so a passage is asked only once.
+sentences. It is written for someone listening with the page at hand rather than someone who must
+picture every symbol: a symbol is called by its name in the paper ("the smoothed estimate") or by
+its letter ("x tilde"), without its indices, and a long equation is said by what it does ("a
+weighted sum of the past squared shocks"), in no more time than reading it out would take. A
+short expression may still be read as it is printed, "y equals x beta plus u". It is asked while
+you listen, a few passages ahead of the voice, and each answer is kept, so a passage is asked only
+once; the exact notation is on the page, highlighted as it is read.
 
 Set it up in *Settings* ▸ *Maths* ▸ *Language model*, or in the set-up window. **Test** asks the
 service for its list of models with the values you typed; it costs nothing.

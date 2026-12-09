@@ -175,6 +175,63 @@ public sealed class InterpreterTests
         Assert.DoesNotContain(SpokenMathsValidator.Problems(reading, withFormula), p => p.Contains("too long", StringComparison.Ordinal));
     }
 
+    // Prompt v8: an answer for a casual listener takes at most half as long again as reading the
+    // notation would. The reading is the rule reader's, from the formula model's LaTeX.
+    [Fact]
+    public void TheLengthAllowed_IsHalfAsMuchAgainAsAReadingOfTheNotation()
+    {
+        const string latex = @"\bar { x } _ { n } = \frac { 1 } { n } \sum _ { i = 1 } ^ { n } x _ { i }";
+        var passage = Request() with { TextLayer = "¯xn = 1 n Xn i=1 xi", Formulas = [new RecognisedFormula(latex, "", [], false)] };
+        int reading = SpokenMathsValidator.ReadingLength(passage);
+        Assert.True(reading >= LocalLatexSpeaker.Speak(latex).Length);
+        Assert.Equal(Math.Max(SpokenMathsValidator.MinLengthAllowed, (int)(1.5 * reading)), SpokenMathsValidator.LengthAllowed(passage));
+
+        // Under the old floor of 500 characters, and now too long: spoken if no repair does better.
+        string explained = "The sample mean is the average of the observations: every one of the n observations is added up " +
+            "and the total is divided by n, so that each observation carries the same weight in the result, " +
+            "and the mean moves by one n-th of any change in a single observation, whichever observation it is.";
+        Assert.InRange(explained.Length, SpokenMathsValidator.LengthAllowed(passage) + 1, 499);
+        var verdict = MathAnswerVerdict.Of(explained, passage);
+        Assert.Contains(verdict.Problems, p => p.Contains("too long", StringComparison.Ordinal));
+        Assert.True(verdict.Speakable);
+        Assert.Empty(SpokenMathsValidator.Problems("The sample mean is the average of the n observations.", passage));
+    }
+
+    [Fact]
+    public void AnEssay_IsWhatTheOldLimitDoubledCalledOne()
+    {
+        // No answer spoken before version 8 is refused outright now.
+        Assert.Equal(1000, SpokenMathsValidator.RunawayLength(Request()));
+        Assert.True(SpokenMathsValidator.LengthAllowed(Request()) < 500);
+    }
+
+    [Theory]
+    [InlineData("x tilde sub t superscript k", 3)]
+    [InlineData("The forecast, sigma tilde squared sub t given t minus one, rises.", 3)]
+    [InlineData("The estimate x hat sub k given k is filtered.", 3)]
+    // A product read out is one symbol after another, not one symbol with every index.
+    [InlineData("Z alpha plus the sum over l of X sub l superscript c phi sub l", 2)]
+    [InlineData("rho hat superscript P and rho tilde superscript P", 2)]
+    [InlineData("The conditional variance, sigma t squared, rises.", 0)]
+    [InlineData("a sub i hat is positive", 2)]
+    [InlineData("a weight is given to each.", 0)]
+    public void TheMarksOfASymbol_AreCountedPerSymbol(string spoken, int marks)
+        => Assert.Equal(marks, SpokenMathsValidator.MostMarkedSymbol(spoken).Marks);
+
+    [Fact]
+    public void ASymbolReadWithAllItsMarksAndIndices_IsAProblemOfStyle()
+    {
+        var verdict = MathAnswerVerdict.Of("The forecast variance, sigma tilde squared sub t given t minus one, is a constant plus weighted past shocks.", Prose());
+        string problem = Assert.Single(verdict.Problems);
+        Assert.StartsWith(SpokenMathsValidator.MarkedSymbolProblem, problem, StringComparison.Ordinal);
+        Assert.Contains("sigma tilde squared sub t given t", problem, StringComparison.Ordinal);
+        Assert.True(verdict.Speakable);
+        Assert.Contains("bare letter with one mark at most", MathAnswerText.RepairRequest(verdict.Problems), StringComparison.Ordinal);
+
+        // One mark, or a symbol and its index, is a name.
+        Assert.Empty(SpokenMathsValidator.Problems("The smoothed estimate, x tilde, is close to the forecast x hat sub t.", Prose()));
+    }
+
     [Fact]
     public void AnAnswerRefusedForStyleAlone_IsSpeakable_OneWithWordsAnEngineCannotSay_IsNot()
     {
