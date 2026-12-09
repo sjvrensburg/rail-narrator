@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.18" date="2026-12-09">
+      <description>
+        <p>Maths is said for someone listening with the paper at hand: what an equation means, in about the time it takes to read it out, instead of every symbol with its subscripts. Names of symbols the paper uses again are kept.</p>
+      </description>
+    </release>
     <release version="0.1.17" date="2026-12-08">
       <description>
         <p>Rail Narrator reads aloud as installed: the voice, a new layout model (PP-DocLayoutV4) and a word aligner come with it, so nothing is downloaded before the first reading. Every word is highlighted as it is read, whichever voice reads, and a passage of maths said in other words is followed on the page. A word split at a line end is no longer read with a dash in it. Kokoro no longer runs inside the application; it can still be the voice through a speech server.</p>
