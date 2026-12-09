@@ -410,6 +410,15 @@ Not fixed yet. Each was observed in the run described above.
   the figure caption sorts before the heading in the plan. To check: the outline entry's page and
   y in `PageRasterSource.Outline`, and what `MainViewModel.StartReadingAsync` resolves it to. The
   demo takes (`tools/demo`) click a sentence instead of choosing the heading for this reason.
+  **A second sign, same take**: after choosing the heading, clicking a sentence on the page to start
+  reading there (which should clear a pending start), then H, then N and a note saved with Enter or
+  Ctrl+Enter, the next resume (Space, or Ctrl+Enter's "read on") went back to the figure caption
+  (passage 56) and read forward from there, not on from the sentence the note was written on. So the
+  outline's pending start may outlive the click that started reading, and a Play after the note's
+  stop may consume it. To check: `MainViewModel.StartReadingAsync`'s pending start and what clears
+  it, and whether N stops (a "Play from a stop") rather than pauses. Confirmed in the same session
+  that this is the outline's doing: with the pages turned by the buttons and no heading chosen, the
+  same H, N, Enter, Space sequence resumed forward from the sentence (passages 64, 65).
 - **Word highlighting still falls back on most of a technical paper.** 58 % of that paper's prose
   passages contain a word the pronunciation dictionary lacks ("GARCH", "heteroskedasticity",
   authors' names), and one such word sends the whole sentence to sentence highlighting.

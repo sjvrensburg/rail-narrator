@@ -45,4 +45,6 @@ A script sets `DURATION` (seconds, fixed up front: OpenScreen's CLI records for 
 
 `scripts/maths.sh` reads "Attention Is All You Need" (`tools/demo/fetch-paper.sh` fetches it into an untracked file; it is credited on screen, never committed). It chooses section 3.2.1 in the outline, scrolls, and clicks the sentence before equation (1), so the maths comes about ten seconds in. Run it once with `RN_DEMO_KEY=ANTHROPIC_API_KEY` to ask the maths model (the key is handed to the reader alone through `obsidian-keys`); the answers go to `tools/demo/cache/`, and later takes read them from there with no call. `tools/demo/setup-models.sh` must have been run once.
 
-Not yet written: the annotation take.
+## The annotation take
+
+`scripts/annotate.sh`, on the same paper and start: it turns to page 4 with the page buttons (not the outline, see `docs/status.md`), scrolls, clicks the sentence before equation (1), highlights with H while it reads, takes a note with N, saves it with Enter, resumes with Space and ends on the sidebar's Review notes. Run `maths.sh` once with the key first so the answers are cached.
