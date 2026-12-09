@@ -9,7 +9,7 @@ tools/demo/run-take.sh tools/demo/scripts/reading.sh paper.pdf --shot-only   # a
 
 `tools/demo/export-take.sh <take dir> [out.mp4]` renders a take with OpenScreen's cursor, background and zooms. `RN_DEMO_QUALITY=medium` (720p) gives a smaller file for a preview.
 
-A build from source cannot speak: run `tools/demo/setup-phonon.sh` once. It copies Phonon's library out of the installed AppImage into `tools/demo/phonon/` (not tracked); the model and voices are read in place from the AppImage's own profile. Takes then show the real voice name.
+A build from source carries none of what a release does: run `tools/demo/setup-models.sh` once. It copies Phonon's library, the layout model and the word aligner's files out of the installed AppImage into `tools/demo/models/` (not tracked); Phonon's model and voices and the formula model are read in place from the AppImage's own profile. Takes then show the real voice name, and read maths and highlight words as a release does.
 
 OpenScreen draws its cursor five times the system size by default; takes set it to 1.1 (`RN_DEMO_CURSOR_SIZE`) in `take.openscreen`.
 
@@ -41,4 +41,8 @@ Needs `Xvfb`, `openbox`, `xdotool`, ImageMagick (`import`), `bc`, PipeWire (`pac
 
 A script sets `DURATION` (seconds, fixed up front: OpenScreen's CLI records for a set time) and defines `take()`, using `pause`, `step NAME`, `ptr_to X Y [ms]`, `click_at X Y`, `click`, `wheel down|up N`, `key KEYSYM`, `typing TEXT` and `shot NAME` (`lib.sh`). Key names are X keysyms (`Control_L+p`, not `ctrl+p`). Every document is narrated first with `rail-narrator narrate --allow-uninterpreted` (so the audio is the same on every take); for a maths take, set `USE_NARRATION=path/to/paper.narration` made with the interpreter, or `NARRATE_ARGS=`.
 
-Not yet written: the maths and annotation takes.
+## The maths take
+
+`scripts/maths.sh` reads "Attention Is All You Need" (`tools/demo/fetch-paper.sh` fetches it into an untracked file; it is credited on screen, never committed). It chooses section 3.2.1 in the outline, scrolls, and clicks the sentence before equation (1), so the maths comes about ten seconds in. Run it once with `RN_DEMO_KEY=ANTHROPIC_API_KEY` to ask the maths model (the key is handed to the reader alone through `obsidian-keys`); the answers go to `tools/demo/cache/`, and later takes read them from there with no call. `tools/demo/setup-models.sh` must have been run once.
+
+Not yet written: the annotation take.

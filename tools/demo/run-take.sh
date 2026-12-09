@@ -27,7 +27,10 @@ RAIL_NARRATOR=${RAIL_NARRATOR:-$HOME/.local/bin/rail-narrator-x86_64.AppImage}
 D=${RN_DEMO_DISPLAY:-77}; export DISPLAY=:$D
 NAME=$(basename "$SCRIPT" .sh)
 export TAKE_DIR=$HERE/out/$NAME-$(date +%Y%m%d-%H%M%S)
-mkdir -p "$TAKE_DIR"/{rn/c,rn/d,rn/s,rn/t,os/c,os/s,os/d,docs}
+# One cache for every take (extraction, synthesised clips, the maths model's answers), so a take after a
+# warm-up reads from it: the second take of a document needs no model call and starts at once.
+CACHE=${RN_DEMO_CACHE:-$HERE/cache}
+mkdir -p "$TAKE_DIR"/{rn/c,rn/d,rn/t,os/c,os/s,os/d,docs} "$CACHE"
 : > "$TAKE_DIR/input.jsonl"
 PIDS=""; SINKMOD=""
 now() { date +%s.%N; }
@@ -52,20 +55,33 @@ cp "$PDF" "$TAKE_DIR/docs/"; DOC=$TAKE_DIR/docs/$(basename "$PDF")
 # after a phone-sized crop. RN_DEMO_UI_SCALE=1.0 for the default.
 mkdir -p "$TAKE_DIR/rn/c/rail-narrator"
 # RN_DEMO_SETTINGS adds fields: RN_DEMO_SETTINGS='"ReadingLineFraction": 0.3'.
-# A build from source has no Phonon library: tools/demo/setup-phonon.sh copies one in (the model is read in place).
-PHONON=""
-if [ -f "$HERE/phonon/libptts_ffi.so" ]; then
-  PHONON=", \"PhononLibraryPath\": \"$HERE/phonon/libptts_ffi.so\", \"PhononModelDirectory\": \"${PHONON_MODEL_DIR:-$HOME/.local/share/rail-narrator/phonon/phonon-31m-en}\""
+# A build from source carries none of what a release does: tools/demo/setup-models.sh copies Phonon's
+# library, the layout model and the word aligner's files out of the AppImage, and a take links them into
+# its own profile (the reader's own Phonon model and the formula model are read in place).
+EXTRA=""
+if [ -f "$HERE/models/libptts_ffi.so" ]; then
+  DATA=${RAIL_NARRATOR_DATA:-$HOME/.local/share/rail-narrator}
+  M=$TAKE_DIR/rn/d/rail-narrator/models; mkdir -p "$M"
+  ln -sfn "$HERE/models/cohere-aligner" "$M/cohere-aligner"
+  if [ "${RN_DEMO_FORMULA:-yes}" = yes ] && [ -f "$DATA/models/PP-FormulaNet_plus-M.onnx" ]; then
+    ln -sf "$DATA/models/PP-FormulaNet_plus-M.onnx" "$DATA/models/PP-FormulaNet_plus-M_inference.yml" "$M/"
+  fi
+  EXTRA=", \"PhononLibraryPath\": \"$HERE/models/libptts_ffi.so\", \"PhononModelDirectory\": \"$DATA/phonon/phonon-31m-en\""
+  EXTRA="$EXTRA, \"LayoutAnalyzer\": \"pp-doclayout-v4\", \"LayoutModelPath\": \"$HERE/models/layout/PP-DocLayoutV4-int8.onnx\""
 fi
-echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}$PHONON${RN_DEMO_SETTINGS:+, $RN_DEMO_SETTINGS}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
+# A settings file without MathLlmProvider is read as a local endpoint; a take that interprets maths asks for Claude.
+[ -n "${RN_DEMO_KEY:-}" ] && EXTRA="$EXTRA, \"MathLlmProvider\": \"Anthropic\""
+echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}$EXTRA${RN_DEMO_SETTINGS:+, $RN_DEMO_SETTINGS}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
 rn_env() { env RN_SKIP_SETUP=1 RN_FOLLOW_LOG=1 XDG_CONFIG_HOME="$TAKE_DIR/rn/c" XDG_DATA_HOME="$TAKE_DIR/rn/d" \
-  XDG_CACHE_HOME="$TAKE_DIR/rn/s" XDG_STATE_HOME="$TAKE_DIR/rn/t" PIPEWIRE_NODE=rn_demo "$@"; }
+  XDG_CACHE_HOME="$CACHE" XDG_STATE_HOME="$TAKE_DIR/rn/t" PIPEWIRE_NODE=rn_demo "$@"; }
 
 # A saved narration beside the PDF plays the same audio on every take (and needs no model).
 if [ -n "${USE_NARRATION:-}" ]; then cp "$USE_NARRATION" "${DOC%.pdf}.narration"
 elif [ "${NARRATE:-yes}" = yes ]; then rn_env "$RAIL_NARRATOR" narrate "$DOC" ${NARRATE_ARGS:---allow-uninterpreted} > "$TAKE_DIR/narrate.log" 2>&1; fi
 
-setsid bash -c "exec env RN_SKIP_SETUP=1 RN_FOLLOW_LOG=1 XDG_CONFIG_HOME='$TAKE_DIR/rn/c' XDG_DATA_HOME='$TAKE_DIR/rn/d' XDG_CACHE_HOME='$TAKE_DIR/rn/s' XDG_STATE_HOME='$TAKE_DIR/rn/t' PIPEWIRE_NODE=rn_demo '$RAIL_NARRATOR' '$DOC'" > "$TAKE_DIR/rn.log" 2>&1 &
+# RN_DEMO_KEY=ANTHROPIC_API_KEY hands that one key to the reader alone (obsidian-keys), not to the recorder.
+KEYRUN=""; [ -n "${RN_DEMO_KEY:-}" ] && KEYRUN="obsidian-keys run $RN_DEMO_KEY --"
+setsid bash -c "exec env RN_SKIP_SETUP=1 RN_FOLLOW_LOG=1 XDG_CONFIG_HOME='$TAKE_DIR/rn/c' XDG_DATA_HOME='$TAKE_DIR/rn/d' XDG_CACHE_HOME='$CACHE' XDG_STATE_HOME='$TAKE_DIR/rn/t' PIPEWIRE_NODE=rn_demo $KEYRUN '$RAIL_NARRATOR' '$DOC'" > "$TAKE_DIR/rn.log" 2>&1 &
 RPID=$!
 for _ in $(seq 1 60); do xdotool search --name "Rail Narrator" >/dev/null 2>&1 && break; sleep 0.5; done
 sleep "${LOAD_WAIT:-8}"

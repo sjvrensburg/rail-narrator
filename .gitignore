@@ -38,5 +38,7 @@ appsettings.Local.json
 
 ## Demo takes (tools/demo)
 tools/demo/out/
-tools/demo/phonon/
+tools/demo/models/
 tools/demo/.extract-*/
+tools/demo/docs/attention-is-all-you-need.pdf
+tools/demo/cache/
