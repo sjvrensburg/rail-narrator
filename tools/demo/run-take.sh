@@ -51,7 +51,8 @@ cp "$PDF" "$TAKE_DIR/docs/"; DOC=$TAKE_DIR/docs/$(basename "$PDF")
 # The reader's text size for the take: a quarter larger than the default, so it stays legible
 # after a phone-sized crop. RN_DEMO_UI_SCALE=1.0 for the default.
 mkdir -p "$TAKE_DIR/rn/c/rail-narrator"
-echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
+# RN_DEMO_SETTINGS adds fields: RN_DEMO_SETTINGS='"ReadingLineFraction": 0.3'.
+echo "{\"UiFontScale\": ${RN_DEMO_UI_SCALE:-1.25}${RN_DEMO_SETTINGS:+, $RN_DEMO_SETTINGS}}" > "$TAKE_DIR/rn/c/rail-narrator/settings.json"
 rn_env() { env RN_SKIP_SETUP=1 RN_FOLLOW_LOG=1 XDG_CONFIG_HOME="$TAKE_DIR/rn/c" XDG_DATA_HOME="$TAKE_DIR/rn/d" \
   XDG_CACHE_HOME="$TAKE_DIR/rn/s" XDG_STATE_HOME="$TAKE_DIR/rn/t" PIPEWIRE_NODE=rn_demo "$@"; }
 
