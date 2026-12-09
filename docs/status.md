@@ -400,6 +400,16 @@ warning, "ggplot2", "ERA5", "25th" and "1980s" each given a time; 9 s waiting fo
 
 Not fixed yet. Each was observed in the run described above.
 
+- **Choosing a heading in the outline and pressing Play starts reading before the heading.** Seen
+  on *Attention Is All You Need* (arXiv:1706.03762v7, 15 pages, two columns, the PDF's own
+  bookmarks): the status line says "Play reads from "Scaled Dot-Product Attention"", but the first
+  passage spoken is the figure caption above it on the same page (passage 54 or 55 of 237; the
+  heading is passage 57, section 3.2.1 on page 4), and the view frames the caption, not the heading.
+  Not looked into. Possibly the bookmark's destination is the top of the page and the pending start
+  takes the page's first passage, not the first passage at or after the destination's height; or
+  the figure caption sorts before the heading in the plan. To check: the outline entry's page and
+  y in `PageRasterSource.Outline`, and what `MainViewModel.StartReadingAsync` resolves it to. The
+  demo takes (`tools/demo`) click a sentence instead of choosing the heading for this reason.
 - **Word highlighting still falls back on most of a technical paper.** 58 % of that paper's prose
   passages contain a word the pronunciation dictionary lacks ("GARCH", "heteroskedasticity",
   authors' names), and one such word sends the whole sentence to sentence highlighting.
