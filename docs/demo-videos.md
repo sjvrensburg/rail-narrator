@@ -98,8 +98,11 @@ Rules that held up:
 - **Two voices, never at once.** The application's own voice is the product, so the voice-over speaks
   only where the application is silent: on the cards, over navigation, while something is typed. A
   line may start on the title card and run on over silent footage, which keeps the card short.
-- **Cut only in a pause between the application's sentences**, and do not cut out part of what a
-  visible action starts. An early version cut from a click on a sentence to a later sentence; it read
+- **Do not cut inside a passage the viewer is following.** A cut that falls in a pause between
+  sentences still skips a sentence the viewer can see on the page, and it is noticed at once: the
+  first reading film dropped the abstract's second sentence that way and was rebuilt as one stretch.
+  Cut between things (navigation, then reading), and do not cut out part of what a visible action
+  starts. An early version cut from a click on a sentence to a later sentence; it read
   as the application starting somewhere other than where it was clicked, and was put back whole.
 - **Captions are the film with the sound off.** Each says what is on screen in a handful of words; a
   viewer who never unmutes should still get the point. They are not a transcript of either voice.
