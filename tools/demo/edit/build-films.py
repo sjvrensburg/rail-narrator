@@ -40,14 +40,14 @@ FILMS = {
         zooms=[(6.5, 8.2, 1.5, 0.5, 0.6, "hide"), (12.75, 20.2, 1.5, 0.5, 0.46, "hide"), (27.2, 33.1, 1.5, 0.5, 0.46, "hide")]),
     "maths": dict(
         take="maths-20261209-114133", title="Rail Narrator: maths in plain words", credit=PAPER,
-        cuts=[(5.6, 9.6), (15.9, 17.75), (24.6, 40.95)],
+        cuts=[(5.6, 9.6), (15.9, 40.95)],
         voice=[("maths-2", 8.0)],
         captions=[(5.8, 9.6, "Jump to any section"),
                   (15.9, 17.75, "Click a sentence to start"),
-                  (24.7, 29.2, "Prose: read word for word"),
+                  (18.0, 29.2, "Prose: read word for word"),
                   (29.4, 34.9, "Equations: explained in plain words"),
                   (35.1, 40.95, "No symbol soup")],
-        zooms=[(6.5, 8.7, 1.5, 0.33, 0.4), (24.6, 40.1, 1.5, 0.545, 0.47, "hide")]),
+        zooms=[(6.5, 8.7, 1.5, 0.33, 0.4), (18.7, 40.1, 1.5, 0.545, 0.47, "hide")]),
     "annotate": dict(
         take="annotate-20261209-115609", title="Rail Narrator: highlight and note", credit=PAPER,
         cuts=[(17.2, 39.6), (46.9, 50.0)],

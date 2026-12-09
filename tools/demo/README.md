@@ -53,6 +53,7 @@ A script sets `DURATION` (seconds, fixed up front: OpenScreen's CLI records for 
 
 A film is a take cut down to about thirty seconds in OpenScreen: a title card, the cuts, an end card,
 captions on the frame, zooms on what is shown, and a voice-over where the application is not reading.
+How and why, and what to change for another application: `docs/demo-videos.md`.
 They are made through OpenScreen's agent tools (`openscreen mcp`), which `osmcp.py` starts in a private
 session, so each film is also an OpenScreen project (profile `out/edit/os`) that its editor can open.
 
