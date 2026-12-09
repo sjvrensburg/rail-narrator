@@ -48,3 +48,26 @@ A script sets `DURATION` (seconds, fixed up front: OpenScreen's CLI records for 
 ## The annotation take
 
 `scripts/annotate.sh`, on the same paper and start: it turns to page 4 with the page buttons (not the outline, see `docs/status.md`), scrolls, clicks the sentence before equation (1), highlights with H while it reads, takes a note with N, saves it with Enter, resumes with Space and ends on the sidebar's Review notes. Run `maths.sh` once with the key first so the answers are cached.
+
+## The films (`edit/`)
+
+A film is a take cut down to about thirty seconds in OpenScreen: a title card, the cuts, an end card,
+captions on the frame, zooms on what is shown, and a voice-over where the application is not reading.
+They are made through OpenScreen's agent tools (`openscreen mcp`), which `osmcp.py` starts in a private
+session, so each film is also an OpenScreen project (profile `out/edit/os`) that its editor can open.
+
+```bash
+# ZONOS3-Mini speaks the voice-over (a voice other than the reader's); start its server first
+python3 tools/demo/edit/make-vo.py        # vo.tsv -> out/edit/vo/*.wav, each take checked with Whisper
+python3 tools/demo/edit/make-cards.py     # cards.json -> out/edit/cards/*.mp4, in the website's look
+python3 tools/demo/edit/build-films.py    # out/edit/{reading,maths,annotate}.mp4 (1080p, 60 fps)
+```
+
+- `build-films.py` holds each film's cuts, captions, zooms and voice-over as seconds of the take's own
+  recording, and names the take's folder: a new take means new times (its `input.jsonl`, and the words'
+  times from OpenScreen's `transcribe`). Cuts fall in the pauses between the reader's sentences.
+- A card must last as long as the line spoken on it; the build stops if the last line runs past the end.
+- The look is the website's: `site/system.css` colours, Instrument Serif and Inter from `site/fonts`.
+- The films of the paper carry its credit on the frame throughout.
+- Checked for each film: Whisper hears every line of the voice-over and of the reader with no overlap,
+  and the reader and the voice-over both sit at about -16 LUFS. Nobody has listened to them yet.
