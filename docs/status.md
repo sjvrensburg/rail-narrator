@@ -2950,8 +2950,12 @@ threads meeting.
      the argument needs in 10 passages, against none for `qwen4-max`; `qwen3.6-flash` with
      thinking off was no faster (4.8 s). Claude Opus answered the same passages in 1.4 s median.
      So `qwen4-max` stays the token plan's model for maths.
-     *Not verified:* listened to by a person; the judges are Claude, which also answered half
-     the pairs (as both A and B), and found few omissions, which looks lenient;
+     *Listened to* (the operator, 9 December 2026): a real paper, Berger (2020), "Short-run
+     wavelet-based covariance regimes for applied portfolio management" (Journal of Forecasting),
+     in the application with its settings: Phonon in the default voice (Maeve), maths by
+     `qwen4-max` on the token plan with the formula model, Heron layout. Judged good.
+     *Not verified:* a second listener or another paper; the judges are Claude, which also
+     answered half the pairs (as both A and B), and found few omissions, which looks lenient;
      the factors (1.5, 200, 4, two marks) were not tuned on these data. The fine-tuned model in
      `rail-narrator-math-e4b` was distilled from answers to v7 and keeps that style until it is
      distilled again.
