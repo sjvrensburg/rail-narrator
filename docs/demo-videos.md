@@ -139,7 +139,7 @@ in are what keep three seconds of text from looking frozen.
 ## 5. Editing in OpenScreen, by script
 
 `openscreen mcp` serves OpenScreen's editing tools over MCP on standard input and output.
-`tools/demo/osmcp.py` is a forty-line client for it: it starts the server in a private session
+`tools/demo/osmcp.py` is a small client for it: it starts the server in a private session
 (`dbus-run-session -- xvfb-run … openscreen mcp`; it needs a display even to answer) with a profile of
 its own, and returns each tool's result as parsed JSON, saving any images a tool returns. Ask it for
 `tools/list` to read every tool's description; they are thorough, and they are the documentation.
