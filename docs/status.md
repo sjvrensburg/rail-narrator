@@ -7,7 +7,7 @@ Ryzen AI MAX+ 395 (Strix Halo, Radeon 8060S integrated), 124 GB RAM, 17 November
 The point of this document is that "implemented" and "verified" are different
 claims, and only the second one is worth relying on.
 
-## Verified by automated tests — 1267 passing, 24 opt-in skips, 0 warnings
+## Verified by automated tests — 1278 passing, 24 opt-in skips, 0 warnings
 
 | Suite | Tests | What it covers |
 |---|---|---|
