@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.20" date="2026-12-11">
+      <description>
+        <p>Phonon, the voice that comes with Rail Narrator, is updated to Gradium's latest release: the click at the start of each passage is gone, and a sentence ending in a bracket, semicolon or colon no longer runs on. Speech kept from earlier versions is made again once.</p>
+      </description>
+    </release>
     <release version="0.1.19" date="2026-12-11">
       <description>
         <p>A voice made in Gradium Studio can be added to Phonon, from Settings or by dropping its file on the window, and reads your documents like the voices that come with it. Settings ▸ Reading chooses where on the screen the line being read is held, and the view can carry a tall page past its edge so its first and last lines are read there too.</p>
