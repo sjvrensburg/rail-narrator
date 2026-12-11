@@ -1,6 +1,12 @@
 # Next steps and open decisions
 
-Handover note, 9 December 2026, released as 0.1.18 (`docs/releases/v0.1.18.md`): spoken maths written for a
+Handover note, 11 December 2026. Merged since 0.1.18 and not yet released: where the line being
+read sits is the reader's setting (Settings ▸ Reading, `feat/reading-line`, PR #139; `status.md`,
+"Where the line being read sits"), and the three demo films and the tools that record them
+(`chore/demo-recording`, PRs #139 and #140). The way maths is read now (prompt v8) is settled:
+see Decided.
+
+Released as 0.1.18 on 9 December 2026 (`docs/releases/v0.1.18.md`): spoken maths written for a
 casual listener with the page at hand (prompt `math-interpret/8`, PR #135, `status.md` item 151).
 Before it, released as 0.1.17 (`docs/releases/v0.1.17.md`): one word aligner for every
 voice, carried by a release (PRs #126, #127; `status.md` items 143 to 145), then in-process Kokoro
@@ -9,8 +15,8 @@ removed and a release that reads aloud as installed (ADR-0019, `status.md` item 
 item 148, `feat/pp-doclayout-v4`), then a passage of maths said in other words followed on the
 page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`), and words split at a line end no
 longer read with a dash in them (`status.md` item 150, `fix/line-end-hyphens`). It builds with 0
-warnings; the test runner reports 1261 passed and 21 skipped.
-`status.md` gives 1258 passing and 24 opt-in, because it
+warnings; on 11 December 2026 the test runner reported 1281 passed and 21 skipped.
+`status.md` gives 1278 passing and 24 opt-in, because it
 counts as opt-in the three tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
@@ -37,7 +43,8 @@ Since PR #10:
   Settings ▸ Maths can be an OpenAI-compatible endpoint, as before, or Claude through Anthropic's
   API. Tested against a stubbed transport and, on one drawn equation, against the real API; not
   yet run on a paper.
-- **Phonon** (PR #37, ADR-0009) is a second speech engine and the automatic choice when
+- **Phonon** (PR #37, ADR-0009; since ADR-0019 the one engine in process, carried by a
+  release) was a second speech engine and the automatic choice when
   installed: Gradium's C library in process, real-time factor 0.061 on the laptop's CPU against
   Kokoro's 0.224. A GPU build was measured and set aside (CUDA 0.017 but vendor-specific; Vulkan
   no faster than the CPU, though it frees the CPU).
@@ -46,7 +53,8 @@ Since PR #10:
   `status.md` item 80) and **0.94.0** (item 83; nothing this application used changed). The
   layout model runs on the GPU when one is usable, falling back to the
   CPU (PR #14, ADR-0006).
-- **Word highlighting for words the dictionary lacks** (PR #15): acronyms are spelled from the
+- **Word highlighting for words the dictionary lacks** (PR #15; superseded by the word aligner
+  of ADR-0018, which needs no dictionary): acronyms are spelled from the
   dictionary's letter names, other words get a G2P pronunciation, and both are still
   forced-aligned. 38 of 40 sampled sentences now align (`status.md` item 42). This settles the
   old open decision about missing words.
@@ -163,7 +171,8 @@ Since PR #10:
   equation alone still highlighted whole. On the sample note all 7 interpreted passages were
   linked so, and 22 of 22 passages were word-timed (15 of 22 before). To check in use: listen to
   a lead-in and its equation with the page in front of you; nobody has yet.
-- **Word timing from the speech engine itself** (ADR-0013, `feat/engine-word-timing`, `status.md`
+- **Word timing from the speech engine itself** (removed by ADR-0018, which supersedes ADR-0013:
+  the word aligner times every voice; kept here for the measurement) (ADR-0013, `feat/engine-word-timing`, `status.md`
   item 95): Phonon from the attention head that follows its text (a patch to Gradium's library),
   Kokoro from the durations of its timestamped export, each as an alternative to the aligner
   (Settings ▸ Reading ▸ Word timing from). Against MFA: 30 ms and 16 ms mean. A two-page narration
@@ -229,9 +238,9 @@ Since PR #10:
 
 - **Gapless playback** (was open decision 4, PR #17). The next passage is queued in the audio
   engine and written straight after the current one, so the ~0.4 s of output latency between
-  passages is gone; smoke-tested by ear in the running app. Kokoro's own trailing silence
-  (~0.5 s) remains. Not yet measured with a loopback recording; if Kokoro's pause feels long,
-  trimming trailing silence per clip is the next lever.
+  passages is gone; smoke-tested by ear in the running app. Not yet measured with a loopback
+  recording. The engine's own silence at a join is now the clip shape's (ADR-0017: joins smoothed
+  and a pause of the reader's choosing), and in-process Kokoro is gone (ADR-0019).
 
 ## Work that needs no decision
 
@@ -247,19 +256,17 @@ In rough priority order:
 - **Measure on a machine that is not power-limited** (`status.md` item 96). The laptop was
   capped at about a third of its clock when narration was profiled, so the day's absolute times
   are suspect and one question could not be asked at all: whether speaking several passages at
-  once (several model instances) shortens a whole-document narration. It would need the alignment
-  tap in the Phonon patch made per utterance instead of per process.
+  once (several model instances) shortens a whole-document narration. With the Phonon patch gone
+  (ADR-0018) nothing ties an instance to the process any longer, but `PhononTtsProvider` still
+  speaks one passage at a time behind its gate.
 - **A whole narration with a working maths model, timed** (`status.md` item 96). Maths is now
   interpreted ahead of a narration all the way through, one passage at a time. Check with
   `rail-narrator narrate` and its time report that model time and speaking time overlap; if the
   model is then what a narration waits for, several interpretations at once is the next step
   for an endpoint that allows it.
-- **Offer the Phonon patch upstream** (gradium-ai/xn-ptts): `tools/phonon-word-timing.patch`
-  adds `ptts_speak_aligned`. Accepted, the application would stop carrying a patch against a
-  pinned commit.
 - **A whole paper narrated and listened to** (`status.md` item 94). Narrate `nbag025.pdf` with the
   maths model working, play it from the file, and listen to the M4B on another device. Things
-  to watch: the time (alignment was most of it on two pages), a seek to a long passage (decoding
+  to watch: the time (alignment, by MFA then, was most of it on two pages), a seek to a long passage (decoding
   takes about a sixteenth of its length), and whether Stop and a second start pick up from the
   cache as intended.
 - **An equation block too tall for the formula model** (`status.md` item 89). Heron groups
@@ -285,7 +292,8 @@ In rough priority order:
   interpreted 206 of 208 maths passages (the local model 186) in 556 s, for about US$2.84. Still to
   do: listen to it; the Settings dialogue's Test button with a key; whether caching the shared
   instructions lowers the cost; and whether low effort for equations does as well as medium.
-- **Heron with maths interpretation, end to end.** ADR-0008 compared the layout models without an
+- **PP-DocLayoutV4 with maths interpretation, end to end.** The paper listened to for `status.md`
+  item 151 was read under Heron. ADR-0008 and ADR-0020 compared the layout models without an
   LLM endpoint. Run a maths-heavy paper with the interpreter and compare what is sent and read.
 - **Start-up on the laptop** (`status.md` item 61 gives about 14 s before the window appears
   there). Not reproducible on the reference machine: its window opens 1.0 s after the process
@@ -304,7 +312,7 @@ In rough priority order:
 
 - **The rest of issue #97** (`status.md` items 128, 129). Item 3, maths set in mathabx: the
   fonts' glyphs come out under the T1 encoding's names ("“" for "=", "p…q" for brackets), and
-  the letters among them cannot be told from real letters without each glyph's font. Ask
+  the letters among them cannot be told from real letters without each glyph's font.
   RailReaderCore 0.95.0 now maps the mathabx glyphs itself (RailReaderCore#230; `status.md` item
   131); the spaces lost around "=" on a line holding a fraction remain. Items 6 and 7 (formula model past its token limit, unbalanced braces) already
   fail safely with a passage warning and the image; 6 is the tall-block work above. 2104.03696
@@ -348,14 +356,17 @@ ready. The preparing card covers the case that mattered (a start that has to wai
 
 ## Decisions needed from you
 
-1. **Spoken maths, after the prompt change** (`status.md` items 82 and 135). The reader chose
-   plain language first, with notation spoken as words where the model is unsure or where a
-   symbol recurs, and shorter answers. The notation share allowed now follows the passage's own
-   share of symbols, measured against blind judges' verdicts but not listened to. Run it against
-   the model (`rail-narrator-mathbench --only …`) and listen; adjust `PassageMargin`,
-   `MaxNotationShareAnyPassage` and the length cap from what is heard.
+None open.
 
 ## Decided
+
+- **Maths is read as it is now** (decided by the maintainer, 11 December 2026; was open
+  decision 1). Prompt `math-interpret/8` and its validator (`status.md` items 135 and 151):
+  plain language first for a listener with the page at hand, notation spoken as words only where
+  it helps, the share of notation allowed following the passage's own, an answer at most half as
+  long again as a reading of the notation. The operator listened to a real paper under it and
+  judged it good. `PassageMargin`, `MaxNotationShareAnyPassage` and the length cap stay as they
+  are; change them only for something heard, and bump `MathInterpretationPrompt.Version` with them.
 
 - **The default maths endpoint is a hosted one: Claude or OpenAI** (decided by the maintainer,
   30 November 2026; was open decision 2). The application's defaults and its set-up window
