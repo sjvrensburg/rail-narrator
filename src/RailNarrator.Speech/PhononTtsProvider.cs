@@ -11,6 +11,11 @@ namespace RailNarrator.Speech;
 /// <param name="DefaultVoice">Spoken when the voice asked for is not installed.</param>
 /// <param name="Threads">CPU threads. 4 was as fast as 8 on the i7-12700H (ADR-0009).</param>
 /// <param name="Seed">Sampling seed, the runtime's own default. Phonon samples noise per frame.</param>
+/// <param name="LoadDirectory">
+/// The folder the library opens, when not <paramref name="ModelDirectory"/>: the model's files and
+/// voices with the reader's added ones, as links (ADR-0022, <c>PhononVoiceFolder</c>). The revision,
+/// which keys cached audio, is still taken from <paramref name="ModelDirectory"/>.
+/// </param>
 public sealed record PhononProviderSettings(
     string LibraryPath,
     string ModelDirectory,
@@ -18,7 +23,12 @@ public sealed record PhononProviderSettings(
     int Threads = 4,
     ulong Seed = 4242424242424242,
     bool TrimLeadingSilence = true,
-    float SilenceThreshold = 0.005f);
+    float SilenceThreshold = 0.005f,
+    string? LoadDirectory = null)
+{
+    /// <summary>The folder given to <c>ptts_new</c>.</summary>
+    public string OpenDirectory => LoadDirectory ?? ModelDirectory;
+}
 
 /// <summary>
 /// Phonon (Gradium's phonon-31m-en), in process through Gradium's own runtime: the engine a release
@@ -206,17 +216,15 @@ public sealed class PhononTtsProvider : ITtsProvider
             if (Environment.GetEnvironmentVariable("RAYON_NUM_THREADS") is null)
                 Native.SetEnv("RAYON_NUM_THREADS", Math.Max(1, _settings.Threads).ToString());
             var native = new Native(_settings.LibraryPath);
-            nint handle = native.New(_settings.ModelDirectory, "en");
+            nint handle = native.New(_settings.OpenDirectory, "en");
             if (handle == 0) return $"Phonon could not load its model: {native.LastError(0) ?? "no reason given"}.";
 
             var names = native.Voices(handle);
-            var info = ReadVoiceInfo(Path.Combine(_settings.ModelDirectory, "voices.tsv"));
+            var info = ReadVoiceInfo(Path.Combine(_settings.OpenDirectory, "voices.tsv"));
             string fallback = names.Contains(_settings.DefaultVoice) ? _settings.DefaultVoice : names.FirstOrDefault(n => n != "default") ?? "default";
             _voices = names.Where(n => n != "default" || names.Count == 1)
-                .Select(n => info.TryGetValue(n, out var v)
-                    ? new TtsVoice(n, $"{n} ({(v.Locale == "en-gb" ? "British" : "American")}, {v.Gender})", v.Locale == "en-gb" ? "en-GB" : "en-US", v.Gender, n == fallback)
-                    : new TtsVoice(n, n, "en", null, n == fallback))
-                .OrderBy(v => v.Language == "en-GB" ? 0 : 1).ThenBy(v => v.Id, StringComparer.Ordinal)
+                .Select(n => info.TryGetValue(n, out var v) ? Describe(n, v, n == fallback) : new TtsVoice(n, n, "en", null, n == fallback))
+                .OrderBy(v => v.Language == "en-GB" ? 0 : 1).ThenBy(v => v.DisplayName, StringComparer.Ordinal)
                 .ToList();
             _revision = $"phonon/{Fingerprint(_settings.LibraryPath)}/{Fingerprint(Path.Combine(_settings.ModelDirectory, "model.q8.gguf"))}";
             _native = native;
@@ -233,16 +241,35 @@ public sealed class PhononTtsProvider : ITtsProvider
     private static string Fingerprint(string path)
         => File.Exists(path) ? FileDigests.Shared.Sha256Hex(path)[..16] : "missing";
 
-    private static Dictionary<string, (string Locale, string Gender)> ReadVoiceInfo(string path)
+    /// <summary>
+    /// A line of <c>voices.tsv</c>: name, locale (<c>en-gb</c>, <c>en-us</c> or <c>en</c>), gender
+    /// (empty when not said) and, for a voice the reader added, the name they gave it (ADR-0022).
+    /// </summary>
+    public readonly record struct VoiceInfo(string Locale, string Gender, string? Label);
+
+    public static Dictionary<string, VoiceInfo> ReadVoiceInfo(string path)
     {
-        var info = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        var info = new Dictionary<string, VoiceInfo>(StringComparer.Ordinal);
         if (!File.Exists(path)) return info;
         foreach (string line in File.ReadLines(path))
         {
             var parts = line.Split('\t');
-            if (parts.Length >= 3) info[parts[0]] = (parts[1], parts[2]);
+            if (parts.Length >= 3)
+                info[parts[0]] = new VoiceInfo(parts[1], parts[2], parts.Length >= 4 && parts[3].Trim().Length > 0 ? parts[3].Trim() : null);
         }
         return info;
+    }
+
+    /// <summary>"Maeve (British, female)"; an added voice by its own name, "Studio (British, female; added)".</summary>
+    public static TtsVoice Describe(string id, VoiceInfo info, bool isDefault)
+    {
+        string accent = info.Locale switch { "en-gb" => "British", "en-us" => "American", _ => "English" };
+        string language = info.Locale switch { "en-gb" => "en-GB", "en-us" => "en-US", _ => "en" };
+        string? gender = info.Gender.Length > 0 ? info.Gender : null;
+        string about = gender is null ? accent : $"{accent}, {gender}";
+        return info.Label is { } label
+            ? new TtsVoice(id, $"{label} ({about}; added)", language, gender, isDefault)
+            : new TtsVoice(id, $"{id} ({about})", language, gender, isDefault);
     }
 
     // ---- speaking ----------------------------------------------------------------------------------

@@ -101,6 +101,13 @@ Everything can also be done one piece at a time: models from the *Models and end
 voice in *Settings* ▸ *Speech* and the language model in *Settings* ▸ *Maths*. A change made there
 applies after a restart, which the app offers.
 
+**A voice of your own.** A voice you make in [Gradium Studio](https://studio.gradium.ai/) (the
+company behind Phonon) can be added to Phonon: download it there (a `.safetensors` file), then
+drop it on the window, or choose it in *Settings* ▸ *Speech* ▸ *Voices you added to Phonon*, give it
+a name, and *Add voice*. Rail Narrator checks that it is a voice made for the model it carries, has
+Phonon speak a sentence in it, keeps a copy on your computer, and lists it in the toolbar after a
+restart. Add only a voice made from a recording you have the right to use.
+
 **A speech server instead of a model on this computer.** Any server that answers OpenAI's
 `/v1/audio/speech` can be the voice: OpenAI itself, or one on your own machine or network. In
 *Settings* ▸ *Speech*, choose *Speech server (OpenAI's speech route)*, then under the advanced
@@ -154,6 +161,8 @@ computer, and what one paper cost.
 ```bash
 rail-narrator narrate paper.pdf        # prepares paper.narration beside the PDF
 rail-narrator export paper.pdf         # writes paper.m4b, an audiobook with chapters
+rail-narrator voice add my-voice.safetensors --name "My voice" --accent british   # a voice from Gradium Studio
+rail-narrator voice list               # the voices you added; voice remove NAME removes one
 ```
 
 On Windows, use `rail-narrator-cli.exe` in place of `rail-narrator`. Exporting an audiobook
@@ -165,7 +174,7 @@ needs [ffmpeg](https://ffmpeg.org/), which you install yourself (`sudo apt insta
 | | Linux | Windows |
 |---|---|---|
 | Settings | `~/.config/rail-narrator` | `%APPDATA%\rail-narrator` |
-| Models, notes, reading positions | `~/.local/share/rail-narrator` | `%LOCALAPPDATA%\rail-narrator` |
+| Models, notes, reading positions, voices you added | `~/.local/share/rail-narrator` | `%LOCALAPPDATA%\rail-narrator` |
 | Caches (safe to delete) | `~/.cache/rail-narrator` | `%LOCALAPPDATA%\rail-narrator\cache` |
 
 Your PDFs are never changed. Highlights and notes are kept separately, by the PDF's content, and

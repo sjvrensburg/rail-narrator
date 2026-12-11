@@ -4,7 +4,7 @@ namespace RailNarrator.Cli;
 
 internal static class Program
 {
-    /// <summary>Runs <c>narrate</c> or <c>export</c>, exactly as <c>rail-narrator narrate</c> does on Linux.</summary>
+    /// <summary>Runs <c>narrate</c>, <c>export</c> or <c>voice</c>, exactly as <c>rail-narrator narrate</c> does on Linux.</summary>
     public static int Main(string[] args)
     {
         if (!HeadlessNarration.IsCommand(args))

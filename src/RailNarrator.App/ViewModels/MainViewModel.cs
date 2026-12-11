@@ -2134,7 +2134,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// </summary>
     public bool IsPickerOpen => Volatile.Read(ref _pickersOpen) > 0;
 
-    private async Task<T> InPicker<T>(Task<T> picker)
+    internal async Task<T> InPicker<T>(Task<T> picker)
     {
         Interlocked.Increment(ref _pickersOpen);
         try { return await picker; }
@@ -2778,9 +2778,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 : $"Ready. {plan.SegmentCount} passage{(plan.SegmentCount == 1 ? "" : "s")} to read.";
             if (saved is not null)
             {
-                StatusMessage += $" Playing the narration saved with the document ({saved.VoiceDescription}).";
+                string recordedIn = string.IsNullOrEmpty(saved.Manifest.VoiceId) ? saved.VoiceDescription
+                    : $"{AddedVoices.NameOf(saved.Manifest.VoiceId)}, {saved.Manifest.ProviderId}";
+                StatusMessage += $" Playing the narration saved with the document ({recordedIn}).";
                 Notes.Add($"Playing the narration saved with the document: {saved.Manifest.Passages} passages, " +
-                          $"{HeadlessNarration.Minutes(saved.Manifest.Seconds)}, voice {saved.VoiceDescription}. " +
+                          $"{HeadlessNarration.Minutes(saved.Manifest.Seconds)}, voice {recordedIn}. " +
                           "No language model or speech engine is used; choosing another voice goes back to live speech. " +
                           "File ▸ Reload without the saved narration reads the pages again.");
             }

@@ -214,26 +214,31 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnFileDrop);
     }
 
-    /// <summary>The first local PDF among the dragged items, or null.</summary>
-    private static string? DraggedPdf(DragEventArgs e)
+    /// <summary>The first local PDF, else the first voice file (ADR-0022), among the dragged items, or null.</summary>
+    private static string? DraggedFile(DragEventArgs e)
     {
         var files = e.DataTransfer.TryGetFiles();
         if (files is null) return null;
+        string? voice = null;
         foreach (var file in files)
         {
-            if (file.TryGetLocalPath() is { } path
-                && string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)
-                && File.Exists(path))
-                return path;
+            if (file.TryGetLocalPath() is not { } path || !File.Exists(path)) continue;
+            if (IsExtension(path, ".pdf")) return path;
+            if (IsExtension(path, ".safetensors")) voice ??= path;
         }
-        return null;
+        return voice;
     }
+
+    private static bool IsExtension(string path, string extension)
+        => string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase);
 
     private void OnFileDragOver(object? sender, DragEventArgs e)
     {
-        string? path = DraggedPdf(e);
+        string? path = DraggedFile(e);
         e.DragEffects = path is null ? DragDropEffects.None : DragDropEffects.Copy;
-        DropHintText.Text = path is null ? "" : $"Drop to open {Path.GetFileName(path)}";
+        DropHintText.Text = path is null ? ""
+            : IsExtension(path, ".safetensors") ? $"Drop to add {Path.GetFileName(path)} as a voice"
+            : $"Drop to open {Path.GetFileName(path)}";
         DropHint.IsVisible = path is not null;
         e.Handled = true;
     }
@@ -242,12 +247,17 @@ public partial class MainWindow : Window
     {
         DropHint.IsVisible = false;
         e.Handled = true;
-        if (DraggedPdf(e) is not { } path)
+        if (DraggedFile(e) is not { } path)
         {
-            _viewModel.Status("Only a PDF file on this computer can be opened.");
+            _viewModel.Status("Only a PDF, or a voice made in Gradium Studio, can be dropped here.");
             return;
         }
         Activate();
+        if (IsExtension(path, ".safetensors"))
+        {
+            ShowSettings("Speech", settings => settings.BeginAddVoice(path));
+            return;
+        }
         _viewModel.RunObserved(_viewModel.LoadDocumentAsync(path), "Could not open the dropped file");
     }
 
@@ -449,9 +459,20 @@ public partial class MainWindow : Window
     /// a highlight change can be watched on the page while it is made.
     /// </summary>
     /// <param name="page">The page to show by its name ("Maths", "Speech"), or null for the one it is on.</param>
-    private void ShowSettings(string? page)
+    private void ShowSettings(string? page) => ShowSettings(page, null);
+
+    /// <summary>As <see cref="ShowSettings(string?)"/>, then hands the dialogue's view model to <paramref name="then"/>.</summary>
+    /// <param name="page">The page to show.</param>
+    /// <param name="then">Run on the dialogue's view model once it is shown (a dropped voice file is taken in).</param>
+    private void ShowSettings(string? page, Action<SettingsViewModel>? then)
     {
-        if (_settingsWindow is { } open) { open.ShowPage(page); open.Activate(); return; }
+        if (_settingsWindow is { } open)
+        {
+            open.ShowPage(page);
+            open.Activate();
+            if (open.DataContext is SettingsViewModel shown) then?.Invoke(shown);
+            return;
+        }
         var settings = new SettingsViewModel(_viewModel);
         var window = new SettingsWindow(settings) { FontSize = FontSize };
         window.ShowPage(page);
@@ -463,6 +484,7 @@ public partial class MainWindow : Window
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
         window.Show(this);
+        then?.Invoke(settings);
     }
 
     /// <summary>Closes (saving the position) and starts again with the same document.</summary>
