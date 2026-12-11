@@ -1,6 +1,6 @@
 # Next steps and open decisions
 
-Handover note, 11 December 2026. Merged since 0.1.18 and not yet released: where the line being
+Handover note, 11 December 2026, released as 0.1.19 (`docs/releases/v0.1.19.md`): where the line being
 read sits is the reader's setting (Settings ▸ Reading, `feat/reading-line`, PR #139; `status.md`,
 "Where the line being read sits"), and the three demo films and the tools that record them
 (`chore/demo-recording`, PRs #139 and #140); and voices the reader adds to Phonon from Gradium
