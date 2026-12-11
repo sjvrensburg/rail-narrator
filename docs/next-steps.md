@@ -1,6 +1,10 @@
 # Next steps and open decisions
 
-Handover note, 11 December 2026, released as 0.1.19 (`docs/releases/v0.1.19.md`): where the line being
+Handover note, 11 December 2026, released as 0.1.20 (`docs/releases/v0.1.20.md`): Phonon's runtime
+built from xn-ptts v0.8.4 (`chore/phonon-0.8.4`, PR #144; ADR-0009, *Runtime upgrades*; `status.md`
+item 153), which removes the click at the start of each passage.
+
+Released as 0.1.19 earlier the same day (`docs/releases/v0.1.19.md`): where the line being
 read sits is the reader's setting (Settings ▸ Reading, `feat/reading-line`, PR #139; `status.md`,
 "Where the line being read sits"), and the three demo films and the tools that record them
 (`chore/demo-recording`, PRs #139 and #140); and voices the reader adds to Phonon from Gradium
