@@ -328,7 +328,7 @@ public sealed class PhononTtsProvider : ITtsProvider
         public double TotalMs;
     }
 
-    /// <summary>The C library's entry points (ptts.h of xn-ptts v0.7.1), loaded from its path.</summary>
+    /// <summary>The C library's entry points (ptts.h of xn-ptts v0.8.4; the same at v0.7.1), loaded from its path.</summary>
     private sealed unsafe class Native
     {
         private readonly delegate* unmanaged[Cdecl]<byte*, uint, byte*, nint> _new;

@@ -3013,3 +3013,13 @@ threads meeting.
      the voice setting going back to the default. *Not verified:* Windows (the copy fallback
      only with a stand-in in tests), a drop on the window, a voice that names no model or an
      `emb` voice in the library, and how a Studio voice sounds over a paper.
+153. **Phonon's runtime at v0.8.4** (ADR-0009, *Runtime upgrades*; `chore/phonon-0.8.4`, 11 December
+     2026). `tools/setup-phonon.sh`, and with it every package, builds Gradium's library from
+     xn-ptts v0.8.4 (commit `c1a88c1a`) in place of v0.7.1; the model and voices are unchanged, and
+     so are the calls made. *Measured* on the paper `dang_ullah_2022.pdf`: the burst the decoder
+     left at the start of each clip, in all 40 of its longest passages at v0.7.1, in none at
+     v0.8.4; the whole paper narrated with each library in the same time, 458 of 477 passages
+     word-timed with each. The opt-in Phonon tests, the added-voice test and the smoke tool's
+     whole chain pass against the new library. Audio cached with v0.7.1 is synthesised again once.
+     *Not verified:* the fix for a text ending in `)`, `;` or `:` (no run-on was seen with either
+     library), listening at length, and the library built on Windows (CI builds it).

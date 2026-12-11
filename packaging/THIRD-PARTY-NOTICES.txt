@@ -27,14 +27,13 @@ Bundled code
   Inter typeface                                      SIL Open Font License 1.1
   Lucide icons                                        ISC
   PortAudio v19.7.0 (Windows: portaudio.dll)          MIT-style (licenses/portaudio.txt)
-  Phonon runtime: Gradium's xn-ptts v0.7.1            MIT OR Apache-2.0
+  Phonon runtime: Gradium's xn-ptts v0.8.4            MIT OR Apache-2.0
     (libptts_ffi.so / ptts_ffi.dll)
-    It links about 300 Rust crates, all under permissive licences (MIT, Apache-2.0, BSD,
-    ISC, Zlib, Unicode-3.0 and similar) except two under MPL-2.0, used unmodified:
-    colored 3.1.1 and option-ext 0.2.0. Their source is at https://crates.io/crates/colored
-    and https://crates.io/crates/option-ext. The library's sources and its exact
-    dependency versions are xn-ptts at commit 5f9522b3e245846d312caaeb460d3dcae5d1a991
-    (https://github.com/gradium-ai/xn-ptts), built as published.
+    It links about 130 Rust crates, all under permissive licences (MIT, Apache-2.0,
+    BSD-2-Clause, BSL-1.0, Zlib, Unlicense, Unicode-3.0), most offered under more than one.
+    The library's sources and its exact dependency versions are xn-ptts at commit
+    c1a88c1a00ca6c8ab4bbf9fd103c179a60d1748b (https://github.com/gradium-ai/xn-ptts), built
+    as published.
   The .NET runtime                                    MIT
 
 Bundled data

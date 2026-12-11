@@ -19,7 +19,8 @@ ZONOS3 is unchanged.
   voice, the voice in use is kept.
 - **Installing.** Nothing is downloaded or built by the application. `tools/setup-phonon.sh`:
   1. builds the library from the v0.7.1 tag, refusing to build if the tag no longer points at
-     commit `5f9522b3`;
+     commit `5f9522b3` (v0.8.4, commit `c1a88c1a`, since 11 December 2026: see *Runtime
+     upgrades*);
   2. downloads the model at the revision that release pins (`92741c5b`);
   3. downloads the 25 British and American English voices of `gradium/phonon-voices` (`da6c9ec0`),
      each file checked against its SHA-256.
@@ -83,6 +84,33 @@ copied settings:
 - MFA timed 9 of the first 11 passages word by word. The other two (the front matter, with a DOI,
   and one more) fell back to whole-passage highlighting;
 - the screen showed the word highlight and the camera following on passage 3.
+
+## Runtime upgrades
+
+- **v0.8.4 (11 December 2026, `chore/phonon-0.8.4`), from v0.7.1.** The calls Rail Narrator makes
+  are unchanged (`ptts.h` and `src/lib.rs` compared at both tags; v0.8 adds speech to text,
+  `ptts_stt_*`, which is not used, and drops the zh, da and tr language codes); so are the voice
+  loader and the model and voices pinned here, which Gradium has since changed only by adding
+  voices in other languages. Two of its fixes concern what Rail Narrator reads: each chunk's
+  audio fades in over 20 ms, which removes a click the decoder made at the start of every chunk
+  (xn-ptts#372), and a text ending in `)`, `;` or `:` ends on a full stop, where the model sometimes
+  went on talking past it (xn-ptts#432). Measured on the i7-12700H:
+  - the 40 longest passages of a 12-page paper (`dang_ullah_2022.pdf`), synthesised with each
+    library and nothing trimmed: the first 20 ms of every one of the 40 clips held a burst above
+    0.005 at v0.7.1, of none at v0.8.4; short bursts standing alone between silences fell from
+    121 to 65 (the rest are in the speech);
+  - a six-sentence passage synthesised with eight seeds: 24 such bursts at v0.7.1, none at v0.8.4;
+  - the whole paper narrated with each library (`rail-narrator narrate`, no maths model): 477
+    passages, 76 and 75 min, 458 word-timed with each, the same time to narrate (352 and 354 s);
+    each passage within a few per cent of its length at v0.7.1;
+  - texts ending in `)`, `:` and `;` against the same text ending in a full stop, eight seeds each:
+    no run-on with either library, so the fix is not observed here; Whisper large-v3 heard each
+    v0.8.4 clip say its text and nothing after it.
+
+  The library is a new file, so the cache key's revision changes and audio cached with v0.7.1 is
+  synthesised again once (narrations saved with a document keep theirs). It links about 130 Rust
+  crates (Gradium's speech-to-text crate and an FFT among the new ones), none under MPL-2.0; the
+  library grew from 11.6 to 15.1 MB.
 
 ## Alternatives considered
 
