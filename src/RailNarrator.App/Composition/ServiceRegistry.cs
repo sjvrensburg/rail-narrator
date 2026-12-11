@@ -128,6 +128,12 @@ public sealed class ServiceRegistry : IAsyncDisposable
     public MathInterpretationResolver? MathResolver { get; init; }
     public required IReadOnlyList<string> StartupNotes { get; init; }
 
+    /// <summary>
+    /// The ids of the voices the reader had added when Phonon was built (ADR-0022): added or
+    /// removed since, a voice is listed after a restart, which the Settings dialogue offers.
+    /// </summary>
+    public IReadOnlyList<string> AddedVoicesAtStart { get; init; } = [];
+
     /// <summary>"PP-DocLayoutV4 (PP-DocLayoutV4-int8.onnx)" from a backend's analyzer id.</summary>
     private static string LayoutModelName(string analyzerId)
     {
@@ -165,12 +171,17 @@ public sealed class ServiceRegistry : IAsyncDisposable
         var registry = new SpeechProviderRegistry();
         SidecarManager? sidecar = null;
 
-        // Phonon (ADR-0009), registered when its runtime and model are installed.
+        // Phonon (ADR-0009), registered when its runtime and model are installed; with the voices the
+        // reader added (ADR-0022), through a folder that holds them beside the model's.
         var (phononLibrary, phononModel) = PhononPaths(settings);
+        var addedVoices = new AddedVoiceStore();
+        IReadOnlyList<string> addedVoiceIds = [];
         if (PhononTtsProvider.IsInstalled(phononLibrary, phononModel))
         {
+            string open = AddedVoices.FolderToOpen(phononModel, addedVoices, notes);
+            if (open != phononModel) addedVoiceIds = addedVoices.Load().Select(v => v.Id).ToList();
             registry.Register(new PhononTtsProvider(new PhononProviderSettings(
-                phononLibrary, phononModel, Threads: settings.PhononThreads)));
+                phononLibrary, phononModel, Threads: settings.PhononThreads, LoadDirectory: open)));
         }
         else if (settings.SpeechProviderId == PhononTtsProvider.Id)
         {
@@ -414,6 +425,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
             Aligner = aligner,
             SegmentResolver = segmentResolver,
             StartupNotes = notes,
+            AddedVoicesAtStart = addedVoiceIds,
             LayoutSummary = backend.Capabilities.Classes.Count > 0
                 ? $"{LayoutModelName(backend.AnalyzerId)} on {backend.ResolvedDevice.Description}"
                 : "model-free (no layout model)",

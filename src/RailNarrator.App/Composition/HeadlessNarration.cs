@@ -30,13 +30,15 @@ public static class HeadlessNarration
         "narrate: interprets the maths, speaks every passage and times its words, and saves the result beside\n" +
         "         the document, where Rail Narrator plays it with no language model and no speech engine.\n" +
         "         It stops if the maths model cannot be asked, unless --allow-uninterpreted is given.\n" +
-        "export:  writes a saved narration as an M4B audiobook with a chapter at each heading (needs ffmpeg).";
+        "export:  writes a saved narration as an M4B audiobook with a chapter at each heading (needs ffmpeg).\n" +
+        HeadlessVoices.Usage;
 
-    public static bool IsCommand(string[] args) => args.Length > 0 && args[0] is "narrate" or "export";
+    public static bool IsCommand(string[] args) => args.Length > 0 && args[0] is "narrate" or "export" or "voice";
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors, CancellationToken ct = default)
     {
         string command = args[0];
+        if (command == "voice") return await HeadlessVoices.RunAsync(args, output, errors, ct).ConfigureAwait(false);
         if (!TryParse(args, out var parsed, out string? parseError))
         {
             errors.WriteLine(parseError is null ? Usage : parseError + "\n" + Usage);

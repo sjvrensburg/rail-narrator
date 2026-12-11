@@ -3,8 +3,9 @@
 Handover note, 11 December 2026. Merged since 0.1.18 and not yet released: where the line being
 read sits is the reader's setting (Settings ▸ Reading, `feat/reading-line`, PR #139; `status.md`,
 "Where the line being read sits"), and the three demo films and the tools that record them
-(`chore/demo-recording`, PRs #139 and #140). The way maths is read now (prompt v8) is settled:
-see Decided.
+(`chore/demo-recording`, PRs #139 and #140); and voices the reader adds to Phonon from Gradium
+Studio (ADR-0022, `feat/added-voices`, `status.md` item 152). The way maths is read now (prompt v8)
+is settled: see Decided.
 
 Released as 0.1.18 on 9 December 2026 (`docs/releases/v0.1.18.md`): spoken maths written for a
 casual listener with the page at hand (prompt `math-interpret/8`, PR #135, `status.md` item 151).
@@ -15,9 +16,9 @@ removed and a release that reads aloud as installed (ADR-0019, `status.md` item 
 item 148, `feat/pp-doclayout-v4`), then a passage of maths said in other words followed on the
 page (ADR-0021, `status.md` item 149, `feat/follow-paraphrase`), and words split at a line end no
 longer read with a dash in them (`status.md` item 150, `fix/line-end-hyphens`). It builds with 0
-warnings; on 11 December 2026 the test runner reported 1281 passed and 21 skipped.
-`status.md` gives 1278 passing and 24 opt-in, because it
-counts as opt-in the three tests of Phonon that return early
+warnings; on 11 December 2026, with added voices (`feat/added-voices`), the test runner reported
+1306 passed and 21 skipped. `status.md` gives 1302 passing and 25 opt-in, because it
+counts as opt-in the four tests of Phonon that return early
 without an install and so report as passed. What is verified, and how it was measured, is in `status.md`. How to run the real models,
 the GUI and the audio path on a new machine is in `testing-real-world.md`.
 
@@ -80,6 +81,13 @@ Since PR #10:
   settle it.
 
 ## Recently landed
+
+- **Voices the reader adds to Phonon** (ADR-0022, `feat/added-voices`, `status.md` item 152): a
+  voice made in Gradium Studio added from Settings ▸ Speech, a drop on the window or
+  `rail-narrator voice add`, checked, tried in the library, kept in the reader's data and listed
+  after a restart. The library reads voices only from the model's folder, so a folder of links
+  stands in until gradium-ai/xn-ptts#441 is answered. Still to do: add one on Windows, drop one
+  on the window, and listen to a Studio voice over a paper.
 
 - **Stop and Play keep the synthesis ahead; model digests and the speech cache** (`status.md`
   item 141): no passage begun again after Stop and Play, model files not hashed at every launch,

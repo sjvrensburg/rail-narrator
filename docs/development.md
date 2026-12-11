@@ -132,7 +132,7 @@ The Linux archive is an FHS-shaped tree (`usr/bin`, `usr/lib/rail-narrator`,
 `MimeType=application/pdf`, and `NATIVE-DEPENDENCIES.txt`. On Windows (Git Bash, with CMake, MSVC
 and cargo) `build-windows.sh` also builds PortAudio v19.7.0 from a pinned commit and Phonon's
 `ptts_ffi.dll`; on Linux it cross-publishes the .NET part only. The Windows folder holds
-`rail-narrator.exe` and `rail-narrator-cli.exe`, the console program for `narrate` and `export`,
+`rail-narrator.exe` and `rail-narrator-cli.exe`, the console program for `narrate`, `export` and `voice`,
 which a GUI executable cannot serve on Windows. `.github/workflows/windows.yml` builds, tests and
 packages on a Windows runner for every pull request.
 

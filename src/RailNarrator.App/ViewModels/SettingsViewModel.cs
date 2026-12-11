@@ -305,7 +305,12 @@ public sealed class SettingsViewModel : ViewModelBase
         _services.Settings.Flush();   // a preference the window is still saving
         _s = _services.Settings.Load();
         _startupEngine = EngineSignature(_services.CurrentSettings);
-        _restartPending = EngineSignature(_s) != _startupEngine;
+        _restartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
+        ShowAddedVoices();
+        NewVoiceAccent = VoiceAccents[0];
+        NewVoiceGender = VoiceGenders[0];
+        AddVoice = new RelayCommand(AddVoiceAsync, () => NewVoiceFile is not null && !AddingVoice,
+            ex => SetVoiceMessage($"The voice could not be added: {ex.Message}", problem: true));
 
         MathEndpoint = new EndpointSettingsViewModel(_s.MathLlmProvider, _s.MathLlmBaseUrl, _s.MathLlmModel, _s.MathLlmApiKeyEnvVar, _s.MathLlmApiKey, Save,
             (s, v) => s with { MathLlmProvider = v }, (s, v) => s with { MathLlmBaseUrl = v }, (s, v) => s with { MathLlmModel = v },
@@ -540,6 +545,150 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
+    // ---- Voices you added to Phonon (ADR-0022): after a restart --------------------------------
+
+    private readonly AddedVoiceStore _addedVoiceStore = new();
+    private string? _newVoiceFile;
+    private string _newVoiceName = "";
+    private SettingOption<string>? _newVoiceAccent;
+    private SettingOption<string>? _newVoiceGender;
+    private string? _voiceMessage;
+    private bool _voiceMessageIsProblem;
+    private bool _addingVoice;
+
+    /// <summary>A voice the reader added, as the list shows it.</summary>
+    public sealed record AddedVoiceRow(AddedVoice Voice, string Title, string Detail, RelayCommand Remove);
+
+    public ObservableCollection<AddedVoiceRow> AddedVoices { get; } = [];
+
+    public bool HasAddedVoices => AddedVoices.Count > 0;
+
+    public IReadOnlyList<SettingOption<string>> VoiceAccents { get; } =
+    [
+        new("en-gb", "British"),
+        new("en-us", "American"),
+        new("en", "Other English"),
+    ];
+
+    /// <summary>"" for a voice whose gender the reader does not give.</summary>
+    public IReadOnlyList<SettingOption<string>> VoiceGenders { get; } =
+    [
+        new("", "Not said"),
+        new("female", "Female"),
+        new("male", "Male"),
+    ];
+
+    /// <summary>The voice file chosen or dropped, not yet added.</summary>
+    public string? NewVoiceFile
+    {
+        get => _newVoiceFile;
+        private set
+        {
+            if (!Set(ref _newVoiceFile, value)) return;
+            OnPropertyChanged(nameof(NewVoiceFileName));
+            AddVoice.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string NewVoiceFileName => _newVoiceFile is null ? "No file chosen" : Path.GetFileName(_newVoiceFile);
+
+    public string NewVoiceName { get => _newVoiceName; set => Set(ref _newVoiceName, value ?? ""); }
+
+    public SettingOption<string>? NewVoiceAccent { get => _newVoiceAccent; set => Set(ref _newVoiceAccent, value); }
+
+    public SettingOption<string>? NewVoiceGender { get => _newVoiceGender; set => Set(ref _newVoiceGender, value); }
+
+    /// <summary>What the last attempt came to, or a reason the file was refused.</summary>
+    public string? VoiceMessage { get => _voiceMessage; private set => Set(ref _voiceMessage, value); }
+
+    public bool VoiceMessageIsProblem { get => _voiceMessageIsProblem; private set => Set(ref _voiceMessageIsProblem, value); }
+
+    public bool AddingVoice
+    {
+        get => _addingVoice;
+        private set
+        {
+            if (Set(ref _addingVoice, value)) AddVoice.RaiseCanExecuteChanged();
+        }
+    }
+
+    public RelayCommand AddVoice { get; }
+
+    /// <summary>Takes <paramref name="path"/> (chosen in the dialogue or dropped on the window) as the voice to add, with a name suggested.</summary>
+    public void BeginAddVoice(string path)
+    {
+        NewVoiceFile = path;
+        if (NewVoiceName.Trim().Length == 0 || AddedVoices.Any(v => v.Voice.Name == NewVoiceName.Trim()))
+            NewVoiceName = Composition.AddedVoices.SuggestName(_addedVoiceStore);
+        SetVoiceMessage(null, problem: false);
+    }
+
+    /// <summary>A file dialogue opened from this window, held as the main window's are (its keys wait while it is up).</summary>
+    public Task<T> InPicker<T>(Task<T> picker) => _main.InPicker(picker);
+
+    public void BeginAddVoiceFailed(string message) => SetVoiceMessage(message, problem: true);
+
+    private async Task AddVoiceAsync()
+    {
+        if (NewVoiceFile is not { } file) return;
+        AddingVoice = true;
+        SetVoiceMessage("Checking the file and trying it in Phonon…", problem: false);
+        try
+        {
+            string? gender = NewVoiceGender?.Value is { Length: > 0 } g ? g : null;
+            var outcome = await Composition.AddedVoices.AddAsync(file, NewVoiceName, NewVoiceAccent?.Value ?? "en", gender,
+                _services.CurrentSettings, _addedVoiceStore);
+            if (outcome.Voice is not { } voice)
+            {
+                SetVoiceMessage(outcome.Problem, problem: true);
+                return;
+            }
+            NewVoiceFile = null;
+            NewVoiceName = "";
+            ShowAddedVoices();
+            SetVoiceMessage(string.Join(" ", [$"Added {voice.Name}. Restart to choose it in the toolbar.", .. outcome.Notes]), problem: false);
+        }
+        finally { AddingVoice = false; }
+    }
+
+    private void RemoveAddedVoice(AddedVoice voice)
+    {
+        try { _addedVoiceStore.Remove(voice.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetVoiceMessage($"{voice.Name} could not be removed: {ex.Message}", problem: true);
+            return;
+        }
+        // The voice in use goes back to the default rather than being asked for and missing.
+        if (_s.PhononVoiceId == voice.Id) Write(s => s with { PhononVoiceId = null });
+        ShowAddedVoices();
+        SetVoiceMessage($"Removed {voice.Name}.", problem: false);
+    }
+
+    private void ShowAddedVoices()
+    {
+        AddedVoices.Clear();
+        foreach (var v in _addedVoiceStore.Load())
+        {
+            string about = AddedVoice.AccentName(v.Accent) + (v.Gender is null ? "" : ", " + v.Gender);
+            AddedVoices.Add(new AddedVoiceRow(v, $"{v.Name} ({about})", $"From {v.SourceFileName}, added {v.Added.ToLocalTime():d MMMM yyyy}",
+                new RelayCommand(() => RemoveAddedVoice(v))));
+        }
+        OnPropertyChanged(nameof(HasAddedVoices));
+        RestartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
+    }
+
+    /// <summary>The voices added now are not the ones Phonon was built with: listed after a restart.</summary>
+    private bool VoicesChangedSinceStart()
+        => !_addedVoiceStore.Load().Select(v => v.Id).Order(StringComparer.Ordinal)
+            .SequenceEqual(_services.AddedVoicesAtStart.Order(StringComparer.Ordinal));
+
+    private void SetVoiceMessage(string? message, bool problem)
+    {
+        VoiceMessage = message;
+        VoiceMessageIsProblem = problem && message is not null;
+    }
+
     // ---- Between passages: any engine, after a restart ----------------------------------------
 
     /// <summary>What the engine that will speak gets until the reader chooses (chosen as at start-up, fallback included).</summary>
@@ -733,7 +882,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private void Save(Func<RailNarratorSettings, RailNarratorSettings> update)
     {
         if (!Write(update)) return;
-        RestartPending = EngineSignature(_s) != _startupEngine;
+        RestartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
     }
 
     /// <summary>Saves a reading preference and applies it now.</summary>

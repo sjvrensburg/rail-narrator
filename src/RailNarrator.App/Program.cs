@@ -11,7 +11,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        // "narrate" and "export" run without a window, before anything of Avalonia is touched.
+        // "narrate", "export" and "voice" run without a window, before anything of Avalonia is touched.
         if (Composition.HeadlessNarration.IsCommand(args))
         {
             using var stop = new CancellationTokenSource();
