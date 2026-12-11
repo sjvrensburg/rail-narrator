@@ -82,6 +82,11 @@ Since PR #10:
 
 ## Recently landed
 
+- **Phonon's runtime at v0.8.4** (`chore/phonon-0.8.4`, `status.md` item 153, ADR-0009): no click
+  at the start of each passage, and Gradium's fix for a text ending in `)`, `;` or `:`; the model,
+  voices and calls are unchanged, and cached audio is made again once. Still to do: listen over
+  a whole paper.
+
 - **Voices the reader adds to Phonon** (ADR-0022, `feat/added-voices`, `status.md` item 152): a
   voice made in Gradium Studio added from Settings ▸ Speech, a drop on the window or
   `rail-narrator voice add`, checked, tried in the library, kept in the reader's data and listed

@@ -13,7 +13,7 @@ namespace RailNarrator.Infrastructure;
 /// <remarks>
 /// The header is parsed here so that a file is refused, with a reason a reader can act on, before
 /// it is copied or handed to Gradium's library. Only what the library itself accepts is accepted
-/// (<c>ptts::loader::voice_emb_from_vb</c> at v0.7.1): an <c>emb</c> tensor or a <c>speaker_wavs</c>
+/// (<c>ptts::loader::voice_emb_from_vb</c>, the same at v0.7.1 and v0.8.4): an <c>emb</c> tensor or a <c>speaker_wavs</c>
 /// one, of two or three dimensions; F32, which every voice Gradium publishes is.
 /// </remarks>
 /// <param name="Tensor"><see cref="SpeakerLatents"/> or <see cref="Embedding"/>.</param>
