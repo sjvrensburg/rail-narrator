@@ -18,7 +18,7 @@ take() {
   step scroll;     ptr_to 1200 600 700; wheel down ${SCROLL_NOTCHES:-9}; pause 1
   shot scrolled
   step play;       click_at ${START_X:-800} ${START_Y:-692} 900     # a click on a sentence starts reading there
-  ptr_to 1500 900 1100
+  ptr_to 1914 760 1100
   step reading;    pause $(( DURATION - 18 ))
   step end
 }

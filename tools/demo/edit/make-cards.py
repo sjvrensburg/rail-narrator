@@ -2,12 +2,12 @@
 """Title and end cards for the films, in the website's look (site/system.css, site/style.css: bone paper,
 ink, the amber accent, Instrument Serif and Inter from site/fonts), as short silent videos.
 
-    make-cards.py [OUT_DIR]     # default tools/demo/out/edit/cards; needs google-chrome and ffmpeg
+    make-cards.py [OUT_DIR [NAME ...]]   # default tools/demo/out/edit/cards, every card; needs google-chrome and ffmpeg
 
 A card is drawn by Chrome one layer at a time (the brand row, the headline, the footer) on a transparent
 page, and ffmpeg lets the layers rise in one after another. cards.json gives each card's words and length.
 """
-import html, json, os, subprocess, sys
+import json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.abspath(os.path.join(HERE, "..", "..", "..", "site"))
@@ -41,7 +41,10 @@ def run(*a):
 
 
 os.makedirs(OUT, exist_ok=True)
+only = set(sys.argv[2:])
 for name, card in json.load(open(os.path.join(HERE, "cards.json"))).items():
+    if only and name not in only:
+        continue
     pngs = []
     for layer in LAYERS:
         page, png = os.path.join(OUT, f"{name}.{layer}.html"), os.path.join(OUT, f"{name}.{layer}.png")

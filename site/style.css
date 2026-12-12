@@ -1290,3 +1290,32 @@ pre code {
   overflow: hidden;
 }
 .hero__media .frame img { width: 100%; height: auto; cursor: zoom-in; }
+
+/* ---------------------------------------------------------------------
+   The film (Watch): the reel in the site's frame, with a quiet caption
+   --------------------------------------------------------------------- */
+.film {
+  margin: 0 auto;
+  max-width: 1080px;
+}
+
+.film .media-frame {
+  box-shadow: var(--elev-paper);
+  background-color: #e3dac8; /* the film's own wallpaper, so the poster's edge never shows a seam */
+}
+
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.film figcaption {
+  margin-top: var(--space-sm);
+  font-size: var(--text-body-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+  max-width: 62ch;
+  margin-inline: auto;
+}

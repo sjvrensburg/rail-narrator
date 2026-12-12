@@ -6,6 +6,7 @@ set -u
 [ -z "${RN_DEMO_INNER:-}" ] && RN_DEMO_INNER=1 exec dbus-run-session -- "$0" "$@"
 T=$(realpath "$1"); OUT=${2:-$T/export.mp4}
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} DISPLAY=:${RN_DEMO_EXPORT_DISPLAY:-78}
+unset WAYLAND_DISPLAY ELECTRON_OZONE_PLATFORM_HINT; export XDG_SESSION_TYPE=x11
 Xvfb "$DISPLAY" -screen 0 1920x1080x24 -nolisten tcp & X=$!
 trap 'kill $X 2>/dev/null' EXIT
 sleep 1.5

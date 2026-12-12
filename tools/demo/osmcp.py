@@ -24,7 +24,8 @@ class OpenScreen:
         os.makedirs(self.profile, exist_ok=True); os.makedirs(self.image_dir, exist_ok=True)
         env = dict(os.environ, XDG_CONFIG_HOME=self.profile + "/c", XDG_DATA_HOME=self.profile + "/d",
                    XDG_CACHE_HOME=self.profile + "/s")
-        env.pop("DISPLAY", None); env.pop("WAYLAND_DISPLAY", None)
+        env.pop("DISPLAY", None); env.pop("WAYLAND_DISPLAY", None); env.pop("ELECTRON_OZONE_PLATFORM_HINT", None)
+        env["XDG_SESSION_TYPE"] = "x11"   # or OpenScreen takes the session for Wayland and asks a portal
         self.p = subprocess.Popen(
             ["dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", self.binary, "mcp"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.log, "ab"), env=env, text=True,
