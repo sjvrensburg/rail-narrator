@@ -3149,13 +3149,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         var provider = _services.SpeechProvider;
         var voices = await provider.ListVoicesAsync().ConfigureAwait(false);
+        _addedVoiceProblems = await _services.AddedVoiceProblemsAsync().ConfigureAwait(false);
         var devices = _services.AudioDevice.Enumerate()
             .Select(d => $"{d.Id}: {d.Name}{(d.IsDefault ? " (default)" : "")}").ToList();
         return (provider.ProviderId, voices, devices);
     }
 
+    /// <summary>The added voices Phonon did not take (ADR-0022), found when the voices were listed; noted once each.</summary>
+    private volatile IReadOnlyList<string> _addedVoiceProblems = [];
+
     private void ShowVoices((string? ProviderId, IReadOnlyList<TtsVoice> Voices, IReadOnlyList<string> Devices) available)
     {
+        foreach (string problem in _addedVoiceProblems)
+            if (!Notes.Contains(problem)) Notes.Add(problem);
         Voices.Clear();
         AudioDevices.Clear();
         if (available.ProviderId is null) return;

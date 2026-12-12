@@ -11,10 +11,10 @@ namespace RailNarrator.Speech;
 /// <param name="DefaultVoice">Spoken when the voice asked for is not installed.</param>
 /// <param name="Threads">CPU threads. 4 was as fast as 8 on the i7-12700H (ADR-0009).</param>
 /// <param name="Seed">Sampling seed, the runtime's own default. Phonon samples noise per frame.</param>
-/// <param name="LoadDirectory">
-/// The folder the library opens, when not <paramref name="ModelDirectory"/>: the model's files and
-/// voices with the reader's added ones, as links (ADR-0022, <c>PhononVoiceFolder</c>). The revision,
-/// which keys cached audio, is still taken from <paramref name="ModelDirectory"/>.
+/// <param name="ExtraVoices">
+/// Voices kept outside the model folder, the reader's added ones (ADR-0022): each is given to the
+/// library by file with <c>ptts_add_voice</c> once the model is open. They are no part of the
+/// revision, which keys cached audio.
 /// </param>
 public sealed record PhononProviderSettings(
     string LibraryPath,
@@ -24,11 +24,15 @@ public sealed record PhononProviderSettings(
     ulong Seed = 4242424242424242,
     bool TrimLeadingSilence = true,
     float SilenceThreshold = 0.005f,
-    string? LoadDirectory = null)
-{
-    /// <summary>The folder given to <c>ptts_new</c>.</summary>
-    public string OpenDirectory => LoadDirectory ?? ModelDirectory;
-}
+    IReadOnlyList<PhononExtraVoice>? ExtraVoices = null);
+
+/// <summary>A voice file from outside the model folder, as the library is to list it.</summary>
+/// <param name="Id">The name the library knows it by, and the voice id.</param>
+/// <param name="File">Its safetensors file, anywhere.</param>
+/// <param name="Locale">As <c>voices.tsv</c> writes it: <c>en-gb</c>, <c>en-us</c> or <c>en</c>.</param>
+/// <param name="Gender"><c>female</c>, <c>male</c>, or empty when not said.</param>
+/// <param name="Label">What the reader called it.</param>
+public sealed record PhononExtraVoice(string Id, string File, string Locale, string Gender, string Label);
 
 /// <summary>
 /// Phonon (Gradium's phonon-31m-en), in process through Gradium's own runtime: the engine a release
@@ -77,6 +81,7 @@ public sealed class PhononTtsProvider : ITtsProvider
     private nint _handle;
     private string? _initError;
     private IReadOnlyList<TtsVoice> _voices = [];
+    private Dictionary<string, (string Label, string Reason)> _refused = new(StringComparer.Ordinal);
     private string? _currentVoice;
     private string _revision = "phonon";
     private bool _disposed;
@@ -128,7 +133,10 @@ public sealed class PhononTtsProvider : ITtsProvider
         // A voice of another engine (a document last read with Kokoro restores its voice) is not an
         // error: speak in the default voice and say so.
         string voice = _voices.Any(v => v.Id == request.VoiceId) ? request.VoiceId : _settings.DefaultVoice;
-        if (voice != request.VoiceId) warnings.Add($"Phonon has no voice '{request.VoiceId}'; spoke in {voice}.");
+        if (voice != request.VoiceId)
+            warnings.Add(_refused.TryGetValue(request.VoiceId, out var why)
+                ? $"{Refusal(why)} Spoke in {voice}."
+                : $"Phonon has no voice '{request.VoiceId}'; spoke in {voice}.");
 
         float[] samples;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -156,6 +164,25 @@ public sealed class PhononTtsProvider : ITtsProvider
         for (int i = 0; i < samples.Length; i++) Pcm.WriteSample(pcm, i * stride, format.SampleFormat, samples[i]);
         return new TtsSynthesisResult(pcm, format, samples.LongLength, [], TimingProvenance.None, (long)_settings.Seed, "phonon-ptts", warnings);
     }
+
+    /// <summary>
+    /// Why a voice of <see cref="PhononProviderSettings.ExtraVoices"/> is not among the voices listed
+    /// (the library's own words for a file it refused), or null when it is, or when the model did not load.
+    /// </summary>
+    public async Task<string?> ExtraVoiceProblemAsync(string voiceId, CancellationToken ct = default)
+    {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        return _refused.TryGetValue(voiceId, out var why) ? why.Reason : null;
+    }
+
+    /// <summary>For the reader: each voice of <see cref="PhononProviderSettings.ExtraVoices"/> the library did not take, and why.</summary>
+    public async Task<IReadOnlyList<string>> ExtraVoiceProblemsAsync(CancellationToken ct = default)
+    {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        return _refused.Values.Select(Refusal).ToList();
+    }
+
+    private static string Refusal((string Label, string Reason) why) => $"The voice you added ({why.Label}) could not be loaded: {why.Reason}";
 
     public async Task<ProviderSelfTestResult> SelfTestAsync(string voiceId, CancellationToken ct = default)
     {
@@ -216,11 +243,23 @@ public sealed class PhononTtsProvider : ITtsProvider
             if (Environment.GetEnvironmentVariable("RAYON_NUM_THREADS") is null)
                 Native.SetEnv("RAYON_NUM_THREADS", Math.Max(1, _settings.Threads).ToString());
             var native = new Native(_settings.LibraryPath);
-            nint handle = native.New(_settings.OpenDirectory, "en");
+            nint handle = native.New(_settings.ModelDirectory, "en");
             if (handle == 0) return $"Phonon could not load its model: {native.LastError(0) ?? "no reason given"}.";
 
+            var info = ReadVoiceInfo(Path.Combine(_settings.ModelDirectory, "voices.tsv"));
+            var refused = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+            foreach (var extra in _settings.ExtraVoices ?? [])
+            {
+                if (!native.CanAddVoices)
+                    refused[extra.Id] = (extra.Label, "this copy of Phonon's runtime is older than the one that takes a voice from a file (xn-ptts v0.8.5). A release of Rail Narrator carries one that does; from the source code, tools/setup-phonon.sh builds it.");
+                else if (native.AddVoice(handle, extra.Id, extra.File))
+                    info[extra.Id] = new VoiceInfo(extra.Locale, extra.Gender, extra.Label);
+                else
+                    refused[extra.Id] = (extra.Label, $"{(native.LastError(handle) ?? "no reason given").TrimEnd('.')}.");
+            }
+            _refused = refused;
+            // Read after the voices are added: a block read before is no longer valid.
             var names = native.Voices(handle);
-            var info = ReadVoiceInfo(Path.Combine(_settings.OpenDirectory, "voices.tsv"));
             string fallback = names.Contains(_settings.DefaultVoice) ? _settings.DefaultVoice : names.FirstOrDefault(n => n != "default") ?? "default";
             _voices = names.Where(n => n != "default" || names.Count == 1)
                 .Select(n => info.TryGetValue(n, out var v) ? Describe(n, v, n == fallback) : new TtsVoice(n, n, "en", null, n == fallback))
@@ -328,7 +367,7 @@ public sealed class PhononTtsProvider : ITtsProvider
         public double TotalMs;
     }
 
-    /// <summary>The C library's entry points (ptts.h of xn-ptts v0.8.4; the same at v0.7.1), loaded from its path.</summary>
+    /// <summary>The C library's entry points (ptts.h of xn-ptts v0.8.5; ptts_add_voice is new in it, the rest the same since v0.7.1), loaded from its path.</summary>
     private sealed unsafe class Native
     {
         private readonly delegate* unmanaged[Cdecl]<byte*, uint, byte*, nint> _new;
@@ -338,6 +377,7 @@ public sealed class PhononTtsProvider : ITtsProvider
         private readonly delegate* unmanaged[Cdecl]<nint, ulong, void> _setSeed;
         private readonly delegate* unmanaged[Cdecl]<nint, byte*> _lastError;
         private readonly delegate* unmanaged[Cdecl]<nint, void> _free;
+        private readonly delegate* unmanaged[Cdecl]<nint, byte*, byte*, byte> _addVoice;
         public Native(string path)
         {
             nint lib = NativeLibrary.Load(path);
@@ -348,6 +388,10 @@ public sealed class PhononTtsProvider : ITtsProvider
             _setSeed = (delegate* unmanaged[Cdecl]<nint, ulong, void>)NativeLibrary.GetExport(lib, "ptts_set_seed");
             _lastError = (delegate* unmanaged[Cdecl]<nint, byte*>)NativeLibrary.GetExport(lib, "ptts_last_error");
             _free = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(lib, "ptts_free");
+            // Absent from a library built before v0.8.5 (a build from source not set up again): it
+            // still speaks in the model's own voices.
+            _addVoice = NativeLibrary.TryGetExport(lib, "ptts_add_voice", out nint add)
+                ? (delegate* unmanaged[Cdecl]<nint, byte*, byte*, byte>)add : null;
         }
 
         public nint New(string dir, string lang)
@@ -364,6 +408,14 @@ public sealed class PhononTtsProvider : ITtsProvider
         public bool SetVoice(nint h, string name)
         {
             fixed (byte* n = Utf8(name)) return _setVoice(h, n) != 0;
+        }
+
+        public bool CanAddVoices => _addVoice is not null;
+
+        /// <summary>Registers the voice file at <paramref name="path"/> as <paramref name="name"/>; false with ptts_last_error(h) saying why.</summary>
+        public bool AddVoice(nint h, string name, string path)
+        {
+            fixed (byte* n = Utf8(name)) fixed (byte* p = Utf8(path)) return _addVoice(h, n, p) != 0;
         }
 
         public void SetSeed(nint h, ulong seed) => _setSeed(h, seed);

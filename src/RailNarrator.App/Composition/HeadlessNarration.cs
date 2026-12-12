@@ -73,6 +73,7 @@ public static class HeadlessNarration
                 }
                 await using var services = ServiceRegistry.Create();
                 foreach (string note in services.StartupNotes) errors.WriteLine("note: " + note);
+                foreach (string note in await services.AddedVoiceProblemsAsync(ct).ConfigureAwait(false)) errors.WriteLine("note: " + note);
                 var problems = new HashSet<string>(StringComparer.Ordinal);
                 if (services.MathResolver is { } maths)
                     maths.EndpointProblem += reason => { lock (problems) if (problems.Add(reason)) errors.WriteLine("maths is not being interpreted: " + reason); };

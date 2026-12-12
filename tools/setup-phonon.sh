@@ -33,8 +33,8 @@ else
 fi
 dir="${1:-$default_dir}"
 model="$dir/phonon-31m-en"
-runtime_tag="v0.8.4"
-runtime_commit="c1a88c1a00ca6c8ab4bbf9fd103c179a60d1748b"
+runtime_tag="v0.8.5"
+runtime_commit="8ca8cb0bb553eea63c2fa5c14646beffa6b67086"
 model_rev="92741c5b07d085ff840e26fea8ce43110b87852f"
 voices_rev="da6c9ec0d47be8df5c87c730a3aa97187f3229c3"
 hf="https://huggingface.co"

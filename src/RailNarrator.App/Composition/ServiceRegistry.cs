@@ -134,6 +134,18 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<string> AddedVoicesAtStart { get; init; } = [];
 
+    /// <summary>
+    /// The added voices Phonon's library did not take, each with its reason, for the reader. Asking
+    /// starts the speech model, so not on the UI thread. Empty when Phonon is not the engine in use:
+    /// its voices are not offered then.
+    /// </summary>
+    public Task<IReadOnlyList<string>> AddedVoiceProblemsAsync(CancellationToken ct = default)
+        => Phonon is { } phonon && SpeechProvider.ProviderId == PhononTtsProvider.Id
+            ? phonon.ExtraVoiceProblemsAsync(ct)
+            : Task.FromResult<IReadOnlyList<string>>([]);
+
+    private PhononTtsProvider? Phonon { get; init; }
+
     /// <summary>"PP-DocLayoutV4 (PP-DocLayoutV4-int8.onnx)" from a backend's analyzer id.</summary>
     private static string LayoutModelName(string analyzerId)
     {
@@ -172,16 +184,18 @@ public sealed class ServiceRegistry : IAsyncDisposable
         SidecarManager? sidecar = null;
 
         // Phonon (ADR-0009), registered when its runtime and model are installed; with the voices the
-        // reader added (ADR-0022), through a folder that holds them beside the model's.
+        // reader added (ADR-0022), each given to the library by file once the model is open.
         var (phononLibrary, phononModel) = PhononPaths(settings);
         var addedVoices = new AddedVoiceStore();
         IReadOnlyList<string> addedVoiceIds = [];
+        PhononTtsProvider? phonon = null;
         if (PhononTtsProvider.IsInstalled(phononLibrary, phononModel))
         {
-            string open = AddedVoices.FolderToOpen(phononModel, addedVoices, notes);
-            if (open != phononModel) addedVoiceIds = addedVoices.Load().Select(v => v.Id).ToList();
-            registry.Register(new PhononTtsProvider(new PhononProviderSettings(
-                phononLibrary, phononModel, Threads: settings.PhononThreads, LoadDirectory: open)));
+            var extra = AddedVoices.ForPhonon(addedVoices, notes);
+            addedVoiceIds = extra.Select(v => v.Id).ToList();
+            phonon = new PhononTtsProvider(new PhononProviderSettings(
+                phononLibrary, phononModel, Threads: settings.PhononThreads, ExtraVoices: extra));
+            registry.Register(phonon);
         }
         else if (settings.SpeechProviderId == PhononTtsProvider.Id)
         {
@@ -426,6 +440,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
             SegmentResolver = segmentResolver,
             StartupNotes = notes,
             AddedVoicesAtStart = addedVoiceIds,
+            Phonon = phonon,
             LayoutSummary = backend.Capabilities.Classes.Count > 0
                 ? $"{LayoutModelName(backend.AnalyzerId)} on {backend.ResolvedDevice.Description}"
                 : "model-free (no layout model)",

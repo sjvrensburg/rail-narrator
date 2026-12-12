@@ -3023,3 +3023,17 @@ threads meeting.
      whole chain pass against the new library. Audio cached with v0.7.1 is synthesised again once.
      *Not verified:* the fix for a text ending in `)`, `;` or `:` (no run-on was seen with either
      library), listening at length, and the library built on Windows (CI builds it).
+154. **Phonon's runtime at v0.8.5; added voices given to the library by file** (ADR-0009, *Runtime
+     upgrades*; ADR-0022, *Since xn-ptts v0.8.5*; 12 December 2026). `tools/setup-phonon.sh` builds
+     Gradium's library from xn-ptts v0.8.5 (commit `8ca8cb0b`), whose `ptts_add_voice` answers
+     gradium-ai/xn-ptts#441. The model folder is opened as it is and each added voice is registered
+     from the reader's folder; the folder of links (`PhononVoiceFolder`) is gone and the one in the
+     cache is deleted at the next start. A voice the library refuses is not listed and the reader
+     is told which and why. *Measured*: with the real library, an added voice listed and spoken,
+     the revision unchanged; a file for another model and a missing file refused with a reason
+     and the passage spoken in Maeve; `voice add` in 0.62 s; a note narrated in an added voice and
+     narrated again wholly from the cache; a voice naming no model added and spoken; with the
+     v0.8.4 library, adding refused and narrating in an added voice noted, both naming the cause;
+     the sample note narrated with v0.8.4 and v0.8.5 in the same time to the same length (140.51 s).
+     *Not verified:* the window after this change (the note for a refused voice; adding and
+     removing in Settings), Windows, listening.
