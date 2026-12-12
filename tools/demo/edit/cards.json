@@ -2,7 +2,9 @@
  "reading-title": {"seconds": 3.7, "headline": "Papers, read aloud with the page <em>in front of you</em>.", "footer": "Every word highlighted where it is printed"},
  "maths-title": {"seconds": 3.2, "headline": "Equations, said for what they <em>mean</em>.", "footer": "Not symbol by symbol"},
  "annotate-title": {"seconds": 4.6, "headline": "Mark what matters, <em>without missing a word</em>.", "footer": "Highlights and notes while it reads"},
- "reading-end": {"seconds": 6.1, "size": 130, "headline": "Hands free. <em>Eyes on the page.</em>", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"},
- "maths-end": {"seconds": 4.6, "size": 130, "headline": "Papers read aloud, <em>maths included</em>.", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"},
- "annotate-end": {"seconds": 5.3, "size": 130, "headline": "Listen. Highlight. <em>Keep your notes.</em>", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"}
+ "reel-title": {"seconds": 5.6, "size": 140, "headline": "Papers, read aloud with the page <em>in front of you</em>.", "footer": "A narrator that knows where it is on the page"},
+ "reading-end": {"seconds": 6.5, "size": 130, "headline": "Hands free. <em>Eyes on the page.</em>", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"},
+ "maths-end": {"seconds": 5.2, "size": 130, "headline": "Papers read aloud, <em>maths included</em>.", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"},
+ "annotate-end": {"seconds": 5.3, "size": 130, "headline": "Listen. Highlight. <em>Keep your notes.</em>", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"},
+ "reel-end": {"seconds": 6.4, "size": 130, "headline": "Rail Narrator. <em>Listen closer.</em>", "footer": "Free and open source <b>·</b> Linux, Windows preview <b>·</b> <span class=\"url\">sjvrensburg.github.io/rail-narrator</span>"}
 }
