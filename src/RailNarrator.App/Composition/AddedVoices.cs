@@ -6,8 +6,8 @@ namespace RailNarrator.App.Composition;
 
 /// <summary>
 /// Voices the reader adds to Phonon, made in Gradium Studio (ADR-0022): checked, tried in the
-/// library, kept in <see cref="AddedVoiceStore"/>, and given to the library at start-up through
-/// <see cref="PhononVoiceFolder"/>. Shared by the Settings dialogue and <c>rail-narrator voice</c>,
+/// library, kept in <see cref="AddedVoiceStore"/>, and given to the library by file at start-up
+/// (<c>ptts_add_voice</c>, <see cref="PhononProviderSettings.ExtraVoices"/>). Shared by the Settings dialogue and <c>rail-narrator voice</c>,
 /// so neither touches Avalonia here.
 /// </summary>
 public static class AddedVoices
@@ -19,22 +19,36 @@ public static class AddedVoices
     }
 
     /// <summary>
-    /// The folder Phonon's library opens at start-up: the model folder itself, or with added voices
-    /// the folder that also holds them. A failure is a start-up note and the model folder, never a
-    /// reason for Phonon not to speak.
+    /// The added voices as Phonon's provider is given them at start-up. A list that cannot be read is
+    /// a start-up note and no added voices, never a reason for Phonon not to speak.
     /// </summary>
-    public static string FolderToOpen(string modelDirectory, AddedVoiceStore store, ICollection<string> notes)
+    public static IReadOnlyList<PhononExtraVoice> ForPhonon(AddedVoiceStore store, ICollection<string> notes)
     {
+        RemoveRetiredFolder();
         try
         {
-            var voices = store.Load();
-            return PhononVoiceFolder.Prepare(modelDirectory, voices.Select(v => (v, store.FileOf(v))).ToList());
+            return store.Load().Select(v => ForPhonon(v, store.FileOf(v))).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            notes.Add($"The voices you added to Phonon could not be made ready ({ex.Message}); Phonon speaks in its own voices only.");
-            return modelDirectory;
+            notes.Add($"The voices you added to Phonon could not be read ({ex.Message}); Phonon speaks in its own voices only.");
+            return [];
         }
+    }
+
+    private static PhononExtraVoice ForPhonon(AddedVoice voice, string file)
+        => new(voice.Id, Path.GetFullPath(file), voice.Accent, voice.Gender ?? "", voice.Name);
+
+    /// <summary>
+    /// Before Gradium's library took a voice from a file (xn-ptts v0.8.5), it was shown a folder of
+    /// links to the model and the added voices, kept in the cache. Nothing reads it now.
+    /// </summary>
+    private static void RemoveRetiredFolder()
+    {
+        string retired = Path.Combine(XdgPaths.Cache, "phonon-voices");
+        // Deleting a folder of links deletes the links, never what they point at.
+        try { if (Directory.Exists(retired)) Directory.Delete(retired, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* another copy has it open; next time */ }
     }
 
     /// <summary>
@@ -87,35 +101,27 @@ public static class AddedVoices
     }
 
     /// <summary>
-    /// Opens the library on a folder holding the model and this one voice, and has it speak a
-    /// sentence in it; the reason it could not, or null. The handle is the trial's own and is
-    /// freed before returning, so the one reading aloud is untouched.
+    /// Opens the library on the model, gives it this one voice by file, and has it speak a sentence
+    /// in it; the reason it could not, or null. The handle is the trial's own and is freed before
+    /// returning, so the one reading aloud is untouched.
     /// </summary>
     private static async Task<string?> TryAsync(string library, string model, AddedVoice voice, string file, int threads, CancellationToken ct)
     {
-        string root = Path.Combine(XdgPaths.Cache, "phonon-voice-trial", Guid.NewGuid().ToString("N"));
         try
         {
-            string folder = await Task.Run(() => PhononVoiceFolder.Prepare(model, [(voice, file)], root), ct).ConfigureAwait(false);
-            await using var phonon = new PhononTtsProvider(new PhononProviderSettings(library, model, Threads: threads, LoadDirectory: folder));
-            var listed = await phonon.ListVoicesAsync(ct).ConfigureAwait(false);
+            await using var phonon = new PhononTtsProvider(new PhononProviderSettings(
+                library, model, Threads: threads, ExtraVoices: [ForPhonon(voice, file)]));
             var caps = await phonon.GetCapabilitiesAsync(ct).ConfigureAwait(false);
-            if (!caps.IsAvailable) return $"Phonon could not open the voice: {caps.Unavailable}";
+            if (!caps.IsAvailable) return $"Phonon could not be opened to try the voice: {caps.Unavailable}";
+            if (await phonon.ExtraVoiceProblemAsync(voice.Id, ct).ConfigureAwait(false) is { } refused)
+                return $"Phonon did not take the file as a voice: {refused}";
+            var listed = await phonon.ListVoicesAsync(ct).ConfigureAwait(false);
             if (!listed.Any(v => v.Id == voice.Id)) return "Phonon did not take the file as a voice.";
             var test = await phonon.SelfTestAsync(voice.Id, ct).ConfigureAwait(false);
             return test.Succeeded ? null : $"Phonon could not speak in this voice: {test.Detail ?? "no reason given"}";
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { return $"Phonon could not try the voice: {ex.Message}"; }
-        finally
-        {
-            try
-            {
-                Directory.Delete(root, recursive: true);
-                Directory.Delete(Path.GetDirectoryName(root)!);   // only when no other trial is in it
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
     }
 
     /// <summary>

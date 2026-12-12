@@ -26,15 +26,13 @@ with `rail-narrator voice add`. The voice is listed in the toolbar after a resta
   voice in settings and in the audio's cache key. The same file added again is the same voice
   (renamed); a changed file is another voice, so audio made in one is never replayed as another;
   a renamed voice keeps its audio. No cache key or version constant changed.
-- **The library opens a folder that holds both** (`PhononVoiceFolder`, the stopgap below):
-  without added voices, the model folder as before; with them, a folder under
-  `$XDG_CACHE_HOME/rail-narrator/phonon-voices/` of links to the model folder's files and voices
-  and to the added voices, with a `voices.tsv` that names each added voice in a fourth column.
-  It is named by a digest of everything it is made from, so a change makes a new one and a
-  folder another running copy has open is never rebuilt under it. Links are symbolic; where the
-  system refuses them (Windows without Developer Mode) they are copies. The provider's revision,
-  which keys cached audio, is still computed from the model folder itself
-  (`PhononProviderSettings.LoadDirectory` is only what `ptts_new` is given).
+- **The library is given each added voice by file** (`PhononProviderSettings.ExtraVoices`, since
+  12 December 2026; see *Since xn-ptts v0.8.5* below): the model folder is opened as it is, and
+  each added voice is registered with `ptts_add_voice(handle, id, path)` from the reader's folder.
+  A voice the library refuses is not listed, the model's own voices speak, and the reader is told
+  which voice and why in the library's words (a note in the window, a `note:` line from
+  `rail-narrator narrate`). The provider's revision, which keys cached audio, is computed from
+  the library and the model as before; added voices are no part of it.
 - **Added and removed voices apply after a restart**, which the Settings dialogue offers as it
   does for an engine change (the maintainer's choice; a live reload of the voice list was
   considered and left out). Removing the voice in use sets the voice back to the default.
@@ -65,8 +63,49 @@ its own, and the library needs to be shown it.
   nothing of Gradium's and carries no patch.
 - **Ask Gradium.** Done: gradium-ai/xn-ptts#441 asks for `ptts_add_voice(handle, name, path)` or
   more voice folders for `ptts_new`, and says that Rail Narrator uses a second voices folder and a
-  folder of links meanwhile. When the C API offers either, `PhononVoiceFolder` goes and the
-  provider registers the added voices itself.
+  folder of links meanwhile. Answered in xn-ptts v0.8.5 with `ptts_add_voice`; see below.
+
+## Since xn-ptts v0.8.5 (12 December 2026)
+
+Until v0.8.5 the library read voices only from the checkpoint folder, so Rail Narrator showed it
+a folder of links (`PhononVoiceFolder`: under `$XDG_CACHE_HOME/rail-narrator/phonon-voices/`, links
+to the model's files and voices and to the added ones, copies where links were refused, a merged
+`voices.tsv`, named by a digest of what it held; `PhononProviderSettings.LoadDirectory` was what
+`ptts_new` was given). Gradium answered gradium-ai/xn-ptts#441 with
+`bool ptts_add_voice(PttsHandle *h, const char *name, const char *path)` (xn-ptts#445, v0.8.5):
+a voice file from anywhere, listed by `ptts_voices` and chosen with `ptts_set_voice`; a file made
+for another model is refused from its `sig` and `epoch`.
+
+- `PhononVoiceFolder` and `LoadDirectory` are gone. The trial of a new voice opens the model and
+  adds the one file; it no longer builds a folder (or, on Windows without links, copies the
+  model).
+- The folder of links left in the cache is deleted at the next start; it held links and copies
+  only.
+- The voice's id, the store, the checks before the trial and the audio key are as they were, so
+  audio made in an added voice through the folder is found again (measured below).
+- A library built before v0.8.5 has no `ptts_add_voice`. Only a build from source that was not
+  set up again can have one (a release carries its own library): it speaks in the model's
+  voices, refuses to add a voice, and says that `tools/setup-phonon.sh` builds the newer one.
+- Voices are still listed after a restart. `ptts_add_voice` would allow adding one to the open
+  handle; that was the maintainer's choice above and is not reopened here.
+
+Measured on the reference machine with the library built from v0.8.5 (commit `8ca8cb0b`):
+
+- `rail-narrator voice add` with a catalog voice's file standing for a Studio voice: 0.62 s, trial
+  included. A README and the name "Maeve" refused as before. A file with no `sig` metadata added,
+  with the note that it names no model: listed and spoken by the library.
+- `rail-narrator narrate --voice added-…` on the website's sample note: 27 passages in the added
+  voice, no note. Narrated again after the narration was deleted: every passage from the cache
+  (2 s), so the key is the same.
+- The real-runtime tests (`RAIL_NARRATOR_PHONON_DIR`): an added voice listed under the reader's
+  name and spoken with no fallback warning, the revision equal to a provider without it; a file
+  with another model's `sig` and a file that is gone both refused with a reason, neither listed,
+  the passage spoken in Maeve with a warning naming the voice.
+- With the v0.8.4 library from the 0.1.20 AppImage: `voice add` refused with the reason above;
+  `narrate` in an added voice says the voice could not be loaded and why.
+
+Not verified: the window (the note for a refused voice, adding and removing in Settings) was not
+driven again after this change; Windows.
 
 ## Measured (2026-12-11, reference machine)
 
@@ -84,10 +123,9 @@ its own, and the library needs to be shown it.
 
 ## Not verified
 
-- Windows: the copy fallback is tested with a stand-in linker only; nobody has added a voice on
-  Windows, where the trial and the folder each copy the 65 MB model once.
+- Windows: nobody has added a voice on Windows.
 - Dropping a file on the window (XTEST cannot drag between applications); the handler is the PDF
   drop's with a second extension.
-- A voice that names no model, or an `emb` voice: accepted by the checks in tests, never tried in
-  the library.
+- An `emb` voice: accepted by the checks in tests, never tried in the library. (A voice that
+  names no model was tried on 12 December 2026, above.)
 - How a Studio voice sounds over a whole paper, or beside the catalog voices.

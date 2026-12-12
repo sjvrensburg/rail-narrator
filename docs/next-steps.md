@@ -1,5 +1,9 @@
 # Next steps and open decisions
 
+Not yet released, 12 December 2026: Phonon's runtime built from xn-ptts v0.8.5 and the reader's
+added voices given to it by file with `ptts_add_voice` (ADR-0022, *Since xn-ptts v0.8.5*;
+`status.md` item 154).
+
 Handover note, 11 December 2026, released as 0.1.20 (`docs/releases/v0.1.20.md`): Phonon's runtime
 built from xn-ptts v0.8.4 (`chore/phonon-0.8.4`, PR #144; ADR-0009, *Runtime upgrades*; `status.md`
 item 153), which removes the click at the start of each passage.
@@ -94,8 +98,9 @@ Since PR #10:
 - **Voices the reader adds to Phonon** (ADR-0022, `feat/added-voices`, `status.md` item 152): a
   voice made in Gradium Studio added from Settings ▸ Speech, a drop on the window or
   `rail-narrator voice add`, checked, tried in the library, kept in the reader's data and listed
-  after a restart. The library reads voices only from the model's folder, so a folder of links
-  stands in until gradium-ai/xn-ptts#441 is answered. Still to do: add one on Windows, drop one
+  after a restart. Since xn-ptts v0.8.5 the library is given each voice by file
+  (`ptts_add_voice`, Gradium's answer to xn-ptts#441; `status.md` item 154), and the folder of
+  links that stood in is gone. Still to do: drive the window again after that change, add one on Windows, drop one
   on the window, and listen to a Studio voice over a paper.
 
 - **Stop and Play keep the synthesis ahead; model digests and the speech cache** (`status.md`

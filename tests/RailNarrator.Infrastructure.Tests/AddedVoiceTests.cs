@@ -10,9 +10,9 @@ namespace RailNarrator.Infrastructure.Tests;
 
 /// <summary>
 /// Voices the reader adds to Phonon (ADR-0022): a voice file read from its header and refused with
-/// a reason when Phonon cannot use it, the store that keeps them, and the folder Gradium's library
-/// opens to find them beside the model's own. With RAIL_NARRATOR_PHONON_DIR set, the library itself
-/// lists and speaks an added voice and the revision that keys cached audio does not move.
+/// a reason when Phonon cannot use it, and the store that keeps them. With RAIL_NARRATOR_PHONON_DIR
+/// set, the library itself is given an added voice by file, lists and speaks it, and says why it
+/// refuses a file; the revision that keys cached audio does not move.
 /// </summary>
 public sealed class AddedVoiceTests : IDisposable
 {
@@ -242,111 +242,79 @@ public sealed class AddedVoiceTests : IDisposable
     }
 
     [Fact]
-    public void WithNothingAdded_TheModelFolderIsOpenedAsItIs()
+    public void AnAddedVoice_IsNamedAsTheReaderCalledIt_AmongTheModelsOwn()
     {
-        string model = ModelFolder();
-        Assert.Equal(model, PhononVoiceFolder.Prepare(model, [], Path.Combine(_dir, "folders")));
-        Assert.False(Directory.Exists(Path.Combine(_dir, "folders")));
-    }
-
-    [Fact]
-    public void WithAVoiceAdded_TheFolderHoldsTheModel_ItsVoices_AndTheAddedOne_Named()
-    {
-        string model = ModelFolder();
-        var (voice, file) = Added();
-        string folder = PhononVoiceFolder.Prepare(model, [(voice, file)], Path.Combine(_dir, "folders"));
-
-        Assert.NotEqual(model, folder);
-        foreach (string f in new[] { "config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors", "voices/Maeve.safetensors", "voices/Hugh.safetensors" })
-            Assert.Equal(File.ReadAllBytes(Path.Combine(model, f)), File.ReadAllBytes(Path.Combine(folder, f)));
-        Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(folder, "voices", voice.Id + ".safetensors")));
-        Assert.Equal($"Maeve\ten-gb\tfemale\nHugh\ten-gb\tmale\n{voice.Id}\ten-gb\tfemale\tStudio\n",
-            File.ReadAllText(Path.Combine(folder, "voices.tsv")));
-
-        // What the provider makes of that list.
-        var info = PhononTtsProvider.ReadVoiceInfo(Path.Combine(folder, "voices.tsv"));
+        var info = PhononTtsProvider.ReadVoiceInfo(Path.Combine(ModelFolder(), "voices.tsv"));
+        var (voice, _) = Added();
+        info[voice.Id] = new PhononTtsProvider.VoiceInfo(voice.Accent, voice.Gender ?? "", voice.Name);   // as the provider lists one it added
         Assert.Equal("Studio (British, female; added)", PhononTtsProvider.Describe(voice.Id, info[voice.Id], false).DisplayName);
         Assert.Equal("Maeve (British, female)", PhononTtsProvider.Describe("Maeve", info["Maeve"], true).DisplayName);
     }
 
-    [Fact]
-    public void TheSameVoices_OpenTheSameFolder_AndAChangeMakesANewOne_TheOldOneDeleted()
-    {
-        string model = ModelFolder(), root = Path.Combine(_dir, "folders");
-        var (voice, file) = Added();
-        string first = PhononVoiceFolder.Prepare(model, [(voice, file)], root);
-        Assert.Equal(first, PhononVoiceFolder.Prepare(model, [(voice, file)], root));
-
-        string renamed = PhononVoiceFolder.Prepare(model, [(voice with { Name = "Narrator" }, file)], root);
-        Assert.NotEqual(first, renamed);
-        Assert.False(Directory.Exists(first));
-        Assert.Contains("\tNarrator\n", File.ReadAllText(Path.Combine(renamed, "voices.tsv")));
-
-        File.WriteAllBytes(Path.Combine(model, "voices", "Zoey.safetensors"), VoiceBytes());   // a model folder that changed
-        string grown = PhononVoiceFolder.Prepare(model, [(voice with { Name = "Narrator" }, file)], root);
-        Assert.NotEqual(renamed, grown);
-        Assert.True(File.Exists(Path.Combine(grown, "voices", "Zoey.safetensors")));
-        Assert.Single(Directory.GetDirectories(root));
-    }
-
-    [Fact]
-    public void WhereLinksAreRefused_TheFilesAreCopied()
-    {
-        string model = ModelFolder();
-        var (voice, file) = Added();
-        var made = new List<string>();
-        string folder = PhononVoiceFolder.Prepare(model, [(voice, file)], Path.Combine(_dir, "folders"), (at, target) =>
-        {
-            made.Add(Path.GetFileName(at));
-            File.Copy(target, at);   // what LinkOrCopy falls back to
-        });
-        Assert.Contains(voice.Id + ".safetensors", made);
-        Assert.Contains("model.q8.gguf", made);
-        Assert.DoesNotContain("voices.tsv", made);   // written, not linked: it is merged
-        Assert.False(new FileInfo(Path.Combine(folder, "model.q8.gguf")).Attributes.HasFlag(FileAttributes.ReparsePoint));
-    }
-
-    [Fact]
-    public void DeletingAFolderOfLinks_LeavesTheModelAndTheVoices()
-    {
-        string model = ModelFolder(), root = Path.Combine(_dir, "folders");
-        var (voice, file) = Added();
-        PhononVoiceFolder.Prepare(model, [(voice, file)], root);
-        PhononVoiceFolder.Prepare(model, [(voice with { Name = "Other" }, file)], root);   // deletes the first
-        Assert.True(File.Exists(Path.Combine(model, "model.q8.gguf")));
-        Assert.True(File.Exists(Path.Combine(model, "voices", "Maeve.safetensors")));
-        Assert.True(File.Exists(file));
-    }
-
     // ---- with the real library (RAIL_NARRATOR_PHONON_DIR) ---------------------------------------
+
+    private static (string Library, string Model)? RealPhonon()
+    {
+        string? dir = Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
+        if (dir is null) return null;   // skipped without an install
+        string library = Path.Combine(dir, PhononTtsProvider.LibraryFileName), model = Path.Combine(dir, "phonon-31m-en");
+        return PhononTtsProvider.IsInstalled(library, model) ? (library, model) : null;
+    }
 
     [Fact]
     public async Task RealRuntime_ListsAndSpeaksAnAddedVoice_AndTheRevisionDoesNotMove()
     {
-        string? dir = Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
-        if (dir is null) return;   // skipped without an install
-        string library = Path.Combine(dir, PhononTtsProvider.LibraryFileName), model = Path.Combine(dir, "phonon-31m-en");
-        if (!PhononTtsProvider.IsInstalled(library, model)) return;
+        if (RealPhonon() is not var (library, model)) return;
 
-        // One of Phonon's own voices, added as the reader's: a real voice the library can speak.
+        // One of Phonon's own voices, added as the reader's: a real voice the library can speak,
+        // kept in the reader's folder and not in the model's.
         string source = Directory.GetFiles(Path.Combine(model, "voices"), "*.safetensors").Order(StringComparer.Ordinal).First();
         var store = Store();
         var voice = store.Add(source, Sha(source), "Studio", "en-gb", "female", PhononVoiceFile.Read(source).Signature);
-        string folder = PhononVoiceFolder.Prepare(model, [(voice, store.FileOf(voice))], Path.Combine(_dir, "folders"));
+        var extra = new PhononExtraVoice(voice.Id, store.FileOf(voice), voice.Accent, voice.Gender ?? "", voice.Name);
 
         await using var plain = new PhononTtsProvider(new PhononProviderSettings(library, model));
-        await using var withAdded = new PhononTtsProvider(new PhononProviderSettings(library, model, LoadDirectory: folder));
+        await using var withAdded = new PhononTtsProvider(new PhononProviderSettings(library, model, ExtraVoices: [extra]));
         var caps = await withAdded.GetCapabilitiesAsync();
         Assert.True(caps.IsAvailable, caps.Unavailable);
         Assert.Equal((await plain.GetCapabilitiesAsync()).ModelRevision, caps.ModelRevision);   // cached audio stays valid
+        Assert.Null(await withAdded.ExtraVoiceProblemAsync(voice.Id));
 
         var listed = Assert.Single(await withAdded.ListVoicesAsync(), v => v.Id == voice.Id);
         Assert.Equal("Studio (British, female; added)", listed.DisplayName);
         Assert.Contains(await withAdded.ListVoicesAsync(), v => v.Id == PhononTtsProvider.DefaultVoice);
+        Assert.Equal((await plain.ListVoicesAsync()).Count + 1, (await withAdded.ListVoicesAsync()).Count);
 
         var result = await withAdded.SynthesizeAsync(new TtsSynthesisRequest(
             "The estimator is consistent under mild conditions.", voice.Id, "en-GB", AudioFormat.Mono24000Float32));
         Assert.Empty(result.Warnings);   // spoken in the added voice, not the default
+        Assert.True(Pcm.Peak(result.Pcm.Span, result.Format) > 0.05);
+    }
+
+    [Fact]
+    public async Task RealRuntime_AFileTheLibraryRefuses_IsNotListed_AndTheModelsVoicesStillSpeak()
+    {
+        if (RealPhonon() is not var (library, model)) return;
+
+        // Made for another model (its sig), and a file that is gone since it was added.
+        string other = Write(VoiceBytes(sig: "0badc0de"), "other.0badc0de@300.safetensors");
+        var extras = new[]
+        {
+            new PhononExtraVoice("added-0000000000000001", other, "en-gb", "", "Elsewhere"),
+            new PhononExtraVoice("added-0000000000000002", Path.Combine(_dir, "gone.safetensors"), "en-gb", "", "Gone"),
+        };
+        await using var phonon = new PhononTtsProvider(new PhononProviderSettings(library, model, ExtraVoices: extras));
+        var caps = await phonon.GetCapabilitiesAsync();
+        Assert.True(caps.IsAvailable, caps.Unavailable);
+        Assert.DoesNotContain(await phonon.ListVoicesAsync(), v => v.Id.StartsWith(AddedVoice.IdPrefix, StringComparison.Ordinal));
+        Assert.False(string.IsNullOrWhiteSpace(await phonon.ExtraVoiceProblemAsync(extras[0].Id)));
+        Assert.False(string.IsNullOrWhiteSpace(await phonon.ExtraVoiceProblemAsync(extras[1].Id)));
+
+        var result = await phonon.SynthesizeAsync(new TtsSynthesisRequest(
+            "The estimator is consistent under mild conditions.", extras[0].Id, "en-GB", AudioFormat.Mono24000Float32));
+        string warning = Assert.Single(result.Warnings);
+        Assert.Contains("Elsewhere", warning);
+        Assert.Contains(PhononTtsProvider.DefaultVoice, warning);
         Assert.True(Pcm.Peak(result.Pcm.Span, result.Format) > 0.05);
     }
 }

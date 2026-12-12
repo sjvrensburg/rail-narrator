@@ -19,8 +19,8 @@ ZONOS3 is unchanged.
   voice, the voice in use is kept.
 - **Installing.** Nothing is downloaded or built by the application. `tools/setup-phonon.sh`:
   1. builds the library from the v0.7.1 tag, refusing to build if the tag no longer points at
-     commit `5f9522b3` (v0.8.4, commit `c1a88c1a`, since 11 December 2026: see *Runtime
-     upgrades*);
+     commit `5f9522b3` (v0.8.4, commit `c1a88c1a`, since 11 December 2026, and v0.8.5,
+     commit `8ca8cb0b`, since 12 December 2026: see *Runtime upgrades*);
   2. downloads the model at the revision that release pins (`92741c5b`);
   3. downloads the 25 British and American English voices of `gradium/phonon-voices` (`da6c9ec0`),
      each file checked against its SHA-256.
@@ -86,6 +86,17 @@ copied settings:
 - the screen showed the word highlight and the camera following on passage 3.
 
 ## Runtime upgrades
+
+- **v0.8.5 (12 December 2026), from v0.8.4.** Adds `ptts_add_voice`, which Rail Narrator asked for
+  (xn-ptts#441, #445) and now uses for the reader's added voices in place of the folder of links
+  (ADR-0022, *Since xn-ptts v0.8.5*); the other calls are unchanged, and a voice made for another
+  model is now refused by the library itself. The release's other changes are for Core ML, QNN,
+  CUDA servers, visionOS and the browser, none of which Rail Narrator uses. `Cargo.lock` differs
+  only in the workspace's own version numbers, so the crates linked and their licences are as at
+  v0.8.4. Measured: the website's sample note narrated with each library (27 passages, Maeve) in
+  10 s with both, 140.51 s of audio with both; the opt-in Phonon and added-voice tests pass
+  against the new library. The library is a new file, so audio cached with v0.8.4 is synthesised
+  again once. Not verified: listening, and the library built on Windows (CI builds it).
 
 - **v0.8.4 (11 December 2026, `chore/phonon-0.8.4`), from v0.7.1.** The calls Rail Narrator makes
   are unchanged (`ptts.h` and `src/lib.rs` compared at both tags; v0.8 adds speech to text,
