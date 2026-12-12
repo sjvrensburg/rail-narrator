@@ -1,10 +1,11 @@
 # Next steps and open decisions
 
-Not yet released, 12 December 2026: Phonon's runtime built from xn-ptts v0.8.5 and the reader's
-added voices given to it by file with `ptts_add_voice` (ADR-0022, *Since xn-ptts v0.8.5*;
-`status.md` item 154).
+Handover note, 12 December 2026, released as 0.1.21 (`docs/releases/v0.1.21.md`): Phonon's runtime
+built from xn-ptts v0.8.5 and the reader's added voices given to it by file with `ptts_add_voice`
+(`feat/phonon-0.8.5-add-voice`, PR #146; ADR-0022, *Since xn-ptts v0.8.5*; `status.md` item 154);
+and the demo films remade on 0.1.20, with a reel on the website (PR #147, `docs/demo-videos.md`).
 
-Handover note, 11 December 2026, released as 0.1.20 (`docs/releases/v0.1.20.md`): Phonon's runtime
+Released as 0.1.20 on 11 December 2026 (`docs/releases/v0.1.20.md`): Phonon's runtime
 built from xn-ptts v0.8.4 (`chore/phonon-0.8.4`, PR #144; ADR-0009, *Runtime upgrades*; `status.md`
 item 153), which removes the click at the start of each passage.
 
