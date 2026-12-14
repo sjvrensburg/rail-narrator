@@ -199,6 +199,18 @@
             <CheckBox IsChecked="{Binding ClickMarksSentence}" Content="A click on text in annotate mode marks its sentence (a double click, its passage)" />
             <TextBlock Classes="hint" Text="Off, a click only selects an annotation. A click on an annotation always selects it." />
 
+            <CheckBox IsChecked="{Binding MergeOverlappingMarks}" Content="A mark made by hand joins the marks of the same kind and colour it overlaps" />
+            <TextBlock Classes="hint" Text="As in RailReader2. Marks whose notes differ are never joined; Review ▸ Join overlapping marks does it for the selected mark or the page shown." />
+
+            <TextBlock Classes="section" Text="Spelling in notes" />
+            <CheckBox IsChecked="{Binding SpellCheck}" Content="Check spelling as a note is written" />
+            <Grid ColumnDefinitions="180,*">
+              <TextBlock Classes="label" Text="Dictionary" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding SpellCheckLanguages}" SelectedItem="{Binding SpellCheckLanguage}"
+                        IsEnabled="{Binding SpellCheck}" MinWidth="260" AutomationProperties.Name="Spelling dictionary" />
+            </Grid>
+            <TextBlock Classes="hint" Text="{Binding SpellCheckHint}" />
+
             <TextBlock Classes="section" Text="What the colours mean" />
             <TextBlock Classes="hint" Text="Five colours, the same as RailReader2's. Name them for how you review (an error, a question, a good point); the names are shown on the toolbar and in exported notes. Keys 1 to 5 choose a colour in annotate mode." />
             <ItemsControl ItemsSource="{Binding AnnotationColours}">

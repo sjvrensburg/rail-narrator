@@ -52,15 +52,31 @@ public sealed class MarkupDragTests
     }
 
     [Fact]
-    public void APressOnBlankPaperStartsNothing_AndAPageWithNoTextSaysSo()
+    public void APressOnBlankPaperMarksNothingUntilItIsDrawnOntoText_AndAPageWithNoTextSaysSo()
     {
         var page = Index();
-        Assert.Equal((null, null), MarkupDrag.Begin(page, AnnotationTool.Highlight, "#FFFF00", 0.35f, X(4), 300));
-        Assert.Equal((null, null), MarkupDrag.Begin(page, AnnotationTool.Highlight, "#FFFF00", 0.35f, X(4), 115));   // in the leading
+        // Beside the first line, in the left margin: nothing while the pointer stays on blank paper…
+        var drag = MarkupDrag.Begin(page, AnnotationTool.Highlight, "#FFFF00", 0.35f, LeftMargin - 20, 96).Drag!;
+        Assert.False(drag.StartedOnText);
+        drag.Move(LeftMargin - 12, 90);
+        Assert.Null(drag.Range);
+        Assert.Null(drag.Preview);
+        // …and from the paragraph's first character once it is drawn onto the text.
+        drag.Move(X(2), 125);
+        var range = drag.Range!.Value;
+        Assert.Equal(0, range.Start);
+        Assert.EndsWith("Its", page.Text.Text.Substring(range.Start, range.Length));
+        Assert.Equal([100f, 120f], Assert.IsType<HighlightAnnotation>(drag.Preview).Rects.Select(r => r.Y));
+
+        // In the leading between two lines: a press there is no click on text.
+        var between = MarkupDrag.Begin(page, AnnotationTool.Highlight, "#FFFF00", 0.35f, X(4), 115).Drag!;
+        Assert.False(between.StartedOnText);
+        Assert.Null(between.Range);
+        Assert.True(MarkupDrag.Begin(page, AnnotationTool.Highlight, "#FFFF00", 0.35f, X(4), 105).Drag!.StartedOnText);
 
         var empty = PageTextIndex.Build(Page(0, []));
-        var (drag, refusal) = MarkupDrag.Begin(empty, AnnotationTool.Highlight, "#FFFF00", 0.35f, 100, 100);
-        Assert.Null(drag);
+        var (none, refusal) = MarkupDrag.Begin(empty, AnnotationTool.Highlight, "#FFFF00", 0.35f, 100, 100);
+        Assert.Null(none);
         Assert.Equal("No selectable text on this page.", refusal);
     }
 

@@ -24,6 +24,24 @@ public sealed class NumberReadingTests
         => Assert.Equal(expected, Spoken(text));
 
     [Theory]
+    [InlineData("from 1996 to 1998.", "from nineteen ninety six to nineteen ninety eight.")]
+    [InlineData("in 1987 and 1998 the market fell", "in nineteen eighty seven and nineteen ninety eight the market fell")]
+    [InlineData("in 1987, 1991 or 1998", "in nineteen eighty seven, nineteen ninety one or nineteen ninety eight")]
+    [InlineData("between 1996 and 1998.", "between nineteen ninety six and nineteen ninety eight.")]
+    [InlineData("from 1996 through 1998, when", "from nineteen ninety six through nineteen ninety eight, when")]
+    public void AYearPairedWithAYear_IsReadAsAYear(string text, string expected)
+        => Assert.Equal(expected, Spoken(text));
+
+    [Theory]
+    [InlineData("from 1996 to 1500 firms", "from nineteen ninety six to one thousand five hundred firms")]
+    [InlineData("between 1200 and 1500 firms", "between one thousand two hundred and one thousand five hundred firms")]
+    [InlineData("rose to 1998 and fell", "rose to one thousand nine hundred ninety eight and fell")]
+    [InlineData("In 1996, 1500 were sampled", "In nineteen ninety six, one thousand five hundred were sampled")]
+    [InlineData("we add 1200 and 1500", "we add one thousand two hundred and one thousand five hundred")]
+    public void ANumberWithNoYearBesideIt_StaysANumber(string text, string expected)
+        => Assert.Equal(expected, Spoken(text));
+
+    [Theory]
     [InlineData("3.2.1 Support Vector Machines", "three point two point one Support Vector Machines")]
     [InlineData("3.5.2.1 Wilcoxon signed-rank test", "three point five point two point one Wilcoxon signed-rank test")]
     [InlineData("see Section 4.1.3.", "see Section four point one point three.")]

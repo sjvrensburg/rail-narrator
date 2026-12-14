@@ -32,7 +32,8 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
   footnotes, references, figures and table cells.
 - **Lets you take notes as you listen.** Press N to note what was just read, or H to highlight
   it; pressed just after the next sentence starts, they still mean the one you heard. Annotate mode (Ctrl+E) gives you highlighters, underline, strikeout, sticky notes, a pen
-  and boxes. Your notes stay beside the PDF, never inside it. You can export them as Markdown, as
+  and boxes; a double click on a mark writes its note, overlapping marks of one colour become one,
+  and notes are spell checked. Your notes stay beside the PDF, never inside it. You can export them as Markdown, as
   an annotated copy of the PDF, or for RailReader2, and they follow you to a revised version of
   the same paper.
 - **Narrates a whole document ahead of time.** File ▸ Save narration with document… prepares

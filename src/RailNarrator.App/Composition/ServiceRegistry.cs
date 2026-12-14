@@ -37,6 +37,11 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// only with a restart.
     /// </summary>
     public required RailNarratorSettings CurrentSettings { get; set; }
+
+    private SpellCheckService? _spelling;
+
+    /// <summary>Spell checking for the note editor; its dictionary is read when a note is first written.</summary>
+    public SpellCheckService Spelling => _spelling ??= new SpellCheckService(CurrentSettings.SpellCheck, CurrentSettings.SpellCheckLanguage);
     public required RailReaderExtractionSource Extraction { get; init; }
 
     /// <summary>Extraction through the on-disk snapshot cache. Use this to extract; <see cref="Extraction"/> for display.</summary>

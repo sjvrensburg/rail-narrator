@@ -170,6 +170,52 @@ its mistake, is often noticed only after the narrator has moved on. Each change 
 
 None of this touches the plan, a cache key, the generation or a version constant.
 
+## Closer to RailReader2's tools (2026-12-14)
+
+The reader, after some weeks of use (2026-12-14): a highlight could not be given a note by double
+click, the note card could not be moved, dictation (Handy) did not reach it, notes were not spell
+checked, a paragraph could not be marked from beside it, and overlapping highlights stacked.
+
+- **A double click on a mark writes its note**, in annotate mode (on a mark that was there before
+  the click; a mark the first click made still grows to its passage) and outside it. Outside it a
+  click on text reads from there, so on a mark the click waits 350 ms for a second one before it
+  reads (`PdfSurface`). Enter does the same for the selected annotation, and a right click on an
+  annotation opens its menu (note, copy, colour, join, delete).
+- **Overlapping marks of one kind and colour are joined** (`ReviewSession.MergeOverlapping`, Core's
+  `TextMarkupMerge` and `MergeAnnotationsAction`): a mark made by hand joins the marks it overlaps
+  as part of the same undoable step (setting `MergeOverlappingMarks`, on by default; RailReader2's
+  is off by default), and Review ▸ Join overlapping marks does it for the selected mark or the page
+  shown. Marks made here are compared by the text they are on, not by their boxes, so two that
+  only touch are left apart and the leading between lines joins nothing; a mark with no link (an
+  import) by its boxes, as Core compares them. The joined mark has a new id, the union of the
+  ranges, its quote read from the page again, and `ByHand`. Never joined: marks whose notes differ,
+  a reply, a mark across a page break (one annotation a page), and the PDF's own annotations. H
+  and N still make their own mark (`MadeOn`).
+- **A drag may begin beside the text** (`MarkupDrag`): a press on blank paper anchors at the
+  nearest character, as Core's does, but marks nothing until the pointer is on a line of text, so a
+  paragraph is marked from the margin and a slip in the margin still marks nothing. A click there
+  is not a click on a sentence (`StartedOnText`).
+- **The note card is moved by its title** and stays where it is put until the note is closed. It
+  is still a card in the window, not a window of its own as RailReader2's dialogue is: it follows
+  the target (Ctrl+Up, Ctrl+Down) and keeps the page in view.
+- **Spelling** (`SpellCheckService` in Infrastructure, `TextBoxSpellCheck` in the App, both
+  adapted from RailReader2): Hunspell dictionaries read by WeCantSpell.Hunspell; en_GB and en_US
+  are carried in `dictionaries/` beside the application, the reader's own in
+  `$XDG_DATA_HOME/rail-narrator/dictionaries/` win, and on Linux the system's are offered too.
+  Settings ▸ Annotations (`SpellCheck`, `SpellCheckLanguage`), applied at once.
+- **Dictation pasted through Wayland's virtual keyboard arrives as Escape.** Handy sets the
+  clipboard and sends Shift+Insert with wtype, which brings its own keymap with Insert at the first
+  key code. Under Xwayland Avalonia keeps the old keymap, so the key is Escape with Shift held
+  (measured with wtype 0.4 under labwc: `Escape phys=Escape mods=Shift`), and the note card took it
+  as Cancel. In a text box of the main window, Escape with exactly Shift or exactly Ctrl now pastes
+  (`MainWindow.IsPasteFromAVirtualKeyboard`). Text such a tool types key by key still arrives as
+  other keys; that needs Avalonia to take up the keymap, or a tool that types through uinput.
+- Also from RailReader2: Ctrl+C copies the selected mark's text, Backspace deletes, and Shift
+  with the pen draws a straight line.
+
+Not done, and still RailReader2's only: a text-selection tool, copying and pasting an annotation,
+writing a reply, the review state of a note, and filters on the list of notes.
+
 ## Consequences
 
 - Annotations made here open in RailReader2 by export and import. They do not appear there on

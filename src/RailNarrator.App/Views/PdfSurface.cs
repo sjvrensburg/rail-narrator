@@ -1011,6 +1011,50 @@ public sealed class PdfSurface : Control
             }
         }
 
+        // A right click on an annotation: its menu (note, copy, colour, join, delete).
+        if (properties.IsRightButtonPressed && _viewModel is { } menuFor && _source is not null)
+        {
+            var (menuX, menuY) = new PageTransform(Zoom, _offsetX, _offsetY).ToPage(point.X, point.Y);
+            if (menuFor.SelectForMenu(CurrentPage, menuX, menuY))
+            {
+                ShowAnnotationMenu(menuFor);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // A mark of the reader's outside annotate mode: a double click writes its note. The first
+        // click of the two would start reading from the passage, so on a mark a click waits to see
+        // whether a second follows.
+        if (properties.IsLeftButtonPressed && _viewModel is { AnnotateMode: false } marks && _source is not null)
+        {
+            var (markX, markY) = new PageTransform(Zoom, _offsetX, _offsetY).ToPage(point.X, point.Y);
+            if (marks.MarkAt(CurrentPage, markX, markY) is { } mark)
+            {
+                _pendingRead?.Stop();
+                _pendingRead = null;
+                if (e.ClickCount >= 2)
+                {
+                    marks.EditMark(mark);
+                    e.Handled = true;
+                    return;
+                }
+                int page = CurrentPage;
+                var timer = new DispatcherTimer { Interval = DoubleClickWait };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    if (!ReferenceEquals(_pendingRead, timer)) return;
+                    _pendingRead = null;
+                    ReadFrom(page, markX, markY);
+                };
+                _pendingRead = timer;
+                timer.Start();
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (properties.IsLeftButtonPressed && _viewModel?.Plan is { } plan && _source is not null)
         {
             // Click to read: hit-test the original PDF and start at the containing unit. A click on
@@ -1036,6 +1080,49 @@ public sealed class PdfSurface : Control
 
     private bool _annotating;
 
+    /// <summary>How long a click on a mark waits for a second click before it reads from there.</summary>
+    private static readonly TimeSpan DoubleClickWait = TimeSpan.FromMilliseconds(350);
+
+    private DispatcherTimer? _pendingRead;
+
+    /// <summary>Click to read: starts at the passage under a page point, if one is read there.</summary>
+    private void ReadFrom(int page, double pageX, double pageY)
+    {
+        if (_viewModel is not { Plan: { } plan } vm || page != CurrentPage) return;
+        if (SourceHitTester.HitTest(plan, page, pageX, pageY) is { } hit && SourceHitTester.SegmentFor(plan, hit.Unit) is { } segment)
+            vm.RunObserved(vm.Coordinator.GoToSegmentAsync(segment.Id), "Could not move to that passage");
+    }
+
+    private void ShowAnnotationMenu(MainViewModel vm)
+    {
+        bool own = vm.SelectedIsOwn;
+        var menu = new ContextMenu();
+        MenuItem Item(string header, System.Windows.Input.ICommand command, string? gesture = null)
+            => new() { Header = header, Command = command, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
+        menu.Items.Add(Item("Write its _note…", vm.EditSelectedNote, "Enter"));
+        menu.Items.Add(Item("_Copy its text", vm.CopySelectedText, "Ctrl+C"));
+        if (own)
+        {
+            var colours = new MenuItem { Header = "C_olour" };
+            foreach (var colour in vm.Palette)
+            {
+                var item = new MenuItem
+                {
+                    Header = colour.Name,
+                    Icon = new Avalonia.Controls.Shapes.Ellipse { Width = 12, Height = 12, Fill = colour.Brush },
+                };
+                int index = colour.Index;
+                item.Click += (_, _) => vm.RecolourSelected(index);
+                colours.Items.Add(item);
+            }
+            menu.Items.Add(colours);
+            menu.Items.Add(Item("_Join with the marks it overlaps", vm.MergeSelectedMark, "Ctrl+J"));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("_Delete", vm.DeleteSelectedAnnotation, "Delete"));
+        }
+        menu.Open(this);
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -1043,7 +1130,7 @@ public sealed class PdfSurface : Control
         {
             var at = e.GetPosition(this);
             var (x, y) = new PageTransform(Zoom, _offsetX, _offsetY).ToPage(at.X, at.Y);
-            annotating.AnnotateMove(x, y);
+            annotating.AnnotateMove(x, y, straight: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             return;
         }
         if (!_dragging) return;
