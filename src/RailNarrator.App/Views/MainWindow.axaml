@@ -129,7 +129,18 @@
         <MenuItem Header="_Redo" Command="{Binding RedoAnnotation}" InputGesture="Ctrl+Shift+Z" />
         <MenuItem Header="_Delete the selected annotation" Command="{Binding DeleteSelectedAnnotation}" InputGesture="Delete" />
         <MenuItem Header="Write the selected annotation's n_ote…" Command="{Binding EditSelectedNote}" InputGesture="Enter" />
-        <MenuItem Header="_Copy the selected annotation's text" Command="{Binding CopySelectedText}" InputGesture="Ctrl+C" />
+        <MenuItem Header="Repl_y to the selected note…" Command="{Binding ReplyToSelected}" InputGesture="R" />
+        <MenuItem Header="_Status of the selected annotation">
+          <MenuItem Header="_None" Command="{Binding SetSelectedState}" CommandParameter="None" />
+          <MenuItem Header="_Accepted" Command="{Binding SetSelectedState}" CommandParameter="Accepted" />
+          <MenuItem Header="_Rejected" Command="{Binding SetSelectedState}" CommandParameter="Rejected" />
+          <MenuItem Header="_Cancelled" Command="{Binding SetSelectedState}" CommandParameter="Cancelled" />
+          <MenuItem Header="C_ompleted" Command="{Binding SetSelectedState}" CommandParameter="Completed" />
+        </MenuItem>
+        <MenuItem Header="_Copy the selection" Command="{Binding CopySelectedText}" InputGesture="Ctrl+C"
+                  ToolTip.Tip="Selected text, or a mark's text, is copied as words; a sticky note, text box, box or pen stroke is copied as itself, to paste" />
+        <MenuItem Header="Cu_t the selected annotation" Command="{Binding CutSelectedAnnotation}" InputGesture="Ctrl+X" />
+        <MenuItem Header="Paste the annotation on this pa_ge" Command="{Binding PasteAnnotation}" InputGesture="Ctrl+V" />
         <MenuItem Header="_Join overlapping marks">
           <MenuItem Header="With the _selected mark" Command="{Binding MergeSelectedMark}" InputGesture="Ctrl+J" />
           <MenuItem Header="On this _page" Command="{Binding MergeMarksOnPage}" />
@@ -158,6 +169,7 @@
           <MenuItem Header="_Box" ToggleType="Radio" IsChecked="{Binding IsRectangleTool, Mode=OneWay}" Command="{Binding ChooseTool}" CommandParameter="Rectangle" />
           <MenuItem Header="E_raser" ToggleType="Radio" IsChecked="{Binding IsEraserTool, Mode=OneWay}" Command="{Binding ChooseTool}" CommandParameter="Eraser" />
           <MenuItem Header="S_elect" ToggleType="Radio" IsChecked="{Binding IsSelectTool, Mode=OneWay}" Command="{Binding ChooseTool}" CommandParameter="None" />
+          <MenuItem Header="Select _text" ToggleType="Radio" IsChecked="{Binding IsTextSelectTool, Mode=OneWay}" Command="{Binding ChooseTool}" CommandParameter="TextSelect" />
         </MenuItem>
       </MenuItem>
       <MenuItem Header="_Maths">
@@ -302,7 +314,9 @@
             <Button Classes="toolBtn" Classes.active="{Binding IsEraserTool}" Command="{Binding ChooseTool}" CommandParameter="Eraser"
                     Content="Eraser" ToolTip.Tip="Click or drag over annotations to remove them (Ctrl+Z brings them back); a stylus's eraser end does the same" />
             <Button Classes="toolBtn" Classes.active="{Binding IsSelectTool}" Command="{Binding ChooseTool}" CommandParameter="None"
-                    Content="Select" ToolTip.Tip="Click an annotation to select it, drag a note or text box to move it, double-click to edit; 1–5 recolour, Delete removes" />
+                    Content="Select" ToolTip.Tip="Click an annotation to select it, drag a note or text box to move it, double-click to edit; 1–5 recolour, Delete removes, Ctrl+C and Ctrl+V copy and paste a note, text box, box or stroke" />
+            <Button Classes="toolBtn" Classes.active="{Binding IsTextSelectTool}" Command="{Binding ChooseTool}" CommandParameter="TextSelect"
+                    Content="Select text" ToolTip.Tip="Drag over text to select it (double-click: a word) without marking it; Ctrl+C copies it, a right click marks it" />
             <ItemsControl ItemsSource="{Binding Palette}" VerticalAlignment="Center" Margin="6,0,0,0">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate>
@@ -498,26 +512,44 @@
             </Panel>
           </Expander>
           <Expander Grid.Row="3" Name="ReviewSection" Classes="accordion" Header="Review notes">
-            <Panel>
-              <TextBlock IsVisible="{Binding !HasReviewNotes}" TextWrapping="Wrap" Classes="secondary" Margin="4"
+            <Grid RowDefinitions="Auto,*">
+              <!-- Filters, as RailReader2's comments pane: whose, which colour (the reader's categories), which status. -->
+              <WrapPanel Grid.Row="0" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" Margin="2,0,2,6" IsVisible="{Binding HasAnyNotes}">
+                <ComboBox ItemsSource="{Binding NoteWhoOptions}" SelectedIndex="{Binding NoteFilterWho, Mode=TwoWay}" FontSize="11" MinWidth="0"
+                          AutomationProperties.Name="Whose notes are listed" ToolTip.Tip="Whose notes are listed" />
+                <ComboBox ItemsSource="{Binding NoteColourOptions}" SelectedIndex="{Binding NoteFilterColour, Mode=TwoWay}" FontSize="11" MinWidth="0"
+                          AutomationProperties.Name="Notes of which colour are listed" ToolTip.Tip="Notes of which colour are listed" />
+                <ComboBox ItemsSource="{Binding NoteStateOptions}" SelectedIndex="{Binding NoteFilterState, Mode=TwoWay}" FontSize="11" MinWidth="0"
+                          AutomationProperties.Name="Notes of which status are listed" ToolTip.Tip="Notes of which status are listed" />
+                <Button Content="Show all" Classes="borderless" FontSize="11" Padding="4,1" VerticalAlignment="Center"
+                        Command="{Binding ClearNoteFilters}" IsVisible="{Binding NotesFiltered}" />
+              </WrapPanel>
+              <TextBlock Grid.Row="1" IsVisible="{Binding !HasAnyNotes}" TextWrapping="Wrap" Classes="secondary" Margin="4"
                          Text="No notes yet. While listening, press N to pause and write a note on the sentence just read, or H to highlight it." />
-              <ListBox Name="ReviewNotesList" ItemsSource="{Binding ReviewNotes}" IsVisible="{Binding HasReviewNotes}"
+              <TextBlock Grid.Row="1" IsVisible="{Binding NoNotesMatch}" TextWrapping="Wrap" Classes="secondary" Margin="4"
+                         Text="No note is of the kind chosen above. Show all lists every note again." />
+              <ListBox Grid.Row="1" Name="ReviewNotesList" ItemsSource="{Binding ReviewNotes}" IsVisible="{Binding HasReviewNotes}"
                        SelectionChanged="OnReviewNoteSelectionChanged" AutomationProperties.Name="Review notes">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:ReviewNoteItem">
-                    <Grid ColumnDefinitions="Auto,*" AutomationProperties.Name="{Binding Description}">
+                    <Grid ColumnDefinitions="Auto,*" Margin="{Binding Indent}" AutomationProperties.Name="{Binding Description}">
                       <Border Grid.Column="0" Width="6" CornerRadius="3" Margin="0,2,8,2" Background="{Binding Swatch}" />
                       <StackPanel Grid.Column="1" Spacing="2">
                         <TextBlock Text="{Binding PageLabel}" Classes="secondary" FontSize="11" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Quote}" IsVisible="{Binding HasQuote}" TextWrapping="Wrap" MaxLines="3"
                                    TextTrimming="CharacterEllipsis" FontStyle="Italic" Opacity="0.85" FontSize="12" />
-                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsOwn}">
-                          <Button Content="Edit note" Classes="borderless" FontSize="11" Padding="4,1"
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="4" IsVisible="{Binding CanReply}">
+                          <Button Content="Edit note" Classes="borderless" FontSize="11" Padding="4,1" IsVisible="{Binding IsOwn}"
                                   Command="{Binding $parent[ListBox].((vm:MainViewModel)DataContext).EditReviewNote}" CommandParameter="{Binding}" />
-                          <Button Content="Delete" Classes="borderless" FontSize="11" Padding="4,1"
+                          <Button Content="Reply" Classes="borderless" FontSize="11" Padding="4,1"
+                                  ToolTip.Tip="Write a reply under this note; it is kept with your notes and written into an annotated copy as a reply"
+                                  Command="{Binding $parent[ListBox].((vm:MainViewModel)DataContext).ReplyToReviewNote}" CommandParameter="{Binding}" />
+                          <Button Content="Status" Classes="borderless" FontSize="11" Padding="4,1" IsVisible="{Binding IsOwn}"
+                                  ToolTip.Tip="Mark it accepted, rejected, cancelled or completed" Click="OnNoteStatusClicked" />
+                          <Button Content="Delete" Classes="borderless" FontSize="11" Padding="4,1" IsVisible="{Binding IsOwn}"
                                   Command="{Binding $parent[ListBox].((vm:MainViewModel)DataContext).DeleteReviewNote}" CommandParameter="{Binding}" />
-                        </StackPanel>
+                        </WrapPanel>
                         <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding Unplaced}">
                           <Button Content="Place as before" Classes="borderless" FontSize="11" Padding="4,1"
                                   ToolTip.Tip="Put it on this version where it was on the earlier one"
@@ -531,7 +563,7 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
-            </Panel>
+            </Grid>
           </Expander>
           <Expander Grid.Row="4" Name="NotesSection" Classes="accordion" Header="Diagnostics">
             <ScrollViewer>

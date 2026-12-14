@@ -546,6 +546,128 @@ public sealed class ReviewSession
         return annotation;
     }
 
+    /// <summary>
+    /// The annotation a reply to <paramref name="annotation"/> answers: the note at the top of its
+    /// thread (replies are kept flat under it, as Acrobat and RailReader2 keep them), the reader's
+    /// own or one the PDF carries, with the page it is on. Null when it is in neither.
+    /// </summary>
+    public (Annotation Root, int Page)? ThreadRoot(Annotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        var all = Document.File.Pages.SelectMany(p => p.Value.Select(a => (Annotation: a, Page: p.Key)))
+            .Concat(Document.AllPdfAnnotations.SelectMany(p => p.Annotations.Select(a => (Annotation: a, Page: p.Page)))).ToList();
+        var at = all.FirstOrDefault(x => ReferenceEquals(x.Annotation, annotation));
+        if (at.Annotation is null) return null;
+        if (!Document.IsFromPdf(annotation)) at = all.First(x => ReferenceEquals(x.Annotation, Head(annotation)));
+        // Up the thread; a chain that loops or names a note that is gone stops where it is.
+        for (int guard = 0; guard < 64 && at.Annotation.InReplyTo is { Length: > 0 } parent
+             && at.Annotation.ReplyType == AnnotationReplyType.Reply; guard++)
+        {
+            var up = all.FirstOrDefault(x => x.Annotation.NativeId == parent);
+            if (up.Annotation is null) break;
+            at = up;
+        }
+        return (at.Annotation, at.Page);
+    }
+
+    /// <summary>
+    /// A reply to another note. It is read in the notes list under the note it answers and is not
+    /// drawn on the page, where it would sit on that note (a PDF viewer shows it in the thread too).
+    /// </summary>
+    public static bool IsReply(Annotation annotation)
+        => annotation is { InReplyTo.Length: > 0, ReplyType: AnnotationReplyType.Reply };
+
+    /// <summary>The replies under a note, oldest first: the reader's own and those the PDF carries.</summary>
+    public IReadOnlyList<Annotation> RepliesTo(Annotation root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (root.NativeId is not { Length: > 0 } id) return [];
+        var all = Document.AllPdfAnnotations.SelectMany(p => p.Annotations).Concat(Document.File.Pages.OrderBy(p => p.Key).SelectMany(p => p.Value))
+            .Where(a => a.InReplyTo is not null && a.ReplyType == AnnotationReplyType.Reply).ToList();
+        var ids = new HashSet<string>(StringComparer.Ordinal) { id };
+        var replies = new List<Annotation>();
+        for (bool more = true; more;)
+        {
+            more = false;
+            foreach (var a in all)
+                if (ids.Contains(a.InReplyTo!) && !replies.Contains(a))
+                {
+                    replies.Add(a);
+                    if (a.NativeId is { Length: > 0 } own) ids.Add(own);
+                    more = true;
+                }
+        }
+        return replies.OrderBy(a => a.CreatedUtc ?? DateTimeOffset.MaxValue).ToList();
+    }
+
+    /// <summary>
+    /// Writes a reply under a note (the reader's own, or a reviewer's that the PDF carries), as
+    /// RailReader2 does: a note of its own that names the thread's first note, kept with the
+    /// reader's annotations and written into an annotated copy as a reply. One undoable step.
+    /// </summary>
+    /// <returns>Null when nothing was written: no words, or a note of the PDF's with no name to answer.</returns>
+    public TextNoteAnnotation? Reply(Annotation to, string text)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        if (string.IsNullOrWhiteSpace(text) || ThreadRoot(to) is not { } thread) return null;
+        var root = thread.Root;
+        bool fromPdf = Document.IsFromPdf(root);
+        // A note in the PDF with no /NM cannot be named by a reply; nothing here may give it one.
+        if (string.IsNullOrEmpty(root.NativeId) && fromPdf) return null;
+        string? minted = string.IsNullOrEmpty(root.NativeId) ? Guid.NewGuid().ToString() : null;
+        var bounds = AnnotationGeometry.GetAnnotationBounds(root);
+        var reply = Stamp(new TextNoteAnnotation
+        {
+            X = bounds?.Left ?? 0, Y = bounds?.Top ?? 0, Color = DefaultColour, Opacity = NoteOpacity,
+            Text = text.Trim(), Contents = text.Trim(), InReplyTo = minted ?? root.NativeId,
+        });
+        Apply(new Step([new AddReplyAction(thread.Page, root, reply, minted)], [], []));
+        return reply;
+    }
+
+    /// <summary>Sets a note's review state (accepted, rejected, cancelled, completed, or none), as one undoable step.</summary>
+    public void SetState(Annotation annotation, ReviewState state)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        if (annotation.State == state) return;
+        Apply(new Step([new StateAction(annotation, state), new TouchAction(annotation, _now())], [], []));
+    }
+
+    /// <summary>
+    /// A copy of a sticky note, text box, rectangle or pen stroke put on a page as a new annotation
+    /// of the reader's (<see cref="AnnotationClipboard"/>): at a point when one is given (its
+    /// top-left corner), otherwise where the original is, a step aside when that is this page.
+    /// Kept inside the page. One undoable step.
+    /// </summary>
+    public Annotation? Paste(AnnotationClipboard clipboard, int pageIndex, float pageWidth, float pageHeight, float? x = null, float? y = null)
+    {
+        ArgumentNullException.ThrowIfNull(clipboard);
+        if (clipboard.Take(Document, pageIndex, x is not null) is not { } taken) return null;
+        var (clone, aside) = taken;
+        if (AnnotationGeometry.GetAnnotationBounds(clone) is not { } b) return null;
+        float dx = aside, dy = aside;
+        if (x is { } px && y is { } py) { dx = px - b.Left; dy = py - b.Top; }
+        if (pageWidth > 0 && pageHeight > 0)
+        {
+            // Right and bottom first, so one larger than the page is pinned to its top-left corner.
+            if (b.Right + dx > pageWidth) dx = pageWidth - b.Right;
+            if (b.Left + dx < 0) dx = -b.Left;
+            if (b.Bottom + dy > pageHeight) dy = pageHeight - b.Bottom;
+            if (b.Top + dy < 0) dy = -b.Top;
+        }
+        var from = PositionSnapshot.Capture(clone);
+        new PositionSnapshot
+        {
+            X = from.X + dx, Y = from.Y + dy,
+            Points = from.Points?.Select(q => new PointF(q.X + dx, q.Y + dy)).ToList(),
+            Rects = from.Rects?.Select(r => r with { X = r.X + dx, Y = r.Y + dy }).ToList(),
+        }.ApplyTo(clone);
+        Stamp(clone);   // a paste is a new annotation, by the reader as they are named now
+        Apply(new Step([new AddAnnotationAction(pageIndex, clone)], [], []));
+        Selected = clone;
+        return clone;
+    }
+
     /// <summary>Sets an annotation's note; an empty text removes it.</summary>
     public void SetNote(Annotation annotation, string? text)
     {
@@ -708,6 +830,15 @@ public sealed class ReviewSession
         }
     }
 
+    private sealed class StateAction(Annotation annotation, ReviewState state) : IUndoAction
+    {
+        private readonly ReviewState _before = annotation.State;
+
+        public void Undo(AnnotationFile file) => annotation.State = _before;
+
+        public void Redo(AnnotationFile file) => annotation.State = state;
+    }
+
     /// <summary>One of Core's actions done on another file than the document's (the notes not placed).</summary>
     private sealed class OnFile(AnnotationFile target, IUndoAction inner) : IUndoAction
     {
@@ -751,5 +882,46 @@ public sealed class ReviewSession
         public void Undo(AnnotationFile file) => annotation.ModifiedUtc = _before;
 
         public void Redo(AnnotationFile file) => annotation.ModifiedUtc = time;
+    }
+}
+
+/// <summary>
+/// An annotation copied, to paste: a sticky note, a text box, a rectangle or a pen stroke (Core's
+/// <see cref="Annotation.IsCopyable"/>; a text markup belongs to the text it is on, and Ctrl+C on
+/// one copies its words). Held by the application, not the document, so a copy can be pasted into
+/// another document opened after.
+/// </summary>
+public sealed class AnnotationClipboard
+{
+    /// <summary>How far a paste onto the page it was copied from is put aside, in points, for each paste (Core's).</summary>
+    public const float Offset = 10f;
+
+    private Annotation? _copy;
+    private string? _documentHash;
+    private int _page;
+    private int _pastes;
+
+    public bool HasAnnotation => _copy is not null;
+
+    /// <summary>Copies an annotation as it is now. False, and the clipboard as it was, for one that is not copied.</summary>
+    public bool Copy(ReviewDocument document, int pageIndex, Annotation annotation)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!Annotation.IsCopyable(annotation)) return false;
+        _copy = Annotation.CloneForPaste(annotation);
+        _documentHash = document.DocumentContentHash;
+        _page = pageIndex;
+        _pastes = 0;
+        return true;
+    }
+
+    /// <summary>A fresh copy to put on a page, and how far aside of the original it goes.</summary>
+    internal (Annotation Clone, float Aside)? Take(ReviewDocument document, int pageIndex, bool placed)
+    {
+        if (_copy is null) return null;
+        var clone = Annotation.CloneForPaste(_copy);
+        if (placed) return (clone, 0);
+        bool samePage = document.DocumentContentHash == _documentHash && pageIndex == _page;
+        return (clone, samePage ? Offset * ++_pastes : 0);
     }
 }
