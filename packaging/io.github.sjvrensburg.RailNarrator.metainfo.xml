@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.22" date="2026-12-14">
+      <description>
+        <p>Annotation tools like RailReader2's: a double click on a mark writes its note, overlapping marks of one colour are joined, text can be selected and copied, notes can be replied to, given a status, copied and pasted, and filtered in the list. Notes are spell checked, the note card can be moved, and dictation tools that paste now reach it. A pair of years ("from 1996 to 1998") is read as years.</p>
+      </description>
+    </release>
     <release version="0.1.21" date="2026-12-12">
       <description>
         <p>A voice you added to Phonon is now loaded straight from its file, with Gradium's v0.8.5; if one cannot be loaded, Rail Narrator says which and why and reads in Phonon's own voices. Speech kept from earlier versions is made again once.</p>
