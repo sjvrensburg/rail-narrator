@@ -371,8 +371,10 @@ public partial class MainWindow : Window
 
     private void SetUpNoteCard()
     {
+        SetUpNoteCardDrag();
         _viewModel.NoteEditorOpened += () =>
         {
+            _noteCardPlacedByHand = false;
             if (_viewModel.NoteAnchor is { } anchor && Surface.ScreenRectOf(anchor.Page, anchor.Rect) is null)
                 Surface.GoToPage(anchor.Page, anchor.Rect);
             // After layout, so the page shown and the card's own size are known.
@@ -390,6 +392,7 @@ public partial class MainWindow : Window
             Avalonia.Threading.Dispatcher.UIThread.Post(PlaceNoteCard, Avalonia.Threading.DispatcherPriority.Loaded);
         };
         NoteEditorBox.AddHandler(KeyDownEvent, OnNoteEditorKeyDown, RoutingStrategies.Tunnel);
+        Controls.TextBoxSpellCheck.Attach(NoteEditorBox, _services.Spelling);
         _viewModel.AnnotationFocusRequested += (page, rect) => Surface.GoToPage(page, rect);
         _viewModel.PropertyChanged += (_, e) =>
         {
@@ -402,6 +405,12 @@ public partial class MainWindow : Window
     private void PlaceNoteCard()
     {
         if (Surface.Parent is not Control area) return;
+        // Where the reader put it, it stays for this note (kept inside the reading area).
+        if (_noteCardPlacedByHand)
+        {
+            MoveNoteCardTo(NoteCard.Margin.Left, NoteCard.Margin.Top);
+            return;
+        }
         // Measured without the margin it was last placed with: a control's desired size includes its
         // margin, and the card measured as its own size plus where it last stood.
         NoteCard.Margin = default;
@@ -424,6 +433,53 @@ public partial class MainWindow : Window
         }
         x = Math.Clamp(x, edge, Math.Max(edge, areaW - width - edge));
         y = Math.Clamp(y, edge, Math.Max(edge, areaH - height - edge));
+        NoteCard.Margin = new Avalonia.Thickness(x, y, 0, 0);
+    }
+
+    private bool _noteCardPlacedByHand;
+    private (Avalonia.Point Pointer, double X, double Y)? _noteCardDrag;
+
+    /// <summary>
+    /// The note card is moved by its title: it opens beside the text it is on, which is often where
+    /// the reader wants to look while writing. A card moved stays put until the note is closed.
+    /// </summary>
+    private void SetUpNoteCardDrag()
+    {
+        NoteCardHandle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(NoteCardHandle).Properties.IsLeftButtonPressed || Surface.Parent is not Control area) return;
+            _noteCardDrag = (e.GetPosition(area), NoteCard.Margin.Left, NoteCard.Margin.Top);
+            e.Pointer.Capture(NoteCardHandle);
+            e.Handled = true;
+        };
+        NoteCardHandle.PointerMoved += (_, e) =>
+        {
+            if (_noteCardDrag is not { } drag || Surface.Parent is not Control area) return;
+            var at = e.GetPosition(area);
+            _noteCardPlacedByHand = true;
+            MoveNoteCardTo(drag.X + at.X - drag.Pointer.X, drag.Y + at.Y - drag.Pointer.Y);
+        };
+        NoteCardHandle.PointerReleased += (_, e) =>
+        {
+            if (_noteCardDrag is null) return;
+            _noteCardDrag = null;
+            e.Pointer.Capture(null);
+            NoteEditorBox.Focus();   // the press took the keyboard from the note
+        };
+        NoteCardHandle.PointerCaptureLost += (_, _) => _noteCardDrag = null;
+        // The window made smaller: the card comes with it.
+        if (Surface.Parent is Control reading)
+            reading.SizeChanged += (_, _) => { if (_viewModel.IsNoteEditorOpen) MoveNoteCardTo(NoteCard.Margin.Left, NoteCard.Margin.Top); };
+    }
+
+    /// <summary>Puts the card's corner at (x, y) in the reading area, kept wholly inside it.</summary>
+    private void MoveNoteCardTo(double x, double y)
+    {
+        if (Surface.Parent is not Control area) return;
+        const double edge = 8;
+        double width = NoteCard.Bounds.Width, height = NoteCard.Bounds.Height;
+        x = Math.Clamp(x, edge, Math.Max(edge, area.Bounds.Width - width - edge));
+        y = Math.Clamp(y, edge, Math.Max(edge, area.Bounds.Height - height - edge));
         NoteCard.Margin = new Avalonia.Thickness(x, y, 0, 0);
     }
 
@@ -658,6 +714,12 @@ public partial class MainWindow : Window
         // A file dialogue is not modal to this window: keys reaching it meanwhile are not for it.
         if (_viewModel.IsPickerOpen) { e.Handled = true; return; }
         var focused = FocusManager?.GetFocusedElement();
+        if (focused is TextBox typing && IsPasteFromAVirtualKeyboard(e))
+        {
+            typing.Paste();
+            e.Handled = true;
+            return;
+        }
         if (HandleReviewKey(e, focused)) { e.Handled = true; return; }
         if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.Left or Key.Right)
         {
@@ -716,6 +778,22 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// A paste sent by a dictation or clipboard tool through Wayland's virtual keyboard (wtype, as
+    /// Handy uses it), which reaches this application as Escape with the modifier held.
+    /// </summary>
+    /// <remarks>
+    /// Such a tool brings a keymap of its own, with the one key it presses (Insert, or V) at the
+    /// first key code, which is Escape's on an ordinary keyboard. The application runs under
+    /// Xwayland, where Avalonia does not take up the new keymap, so Shift+Insert arrives as
+    /// Shift+Escape and Ctrl+V as Ctrl+Escape (measured 2026-12-14 with wtype 0.4 under labwc:
+    /// the note card closed and the dictated words were lost). Nobody types those in a text box, so
+    /// there they paste. Words such a tool types key by key cannot be recovered this way.
+    /// </remarks>
+    private static bool IsPasteFromAVirtualKeyboard(KeyEventArgs e)
+        => OperatingSystem.IsLinux() && e.Key == Key.Escape && e.PhysicalKey == PhysicalKey.Escape
+           && e.KeyModifiers is KeyModifiers.Shift or KeyModifiers.Control;
+
+    /// <summary>
     /// The annotation keys (ADR-0014): N and H on what was just read (Shift for the whole
     /// passage), Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) to undo and redo, Delete for the selected
     /// annotation. None of them while typing or in a menu: here and not as window key bindings,
@@ -752,6 +830,11 @@ public partial class MainWindow : Window
             Key.Z when ctrlShift => _viewModel.RedoAnnotation,
             Key.Y when ctrl => _viewModel.RedoAnnotation,
             Key.Delete when plain => _viewModel.DeleteSelectedAnnotation,
+            Key.Back when plain => _viewModel.DeleteSelectedAnnotation,
+            // Enter on the page only: on a button it is the button's.
+            Key.Enter when plain && focused is PdfSurface => _viewModel.EditSelectedNote,
+            Key.C when ctrl => _viewModel.CopySelectedText,
+            Key.J when ctrl => _viewModel.MergeSelectedMark,
             Key.E when ctrl => _viewModel.ToggleAnnotateMode,
             _ => null,
         };

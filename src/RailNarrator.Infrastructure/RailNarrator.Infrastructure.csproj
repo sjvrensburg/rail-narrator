@@ -5,6 +5,12 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Concentus" />
+    <PackageReference Include="WeCantSpell.Hunspell" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Spelling dictionaries for the note editor (en_GB, en_US; their licences beside them), carried beside the application. -->
+    <None Update="dictionaries/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="RailNarrator.Infrastructure.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../RailNarrator.Domain/RailNarrator.Domain.csproj" />

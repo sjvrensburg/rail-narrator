@@ -71,7 +71,13 @@ public sealed class ReviewSession
     /// Marks a target with a text markup (highlight, underline, strikeout or squiggly), with a note
     /// when <paramref name="note"/> has text. Returns the annotation that carries the note.
     /// </summary>
-    public TextMarkupAnnotation Markup(ReviewTarget target, AnnotationTool tool, string? note, string colour, float opacity)
+    /// <param name="merge">
+    /// Join the marks of the same kind and colour that the new one overlaps (<see cref="MergeOverlapping"/>),
+    /// as part of the same undoable step; the mark returned is then the joined one.
+    /// </param>
+    /// <param name="pageText">The text of the target's page, for the joined mark's boxes and quote.</param>
+    public TextMarkupAnnotation Markup(ReviewTarget target, AnnotationTool tool, string? note, string colour, float opacity,
+        bool merge = false, PageTextIndex? pageText = null, IReadOnlyDictionary<char, string>? ligatures = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!AnnotationInteractionHandler.IsTextMarkupTool(tool))
@@ -96,11 +102,152 @@ public sealed class ReviewSession
             target.Pages.Single(p => p.PageIndex == m.Page).Ranges, target.QuotedText, time)
             { GroupId = groupId, ByHand = target.ByHand }).ToList();
 
-        Apply(new Step(
-            made.Select(m => (IUndoAction)new AddAnnotationAction(m.Page, m.Annotation)).ToList(),
-            Added: links, Removed: []));
+        var adding = made.Select(m => (IUndoAction)new AddAnnotationAction(m.Page, m.Annotation)).ToList();
+        if (merge && made.Count == 1
+            && BuildMerge(made[0].Page, made[0].Annotation, links[0], pageText, ligatures, out _) is { } joined)
+        {
+            // The new mark is added and joined in one step: undone, the marks it joined are as they were.
+            Apply(new Step([.. adding, new MergeAnnotationsAction(made[0].Page, joined.Cluster, joined.Merged)],
+                Added: [joined.Link], Removed: joined.Removed));
+            Selected = joined.Merged;
+            return joined.Merged;
+        }
+        Apply(new Step(adding, Added: links, Removed: []));
         Selected = made[0].Annotation;
         return made[0].Annotation;
+    }
+
+    /// <summary>Why marks were not joined.</summary>
+    public enum MergeRefusal
+    {
+        None,
+        /// <summary>No other mark of the same kind and colour overlaps it.</summary>
+        NothingToMerge,
+        /// <summary>Two of them carry notes that differ: neither is dropped.</summary>
+        DifferentNotes,
+        /// <summary>One of them is a reply to another annotation.</summary>
+        Reply,
+    }
+
+    /// <summary>
+    /// Joins a text markup with the marks of the same kind, colour and opacity that it overlaps
+    /// (and those they overlap in turn), as RailReader2 does: one mark over all their text, with
+    /// the one note they carry. One undoable step. Marks made here are compared by the text they
+    /// are on, so two that only touch at a line's edge are not joined; a mark with no link (one
+    /// imported) by its boxes, as Core does. A mark that runs over a page break is left out.
+    /// </summary>
+    /// <param name="page">The page's text, for the joined mark's boxes and quote; without it the boxes are united as Core unites them.</param>
+    /// <returns>The joined mark; null, with the reason, when nothing was joined.</returns>
+    public TextMarkupAnnotation? MergeOverlapping(Annotation seed, out MergeRefusal refusal, PageTextIndex? page = null,
+        IReadOnlyDictionary<char, string>? ligatures = null)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        refusal = MergeRefusal.NothingToMerge;
+        if (seed is not TextMarkupAnnotation markup || PageOf(seed) is not { } pageIndex) return null;
+        if (BuildMerge(pageIndex, markup, LinkOf(markup), page, ligatures, out refusal) is not { } joined) return null;
+        Apply(new Step([new MergeAnnotationsAction(pageIndex, joined.Cluster, joined.Merged)], [joined.Link], joined.Removed));
+        Selected = joined.Merged;
+        return joined.Merged;
+    }
+
+    /// <summary>Joins every set of overlapping marks on a page, a step each. Returns how many marks were joined into others.</summary>
+    public int MergeOverlappingOnPage(int pageIndex, PageTextIndex? page = null, IReadOnlyDictionary<char, string>? ligatures = null)
+    {
+        int joinedAway = 0;
+        var refused = new HashSet<Annotation>(ReferenceEqualityComparer.Instance);
+        while (Document.File.Pages.TryGetValue(pageIndex, out var list))
+        {
+            var selected = Selected;
+            TextMarkupAnnotation? done = null;
+            foreach (var markup in list.OfType<TextMarkupAnnotation>().Where(m => !refused.Contains(m)).ToList())
+            {
+                int before = list.Count;
+                done = MergeOverlapping(markup, out _, page, ligatures);
+                if (done is null) { refused.Add(markup); continue; }
+                joinedAway += before - list.Count;
+                break;
+            }
+            if (done is null)
+            {
+                Selected = selected is not null && Contains(selected) ? selected : Selected;
+                break;
+            }
+        }
+        return joinedAway;
+    }
+
+    private sealed record Joined(List<Annotation> Cluster, TextMarkupAnnotation Merged, ReviewLink Link, List<ReviewLink> Removed);
+
+    private Joined? BuildMerge(int pageIndex, TextMarkupAnnotation seed, ReviewLink? seedLink, PageTextIndex? page,
+        IReadOnlyDictionary<char, string>? ligatures, out MergeRefusal refusal)
+    {
+        refusal = MergeRefusal.NothingToMerge;
+        if (seedLink?.GroupId is not null) return null;
+        var onPage = Document.File.Pages.TryGetValue(pageIndex, out var list) ? list : [];
+        ReviewLink? Link(TextMarkupAnnotation a) => ReferenceEquals(a, seed) ? seedLink : LinkOf(a);
+        bool Overlap(TextMarkupAnnotation a, TextMarkupAnnotation b)
+        {
+            if (Link(a) is { Ranges.Count: > 0 } la && Link(b) is { Ranges.Count: > 0 } lb)
+                return la.Ranges.Any(x => lb.Ranges.Any(y => x.PageIndex == y.PageIndex && x.Start < y.Start + y.Length && y.Start < x.Start + x.Length));
+            return TextMarkupMerge.Overlaps(a, b);
+        }
+
+        // The marks the seed overlaps, and those they overlap in turn.
+        var candidates = onPage.OfType<TextMarkupAnnotation>()
+            .Where(a => !ReferenceEquals(a, seed) && TextMarkupMerge.SameStyle(a, seed) && LinkOf(a)?.GroupId is null).ToList();
+        var cluster = new List<TextMarkupAnnotation> { seed };
+        for (int i = 0; i < cluster.Count; i++)
+            foreach (var other in candidates.Where(c => !cluster.Contains(c) && Overlap(cluster[i], c)).ToList())
+                cluster.Add(other);
+        if (cluster.Count < 2) return null;
+        if (cluster.Any(a => a.InReplyTo is not null)) { refusal = MergeRefusal.Reply; return null; }
+        // In the page's order (the seed last when it is not on the page yet), as Core's action expects.
+        cluster = cluster.OrderBy(a => onPage.IndexOf(a) is var at && at >= 0 ? at : int.MaxValue).ToList();
+        var built = TextMarkupMerge.TryBuildMerged(cluster, out var merged);
+        if (built != TextMarkupMerge.Refusal.None || merged is null)
+        {
+            refusal = built == TextMarkupMerge.Refusal.ConflictingComments ? MergeRefusal.DifferentNotes : MergeRefusal.NothingToMerge;
+            return null;
+        }
+        merged.NativeId = Guid.NewGuid().ToString();
+        merged.ModifiedUtc = _now();
+
+        var links = cluster.Select(Link).ToList();
+        var known = links.OfType<ReviewLink>().ToList();
+        var ranges = Coalesce(known.SelectMany(l => l.Ranges).Where(r => r.PageIndex == pageIndex));
+        bool allLinked = known.Count == cluster.Count && ranges.Count > 0;
+        string quote;
+        if (allLinked && page is not null && page.PageIndex == pageIndex)
+        {
+            var rects = ranges.SelectMany(r => page.Rects(new RailNarrator.Domain.TextRange(r.Start, r.Length))).ToList();
+            if (rects.Count > 0) merged.Rects = rects;
+            quote = string.Join(" ", ranges.Select(r => PageQuote.Of(page.Text.Text, Math.Clamp(r.Start, 0, page.Text.Text.Length),
+                Math.Clamp(r.Start + r.Length, 0, page.Text.Text.Length), ligatures ?? new Dictionary<char, string>())));
+        }
+        else quote = string.Join(" … ", known.OrderBy(l => l.Ranges.Count > 0 ? l.Ranges.Min(r => r.Start) : int.MaxValue)
+            .Select(l => l.QuotedText).Where(q => q.Length > 0).Distinct());
+        var first = known.OrderBy(l => l.Ranges.Count > 0 ? l.Ranges.Min(r => r.Start) : int.MaxValue).FirstOrDefault();
+        var link = new ReviewLink(merged.NativeId, first?.SegmentId,
+            known.Count > 0 && known.All(l => l.UnitId == first!.UnitId) ? first!.UnitId : null,
+            first?.ExtractionRevision ?? 0, allLinked ? ranges : [], quote,
+            known.Count > 0 ? known.Min(l => l.CreatedUtc) : _now()) { ByHand = true };
+        var removed = cluster.Where(a => !ReferenceEquals(a, seed) || PageOf(seed) is not null)
+            .Select(a => a.NativeId is { } id && Document.Links.TryGetValue(id, out var l) ? l : null).OfType<ReviewLink>().ToList();
+        refusal = MergeRefusal.None;
+        return new Joined([.. cluster], merged, link, removed);
+    }
+
+    /// <summary>Ranges of one page in order, those that overlap or meet made one.</summary>
+    private static List<LinkedRange> Coalesce(IEnumerable<LinkedRange> ranges)
+    {
+        var result = new List<LinkedRange>();
+        foreach (var r in ranges.OrderBy(r => r.Start))
+        {
+            if (result.Count > 0 && result[^1] is var last && r.Start <= last.Start + last.Length)
+                result[^1] = last with { Length = Math.Max(last.Start + last.Length, r.Start + r.Length) - last.Start };
+            else result.Add(r);
+        }
+        return result;
     }
 
     /// <summary>

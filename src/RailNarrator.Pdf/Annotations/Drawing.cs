@@ -41,10 +41,16 @@ public sealed class StrokeDrag
     /// <summary>The line so far, to draw while drawing; a new object each time, never changed after.</summary>
     public FreehandAnnotation? Preview { get; private set; }
 
-    public void To(float x, float y)
+    /// <param name="straight">One straight line from where the stroke began to here (Shift held), as Core's pen draws it.</param>
+    public void To(float x, float y, bool straight = false)
     {
         var last = _points[^1];
-        if (Math.Abs(x - last.X) < MinStep && Math.Abs(y - last.Y) < MinStep) return;
+        if (straight)
+        {
+            _points.RemoveRange(1, _points.Count - 1);
+            if (Math.Abs(x - _points[0].X) < MinStep && Math.Abs(y - _points[0].Y) < MinStep) { Preview = null; return; }
+        }
+        else if (Math.Abs(x - last.X) < MinStep && Math.Abs(y - last.Y) < MinStep) return;
         _points.Add(new PointF(x, y));
         Preview = new FreehandAnnotation { Points = [.. _points], Color = Colour, Opacity = Opacity, StrokeWidth = Width };
     }

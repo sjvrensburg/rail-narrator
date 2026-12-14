@@ -369,6 +369,22 @@ public sealed record RailNarratorSettings
     /// </summary>
     public double NoteLookBackSeconds { get; init; } = 2;
 
+    /// <summary>Misspelt words in a note are underlined as it is written (right click or F7 for suggestions). On by default.</summary>
+    public bool SpellCheck { get; init; } = true;
+
+    /// <summary>
+    /// The spelling dictionary by its Hunspell name (<c>en_GB</c>); null for the one that suits the
+    /// system's language. A name with no dictionary behind it is read as null.
+    /// </summary>
+    public string? SpellCheckLanguage { get; init; }
+
+    /// <summary>
+    /// A text markup made by hand joins the marks of the same kind and colour it overlaps, as
+    /// RailReader2's "merge automatically when drawing". On by default; marks whose notes differ
+    /// are never joined.
+    /// </summary>
+    public bool MergeOverlappingMarks { get; init; } = true;
+
     /// <summary>The colour H highlights with, as an index into the five; yellow (0) by default.</summary>
     public int QuickHighlightColourIndex { get; init; }
 

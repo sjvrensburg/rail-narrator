@@ -427,6 +427,42 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
+    public bool SpellCheck
+    {
+        get => _s.SpellCheck;
+        set
+        {
+            SaveLive(s => s with { SpellCheck = value });
+            _services.Spelling.Enabled = _s.SpellCheck;
+        }
+    }
+
+    /// <summary>The dictionaries found: carried with the application, the reader's own, the system's.</summary>
+    public IReadOnlyList<string> SpellCheckLanguages => _spellCheckLanguages ??= _services.Spelling.AvailableLanguages();
+
+    private IReadOnlyList<string>? _spellCheckLanguages;
+
+    public string? SpellCheckLanguage
+    {
+        get => _services.Spelling.Language;
+        set
+        {
+            if (value is null || value == _services.Spelling.Language) return;
+            SaveLive(s => s with { SpellCheckLanguage = value });
+            _services.Spelling.Language = value;
+        }
+    }
+
+    /// <summary>Where a dictionary of the reader's own goes, said in the dialogue.</summary>
+    public string SpellCheckHint =>
+        $"Misspelt words in a note are underlined; right-click one (or press F7) for suggestions, to add it to your words or to ignore it. Formulae, acronyms, names in mixed case and web addresses are passed over. For another language, put its Hunspell .aff and .dic files (LibreOffice's dictionaries are these) in {SpellCheckService.UserDictionariesDirectory}.";
+
+    public bool MergeOverlappingMarks
+    {
+        get => _s.MergeOverlappingMarks;
+        set => SaveLive(s => s with { MergeOverlappingMarks = value });
+    }
+
     public bool ClickMarksSentence
     {
         get => _s.ClickMarksSentence;
@@ -907,6 +943,9 @@ public sealed class SettingsViewModel : ViewModelBase
             NoteLookBackSeconds = _s.NoteLookBackSeconds,
             QuickHighlightColourIndex = _s.QuickHighlightColourIndex,
             StepBackAfterNoteSeconds = _s.StepBackAfterNoteSeconds,
+            SpellCheck = _s.SpellCheck,
+            SpellCheckLanguage = _s.SpellCheckLanguage,
+            MergeOverlappingMarks = _s.MergeOverlappingMarks,
         };
     }
 
@@ -972,6 +1011,9 @@ public sealed class SettingsViewModel : ViewModelBase
             NoteLookBackSeconds = 2,
             QuickHighlightColourIndex = 0,
             StepBackAfterNoteSeconds = 0,
+            SpellCheck = true,
+            SpellCheckLanguage = null,
+            MergeOverlappingMarks = true,
         });
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

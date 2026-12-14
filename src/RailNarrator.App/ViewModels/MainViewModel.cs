@@ -994,6 +994,10 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand UndoAnnotation { get; private set; } = null!;
     public RelayCommand RedoAnnotation { get; private set; } = null!;
     public RelayCommand DeleteSelectedAnnotation { get; private set; } = null!;
+    public RelayCommand EditSelectedNote { get; private set; } = null!;
+    public RelayCommand CopySelectedText { get; private set; } = null!;
+    public RelayCommand MergeSelectedMark { get; private set; } = null!;
+    public RelayCommand MergeMarksOnPage { get; private set; } = null!;
     public RelayCommand<ReviewNoteItem> OpenReviewNote { get; private set; } = null!;
     public RelayCommand<ReviewNoteItem> EditReviewNote { get; private set; } = null!;
     public RelayCommand<ReviewNoteItem> DeleteReviewNote { get; private set; } = null!;
@@ -1012,6 +1016,14 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         RedoAnnotation = new RelayCommand(() => _session?.Redo(), () => _session?.CanRedo == true && !IsNoteEditorOpen, OnCommandError);
         DeleteSelectedAnnotation = new RelayCommand(() => { if (_session?.Selected is { } a) _session.Delete(a); },
             () => _session?.Selected is { } a && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen, OnCommandError);
+        EditSelectedNote = new RelayCommand(() => { if (_session?.Selected is { } a) OpenNoteEditorFor(a); },
+            () => _session?.Selected is { } a && a is not (FreehandAnnotation or RectAnnotation) && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen,
+            OnCommandError);
+        CopySelectedText = new RelayCommand(() => RunObserved(CopySelectedTextAsync(), "Could not copy the text"),
+            () => _session?.Selected is not null && SelectedText() is { Length: > 0 }, OnCommandError);
+        MergeSelectedMark = new RelayCommand(MergeSelected,
+            () => _session?.Selected is TextMarkupAnnotation a && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen, OnCommandError);
+        MergeMarksOnPage = new RelayCommand(MergeOnPage, () => _session is not null && !IsNoteEditorOpen, OnCommandError);
         OpenReviewNote = new RelayCommand<ReviewNoteItem>(GoToReviewNote);
         EditReviewNote = new RelayCommand<ReviewNoteItem>(item => OpenNoteEditorFor(item.Annotation));
         DeleteReviewNote = new RelayCommand<ReviewNoteItem>(item => _session?.Delete(item.Annotation));
@@ -1329,12 +1341,15 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             StatusMessage = "That sentence is already marked; the mark is selected.";
             return true;
         }
-        _clickMark = _session.Markup(sentence, drag.Tool, null, drag.Colour, drag.Opacity);
-        StatusMessage = $"Marked: “{Shorten(sentence.QuotedText)}”. A double click takes the passage; Ctrl+Up and Ctrl+Down move it.";
+        _clickMark = MarkByHand(sentence, drag.Tool, drag.Colour, drag.Opacity, out bool joined);
+        StatusMessage = joined
+            ? $"Marked “{Shorten(sentence.QuotedText)}” and joined it with the mark it overlaps. Ctrl+Z undoes both."
+            : $"Marked: “{Shorten(sentence.QuotedText)}”. A double click takes the passage; Ctrl+Up and Ctrl+Down move it.";
         return true;
     }
 
-    public void AnnotateMove(double pageX, double pageY)
+    /// <param name="straight">Shift held: the pen draws a straight line from where it started.</param>
+    public void AnnotateMove(double pageX, double pageY, bool straight = false)
     {
         float x = (float)pageX, y = (float)pageY;
         if (_erasing)
@@ -1350,7 +1365,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         if (_stroke is { } stroke)
         {
-            stroke.To(x, y);
+            stroke.To(x, y, straight);
             InvalidateSurface?.Invoke();
             return;
         }
@@ -1442,12 +1457,22 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             _session.Author = Author;
             _clickMark = null;
-            _session.Markup(target, drag.Tool, null, drag.Colour, drag.Opacity);
-            StatusMessage = $"Marked: “{Shorten(target.QuotedText)}”. N on it writes a note; Delete removes it.";
+            MarkByHand(target, drag.Tool, drag.Colour, drag.Opacity, out bool joined);
+            StatusMessage = joined
+                ? $"Marked “{Shorten(target.QuotedText)}” and joined it with the mark it overlaps. Ctrl+Z undoes both."
+                : $"Marked: “{Shorten(target.QuotedText)}”. N or a double click on it writes a note; Delete removes it.";
         }
         else if (pressed is { } at)
         {
-            if (drag is not null && drag.RawRange is null && !exact && _services.CurrentSettings.ClickMarksSentence
+            // A double click on a mark that was there before the first click: its note. (A mark the
+            // first click made grows to its passage instead.)
+            if (doubleClick && AnnotationAt(at.Page, at.X, at.Y, includePdf: false) is TextMarkupAnnotation existing
+                && !ReferenceEquals(_session.Head(existing), _clickMark))
+            {
+                _clickMark = null;
+                OpenNoteEditorFor(existing);
+            }
+            else if (drag is { StartedOnText: true, RawRange: null } && !exact && _services.CurrentSettings.ClickMarksSentence
                 && MarkSentenceAt(drag, at, doubleClick)) { }
             else SelectAt(at.Page, at.X, at.Y);
         }
@@ -1491,6 +1516,98 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (had) InvalidateSurface?.Invoke();
     }
 
+    /// <summary>Whether a mark made by hand joins the marks of its kind and colour that it overlaps (Settings ▸ Annotations).</summary>
+    private bool MergesMarks => _services.CurrentSettings.MergeOverlappingMarks;
+
+    /// <summary>Marks a target by hand, joined with what it overlaps when the reader has that on; says which happened.</summary>
+    private TextMarkupAnnotation MarkByHand(ReviewTarget target, AnnotationTool tool, string colour, float opacity, out bool joined)
+    {
+        int before = _review?.File.Pages.TryGetValue(target.FirstPage, out var list) == true ? list.Count : 0;
+        var made = _session!.Markup(target, tool, null, colour, opacity, merge: MergesMarks,
+            pageText: _pageText?.For(target.FirstPage), ligatures: _pageText?.Ligatures);
+        joined = _review?.File.Pages.TryGetValue(target.FirstPage, out var after) == true && after.Count <= before;
+        return made;
+    }
+
+    private void MergeSelected()
+    {
+        if (_session is not { } session || session.Selected is not { } selected) return;
+        int? page = session.PageOf(selected);
+        var joined = session.MergeOverlapping(selected, out var refusal, page is { } p ? _pageText?.For(p) : null, _pageText?.Ligatures);
+        StatusMessage = joined is not null ? "Joined into one mark. Ctrl+Z undoes it." : refusal switch
+        {
+            ReviewSession.MergeRefusal.DifferentNotes => "Not joined: the marks carry different notes. Make the notes the same, or remove one, and join again.",
+            ReviewSession.MergeRefusal.Reply => "Not joined: one of the marks is a reply to another note.",
+            _ => "No other mark of the same kind and colour overlaps this one.",
+        };
+    }
+
+    private void MergeOnPage()
+    {
+        if (_session is not { } session) return;
+        int joined = session.MergeOverlappingOnPage(_shownPage, _pageText?.For(_shownPage), _pageText?.Ligatures);
+        StatusMessage = joined == 0
+            ? "No marks of the same kind and colour overlap on this page (marks whose notes differ are never joined)."
+            : $"Joined the overlapping marks on this page: {joined} went into others. Ctrl+Z undoes each set.";
+    }
+
+    /// <summary>The words the selected annotation is on (a mark's text) or holds (a note's, a text box's); null when it has none.</summary>
+    private string? SelectedText()
+    {
+        if (_session is not { } session || session.Selected is not { } selected) return null;
+        if (selected is TextMarkupAnnotation markup)
+        {
+            string linked = string.Join(" ", session.GroupLinks(markup).Select(l => l.QuotedText).Where(q => q.Length > 0).Distinct());
+            if (linked.Length > 0) return linked;
+            // No link (imported, or the PDF's own): the words under its boxes.
+            int? page = session.PageOf(markup);
+            if (page is null && _review is { } review)
+                foreach (var (pdfPage, list) in review.AllPdfAnnotations)
+                    if (list.Contains(markup)) page = pdfPage;
+            return page is { } at && _pageText?.For(at) is { } text ? PageQuote.UnderRects(text, markup.Rects, _pageText.Ligatures) : null;
+        }
+        return selected.EffectiveContents is { Length: > 0 } contents ? contents : null;
+    }
+
+    private async Task CopySelectedTextAsync()
+    {
+        if (SelectedText() is not { Length: > 0 } text || TopLevelProvider?.Invoke()?.Clipboard is not { } clipboard) return;
+        await clipboard.SetTextAsync(text);
+        ShowDone(_session?.Selected is TextMarkupAnnotation ? $"Copied the marked text: “{Shorten(text)}”." : "Copied the note's text.");
+    }
+
+    /// <summary>The reader's own text markup under a page point (the topmost), or the PDF's; null when none.</summary>
+    public Annotation? MarkAt(int pageIndex, double pageX, double pageY)
+        => ShowAnnotations && AnnotationAt(pageIndex, (float)pageX, (float)pageY) is TextMarkupAnnotation mark ? mark : null;
+
+    /// <summary>A right click on the page: the annotation under it is selected, for its menu. False on none.</summary>
+    public bool SelectForMenu(int pageIndex, double pageX, double pageY)
+    {
+        if (_session is null || !ShowAnnotations || IsNoteEditorOpen) return false;
+        if (AnnotationAt(pageIndex, (float)pageX, (float)pageY) is not { } hit) return false;
+        _session.Selected = hit;
+        return true;
+    }
+
+    /// <summary>Whether the selected annotation is the reader's own, and so can be changed.</summary>
+    public bool SelectedIsOwn => _session?.Selected is { } a && _review?.IsFromPdf(a) != true;
+
+    /// <summary>The selected annotation takes a colour; the tools keep theirs.</summary>
+    public void RecolourSelected(int index)
+    {
+        if (index < 0 || index >= ReviewPalette.Count || _session?.Selected is not { } selected || !SelectedIsOwn) return;
+        _session.Recolour(selected, ReviewPalette.Hex(index));
+        StatusMessage = $"{ReviewPalette.NameOf(_services.CurrentSettings, index)}. Ctrl+Z undoes it.";
+    }
+
+    /// <summary>A double click on a mark outside annotate mode: its note is written (or said to be the PDF's own).</summary>
+    public void EditMark(Annotation mark)
+    {
+        if (_session is null) return;
+        _session.Selected = mark;
+        OpenNoteEditorFor(mark);
+    }
+
     /// <summary>Selects the annotation under a page point (the topmost), or none.</summary>
     private void SelectAt(int pageIndex, float x, float y)
     {
@@ -1498,7 +1615,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var hit = AnnotationAt(pageIndex, x, y);
         _session.Selected = hit;
         if (hit is not null)
-            StatusMessage = "Selected. A colour (1 to 5) recolours it, N writes its note, Delete removes it.";
+            StatusMessage = "Selected. A colour (1 to 5) recolours it, N or a double click writes its note, Ctrl+C copies its text, Delete removes it.";
     }
 
     /// <summary>Removes the annotation under a page point (and the others made with it), each one undoable.</summary>
@@ -1525,7 +1642,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private void RefreshReviewCommands()
     {
         foreach (var command in new[] { NoteOnSentence, NoteOnPassage, HighlightSentence, HighlightPassage, SaveNote,
-                     SaveNoteAndResume, CancelNote, UndoAnnotation, RedoAnnotation, DeleteSelectedAnnotation, ToggleAnnotateMode })
+                     SaveNoteAndResume, CancelNote, UndoAnnotation, RedoAnnotation, DeleteSelectedAnnotation, ToggleAnnotateMode,
+                     EditSelectedNote, CopySelectedText, MergeSelectedMark, MergeMarksOnPage })
             command.RaiseCanExecuteChanged();
         RefreshRevisionCommands();
     }

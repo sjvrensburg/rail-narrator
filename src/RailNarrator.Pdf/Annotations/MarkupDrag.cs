@@ -18,11 +18,14 @@ namespace RailNarrator.Pdf.Annotations;
 /// <c>BuildHighlightRects</c> and <c>CreateTextMarkup</c> for the boxes and the annotation.
 /// </para>
 /// <para>
-/// A drag starts only on a line of text: pressing on blank paper selects nothing (Core snaps to
-/// the nearest character anywhere on the page, which turns a press in a margin into a mark on
-/// the nearest word). Once started, the end follows the nearest character, so a drag may pass
-/// between lines. A press and release without moving is not a drag: it is left to the caller (a
-/// click selects an annotation).
+/// A press on a line of text starts there. A press on blank paper (the margin beside a
+/// paragraph, the space above it) starts at the nearest character, as Core's does, but marks
+/// nothing until the pointer has been drawn onto a line of text: a paragraph is marked from just
+/// outside it, and a press or a small slip in a margin still marks nothing (Core turns that into
+/// a mark on the nearest word). Once started, the end follows the nearest character, so a drag
+/// may pass between lines. A press and release without moving is not a drag: it is left to the
+/// caller (a click selects an annotation), and <see cref="StartedOnText"/> says whether there was
+/// text under it.
 /// </para>
 /// </remarks>
 public sealed class MarkupDrag
@@ -38,13 +41,15 @@ public sealed class MarkupDrag
     private readonly float _startX, _startY;
     private int _current;
     private bool _moved;
+    private bool _reachedText;
 
     private readonly Func<TextRange, TextRange>? _snap;
 
     private MarkupDrag(PageTextIndex page, AnnotationTool tool, string colour, float opacity, int anchor, float x, float y,
-        Func<TextRange, TextRange>? snap)
+        Func<TextRange, TextRange>? snap, bool onText)
     {
         _snap = snap;
+        StartedOnText = _reachedText = onText;
         _page = page;
         Tool = tool;
         Colour = colour;
@@ -56,6 +61,9 @@ public sealed class MarkupDrag
 
     public AnnotationTool Tool { get; }
 
+    /// <summary>The press landed on a line of text, not on blank paper beside it.</summary>
+    public bool StartedOnText { get; }
+
     public string Colour { get; }
 
     public float Opacity { get; }
@@ -63,7 +71,7 @@ public sealed class MarkupDrag
     public int PageIndex => _page.PageIndex;
 
     /// <summary>The characters dragged over; null until the pointer has moved.</summary>
-    public TextRange? RawRange => _moved
+    public TextRange? RawRange => _moved && _reachedText
         ? new TextRange(Math.Min(_anchor, _current), Math.Abs(_current - _anchor) + 1)
         : null;
 
@@ -78,7 +86,7 @@ public sealed class MarkupDrag
 
     /// <summary>
     /// Starts a drag where the pointer was pressed. Null, with the reason, when it cannot start:
-    /// a page with no text, or a press off every line.
+    /// a page with no text.
     /// </summary>
     /// <param name="snap">Widens the dragged characters to what is marked (whole words, whole sentences); null marks them exactly.</param>
     public static (MarkupDrag? Drag, string? Refusal) Begin(PageTextIndex page, AnnotationTool tool, string colour, float opacity,
@@ -87,8 +95,8 @@ public sealed class MarkupDrag
         ArgumentNullException.ThrowIfNull(page);
         if (!AnnotationInteractionHandler.IsTextMarkupTool(tool)) throw new ArgumentException($"{tool} is not a text markup.", nameof(tool));
         if (!page.Text.CharBoxes.Any(HasInk)) return (null, "No selectable text on this page.");
-        if (NearestOnLine(page, x, y) is not { } index) return (null, null);
-        return (new MarkupDrag(page, tool, colour, opacity, index, x, y, snap), null);
+        if (NearestOnLine(page, x, y) is { } index) return (new MarkupDrag(page, tool, colour, opacity, index, x, y, snap, onText: true), null);
+        return Nearest(page, x, y) is { } near ? (new MarkupDrag(page, tool, colour, opacity, near, x, y, snap, onText: false), null) : (null, null);
     }
 
     /// <summary>The pointer moved to (x, y).</summary>
@@ -96,7 +104,10 @@ public sealed class MarkupDrag
     {
         if (!_moved && Math.Abs(x - _startX) < DragThreshold && Math.Abs(y - _startY) < DragThreshold) return;
         _moved = true;
-        _current = NearestOnLine(_page, x, y) ?? Nearest(_page, x, y) ?? _current;
+        int? onLine = NearestOnLine(_page, x, y);
+        if (!_reachedText && onLine is null) return;   // still on blank paper
+        _reachedText = true;
+        _current = onLine ?? Nearest(_page, x, y) ?? _current;
         var rects = Range is { } range ? _page.Rects(range) : [];
         Preview = rects.Count == 0 ? null : AnnotationInteractionHandler.CreateTextMarkup(Tool, rects, Colour, Opacity);
     }

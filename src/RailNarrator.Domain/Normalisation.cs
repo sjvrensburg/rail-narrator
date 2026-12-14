@@ -878,7 +878,39 @@ internal static class EnglishNumbers
         if (before is '-' or '–' && p >= 4 && p == offset - 1 && IsFourDigitYear(text, p - 4)) return !IsPageRange(text, p - 4);
         if (after is '-' or '–' && IsFourDigitYear(text, end + 1)) return !IsPageRange(text, offset);
         string? word = PreviousWord(text, p + 1);
-        return word is not null && YearCues.Contains(word) && !CountedNounFollows(text, end);
+        if (word is null || CountedNounFollows(text, end)) return false;
+        if (YearCues.Contains(word)) return true;
+        // "from 1996 to 1998", "in 1987 and 1998": the second year has no cue of its own, only the
+        // year before it. "between 1996 and 1998": nor has the first, only the year after it.
+        if (YearLinks.Contains(word) && p - word.Length is var linkStart && YearEndingBefore(text, linkStart) is { } earlier)
+            return IsYearContext(text, earlier, 4);
+        // "in 1987, 1991 and 1998": the middle of a list of years, with a year on both sides.
+        if (before == ',' && YearEndingBefore(text, p) is { } listed && YearAfterLink(text, end)) return IsYearContext(text, listed, 4);
+        return word.Equals("between", StringComparison.OrdinalIgnoreCase) && YearAfterLink(text, end, "and");
+    }
+
+    private static readonly HashSet<string> YearLinks = new(StringComparer.OrdinalIgnoreCase) { "to", "and", "or", "through" };
+
+    /// <summary>Where the four-digit year standing just before <paramref name="end"/> (spaces and a comma between) starts.</summary>
+    private static int? YearEndingBefore(string text, int end)
+    {
+        int e = end;
+        while (e > 0 && text[e - 1] is ' ' or ',') e--;
+        return e >= 4 && IsFourDigitYear(text, e - 4) && (e == 4 || !char.IsLetter(text[e - 5]) && text[e - 5] is not '.' and not '_')
+            ? e - 4 : null;
+    }
+
+    /// <summary>"1996 and 1998", "1991, 1998" (the later number not a count): what follows the number ending at <paramref name="end"/>.</summary>
+    private static bool YearAfterLink(string text, int end, params string[] links)
+    {
+        if (links.Length == 0) links = [",", "and", "or", ", and", ", or"];
+        foreach (string link in links)
+        {
+            string joined = link[0] == ',' ? link + " " : " " + link + " ";
+            if (string.CompareOrdinal(text, end, joined, 0, joined.Length) == 0 && IsFourDigitYear(text, end + joined.Length)
+                && !CountedNounFollows(text, end + joined.Length + 4)) return true;
+        }
+        return false;
     }
 
     /// <summary>"in 1500 patients": a lowercase plural after the number makes it a count.</summary>
