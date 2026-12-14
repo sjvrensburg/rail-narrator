@@ -213,8 +213,47 @@ checked, a paragraph could not be marked from beside it, and overlapping highlig
 - Also from RailReader2: Ctrl+C copies the selected mark's text, Backspace deletes, and Shift
   with the pen draws a straight line.
 
-Not done, and still RailReader2's only: a text-selection tool, copying and pasting an annotation,
-writing a reply, the review state of a note, and filters on the list of notes.
+## The rest of RailReader2's tools (2026-12-14)
+
+The five tools the section above left to RailReader2, as it has them:
+
+- **Select text** is a tool of annotate mode: a drag selects exactly the characters it covers (a
+  double click, the word), nothing is marked, Ctrl+C copies the words (quoted as a mark's are:
+  ligatures written out, a word broken at a line end joined), and a right click on the selection
+  marks it with a markup tool in that tool's colour. The selection lasts until the next press or
+  another tool.
+- **Copy, cut and paste** (Ctrl+C, Ctrl+X, Ctrl+V) for what Core calls copyable: a sticky note, a
+  text box, a box, a pen stroke. A text markup belongs to the text it is on, so Ctrl+C on one
+  still copies its words. A paste is a new annotation of the reader's (new id, their name, now),
+  put on the page shown: where the original is, a step of 10 points aside for each paste onto
+  the page it was copied from, and kept inside the page. The clipboard (`AnnotationClipboard`) is
+  the application's, so a copy can be pasted into the next document opened; one of the PDF's own
+  annotations can be copied too, and the copy is the reader's.
+- **Replies** (R, the menu on an annotation, *Reply* in the list): a sticky note of the reader's
+  that names the first note of the thread (`InReplyTo`), so threads are flat, as Acrobat and
+  RailReader2 keep them. A reviewer's note that the PDF carries is answered the same way and the
+  reply is kept with the reader's annotations; the PDF's note is not changed, and one with no
+  `/NM` cannot be answered (nothing here may give it a name). A reply is listed under its note
+  and **not drawn on the page**, where it would sit on the note it answers (Core's renderer
+  draws it as another note icon at the same corner); a PDF viewer shows it in the thread too.
+- **Review state** (accepted, rejected, cancelled, completed, or none), on the reader's own
+  annotations and replies, from the menu on an annotation, the Review menu or *Status* in the
+  list. Core writes it into an annotated copy as Acrobat's `/State` with `/StateModel /Review`.
+- **Filters on the list**: whose (everyone's, the reader's, the PDF's), which colour (by the
+  reader's names for the five), which status. A note is listed with its replies and by any of
+  them. Copying or saving the notes as Markdown takes what the list shows, and says so when a
+  filter is on. The filters are not remembered between sessions.
+
+An annotated copy with a reply in it is written by Core's `WriteReconciled`, not
+`AddAuthoredAnnotations`: only the reconciling save writes `/IRT`, which PDFium cannot. That save
+makes each page it visits hold the named annotations of the file it is given and deletes the
+others, so every such page is given the PDF's own named annotations too, as Core reads them
+(it finds them unchanged and leaves them alone; one without `/NM` it never touches). A copy with
+no reply is written as before.
+
+Not done: pasting at the pointer (a paste is moved with the Select tool), remembering the
+filters, and a state on a note of the PDF's own (Acrobat records that as a reply that carries the
+state; here the reader replies and sets the reply's state).
 
 ## Consequences
 

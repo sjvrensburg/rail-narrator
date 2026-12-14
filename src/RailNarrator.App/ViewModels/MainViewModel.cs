@@ -548,13 +548,82 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public bool HasReviewNotes => ReviewNotes.Count > 0;
 
+    /// <summary>Every note with its replies, before the list's filters.</summary>
+    private readonly List<(ReviewNoteItem Root, List<ReviewNoteItem> Replies)> _noteThreads = [];
+    private int _noteFilterWho, _noteFilterColour, _noteFilterState;
+
+    public bool HasAnyNotes => _noteThreads.Count > 0;
+
+    /// <summary>There are notes, and the filters show none of them.</summary>
+    public bool NoNotesMatch => HasAnyNotes && !HasReviewNotes;
+
+    public bool NotesFiltered => _noteFilterWho != 0 || _noteFilterColour != 0 || _noteFilterState != 0;
+
+    public IReadOnlyList<string> NoteWhoOptions { get; } = ["Everyone's", "Mine", "In the PDF"];
+
+    /// <summary>The colours by the reader's names for them (Settings ▸ Annotations), as RailReader2 filters by category.</summary>
+    public IReadOnlyList<string> NoteColourOptions =>
+        ["Any colour", .. Enumerable.Range(0, ReviewPalette.Count).Select(i => ReviewPalette.NameOf(_services.CurrentSettings, i))];
+
+    public IReadOnlyList<string> NoteStateOptions { get; } =
+        ["Any status", "No status", "Accepted", "Rejected", "Cancelled", "Completed"];
+
+    /// <summary>Whose notes the list shows: 0 everyone's, 1 the reader's, 2 those the PDF carries.</summary>
+    public int NoteFilterWho { get => _noteFilterWho; set { if (value >= 0 && Set(ref _noteFilterWho, value)) ApplyNoteFilters(); } }
+
+    /// <summary>0 any colour, else the palette's colour of that number.</summary>
+    public int NoteFilterColour { get => _noteFilterColour; set { if (value >= 0 && Set(ref _noteFilterColour, value)) ApplyNoteFilters(); } }
+
+    /// <summary>0 any status, 1 none set, then accepted, rejected, cancelled, completed.</summary>
+    public int NoteFilterState { get => _noteFilterState; set { if (value >= 0 && Set(ref _noteFilterState, value)) ApplyNoteFilters(); } }
+
+    public RelayCommand ClearNoteFilters { get; private set; } = null!;
+
+    private static readonly ReviewState[] FilterStates =
+        [ReviewState.None, ReviewState.Accepted, ReviewState.Rejected, ReviewState.Cancelled, ReviewState.Completed];
+
+    /// <summary>
+    /// A note is shown with its replies, and by any of them: the reader's reply to a reviewer's note
+    /// makes the thread theirs too, and a reply that accepts a note answers "which are accepted".
+    /// The colour is the note's own.
+    /// </summary>
+    private bool PassesNoteFilters(ReviewNoteItem root, List<ReviewNoteItem> replies)
+    {
+        var thread = replies.Prepend(root);
+        if (_noteFilterWho == 1 && thread.All(i => i.FromPdf)) return false;
+        if (_noteFilterWho == 2 && thread.All(i => !i.FromPdf)) return false;
+        if (_noteFilterColour > 0 && (_noteFilterColour > ReviewPalette.Count
+            || !string.Equals(root.Annotation.Color, ReviewPalette.Hex(_noteFilterColour - 1), StringComparison.OrdinalIgnoreCase))) return false;
+        if (_noteFilterState == 1 && thread.Any(i => i.State != ReviewState.None)) return false;
+        if (_noteFilterState > 1 && _noteFilterState <= FilterStates.Length && thread.All(i => i.State != FilterStates[_noteFilterState - 1])) return false;
+        return true;
+    }
+
+    private void ApplyNoteFilters()
+    {
+        ReviewNotes.Clear();
+        foreach (var (root, replies) in _noteThreads)
+        {
+            if (!PassesNoteFilters(root, replies)) continue;
+            ReviewNotes.Add(root);
+            foreach (var reply in replies) ReviewNotes.Add(reply);
+        }
+        OnPropertyChanged(nameof(HasReviewNotes));
+        OnPropertyChanged(nameof(HasAnyNotes));
+        OnPropertyChanged(nameof(NoNotesMatch));
+        OnPropertyChanged(nameof(NotesFiltered));
+        ClearNoteFilters?.RaiseCanExecuteChanged();
+        RefreshExportCommands();
+    }
+
     /// <summary>A note being written: on what was just read, or the note of an annotation already made.</summary>
     /// <param name="Target">What a new note goes on; null when editing.</param>
     /// <param name="Existing">The annotation whose note is edited; null for a new one.</param>
     /// <param name="Placement">Where a new sticky note or text box goes, when it is placed by hand.</param>
     /// <param name="LookedBack">The key came just after a new sentence began, so the note is on the one before (until moved).</param>
+    /// <param name="ReplyTo">The note a reply is being written to; null otherwise.</param>
     private sealed record NoteDraft(ReviewTarget? Target, Annotation? Existing, string Quote, Placement? Placement = null,
-        bool LookedBack = false);
+        bool LookedBack = false, Annotation? ReplyTo = null);
 
     /// <summary>A sticky note (at a point) or a text box (a box) placed by hand in annotate mode.</summary>
     private sealed record Placement(AnnotationTool Kind, int Page, float X, float Y, float W, float H, string Colour);
@@ -569,6 +638,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     public string NoteEditorTitle => _draft switch
     {
+        { ReplyTo: { Author.Length: > 0 } to } => $"Reply to {to.Author}",
+        { ReplyTo: not null } => "Reply",
         { Existing: FreeTextAnnotation } => "Edit the text",
         { Existing: not null } => "Edit note",
         { Placement.Kind: AnnotationTool.FreeText } => "Text on the page",
@@ -589,7 +660,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             if (draft.Placement is { } p) return (p.Page, new PageRect(p.X, p.Y, p.X + Math.Max(p.W, 16), p.Y + Math.Max(p.H, 16)));
             if (draft.Target is { } t && t.Pages[0].Rects is { Count: > 0 } r)
                 return (t.FirstPage, new PageRect(r.Min(x => x.X), r.Min(x => x.Y), r.Max(x => x.X + x.W), r.Max(x => x.Y + x.H)));
-            if (draft.Existing is { } e && _session?.PageOf(e) is int page
+            if ((draft.Existing ?? draft.ReplyTo) is { } e && PageOfAny(e) is int page
                 && RailReader.Core.Services.AnnotationGeometry.GetAnnotationBounds(e) is { } b)
                 return (page, new PageRect(b.Left, b.Top, b.Right, b.Bottom));
             return null;
@@ -661,9 +732,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var palette = Enumerable.Range(0, ReviewPalette.Count)
             .ToDictionary(i => ReviewPalette.Hex(i), i => ReviewPalette.NameOf(_services.CurrentSettings, i), StringComparer.OrdinalIgnoreCase);
         // The colour names are the reader's: another reviewer's yellow is not the reader's "Note".
+        // A reply stays under the note it answers, so it goes where that note goes.
         var notes = ReviewNotes.Select(item => new ExportedNote(item.PageIndex, item.Kind,
-            !item.FromPdf && palette.TryGetValue(item.Annotation.Color, out var name) ? name : null,
-            item.Quote, item.Note, item.Annotation.Author, item.FromPdf) { Unplaced = item.Unplaced }).ToList();
+            !item.FromPdf && !item.IsReply && palette.TryGetValue(item.Annotation.Color, out var name) ? name : null,
+            item.Quote, item.Note, item.Annotation.Author, item.IsReply ? item.RootFromPdf : item.FromPdf)
+            { Unplaced = item.Unplaced, State = item.StateLabel.Length > 0 ? item.StateLabel : null }).ToList();
         return ReviewMarkdown.Build(Path.GetFileName(DocumentPath ?? "document"), notes, DateOnly.FromDateTime(DateTime.Now));
     }
 
@@ -671,7 +744,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (TopLevelProvider?.Invoke()?.Clipboard is not { } clipboard) return;
         await clipboard.SetTextAsync(BuildMarkdown());
-        ShowDone($"Copied {ReviewNotes.Count} note{(ReviewNotes.Count == 1 ? "" : "s")} as Markdown.");
+        ShowDone($"Copied {ReviewNotes.Count} note{(ReviewNotes.Count == 1 ? "" : "s")} as Markdown"
+            + (NotesFiltered ? " (those the list shows; its filters are on)." : "."));
     }
 
     private async Task SaveMarkdownAsync()
@@ -996,6 +1070,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public RelayCommand DeleteSelectedAnnotation { get; private set; } = null!;
     public RelayCommand EditSelectedNote { get; private set; } = null!;
     public RelayCommand CopySelectedText { get; private set; } = null!;
+    public RelayCommand CutSelectedAnnotation { get; private set; } = null!;
+    public RelayCommand PasteAnnotation { get; private set; } = null!;
+    public RelayCommand ReplyToSelected { get; private set; } = null!;
+    public RelayCommand<string> SetSelectedState { get; private set; } = null!;
+    public RelayCommand<string> MarkSelectedText { get; private set; } = null!;
+    public RelayCommand<ReviewNoteItem> ReplyToReviewNote { get; private set; } = null!;
     public RelayCommand MergeSelectedMark { get; private set; } = null!;
     public RelayCommand MergeMarksOnPage { get; private set; } = null!;
     public RelayCommand<ReviewNoteItem> OpenReviewNote { get; private set; } = null!;
@@ -1019,8 +1099,25 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         EditSelectedNote = new RelayCommand(() => { if (_session?.Selected is { } a) OpenNoteEditorFor(a); },
             () => _session?.Selected is { } a && a is not (FreehandAnnotation or RectAnnotation) && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen,
             OnCommandError);
-        CopySelectedText = new RelayCommand(() => RunObserved(CopySelectedTextAsync(), "Could not copy the text"),
-            () => _session?.Selected is not null && SelectedText() is { Length: > 0 }, OnCommandError);
+        CopySelectedText = new RelayCommand(() => RunObserved(CopySelectedTextAsync(), "Could not copy"),
+            () => _selection is not null
+                || (_session?.Selected is { } a && (Annotation.IsCopyable(a) || SelectedText() is { Length: > 0 })), OnCommandError);
+        CutSelectedAnnotation = new RelayCommand(CutSelected,
+            () => _session?.Selected is { } a && Annotation.IsCopyable(a) && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen, OnCommandError);
+        PasteAnnotation = new RelayCommand(PasteCopied,
+            () => _session is not null && _annotationClipboard.HasAnnotation && !IsNoteEditorOpen, OnCommandError);
+        ReplyToSelected = new RelayCommand(() => { if (_session?.Selected is { } a) BeginReply(a); },
+            () => _session?.Selected is not null && !IsNoteEditorOpen, OnCommandError);
+        SetSelectedState = new RelayCommand<string>(name =>
+        {
+            if (_session?.Selected is { } a && Enum.TryParse<ReviewState>(name, out var state)) SetStateOf(a, state);
+        });
+        MarkSelectedText = new RelayCommand<string>(name =>
+        {
+            if (Enum.TryParse<AnnotationTool>(name, out var tool)) MarkSelection(tool);
+        });
+        ReplyToReviewNote = new RelayCommand<ReviewNoteItem>(item => BeginReply(item.Annotation));
+        ClearNoteFilters = new RelayCommand(() => { NoteFilterWho = 0; NoteFilterColour = 0; NoteFilterState = 0; }, () => NotesFiltered, OnCommandError);
         MergeSelectedMark = new RelayCommand(MergeSelected,
             () => _session?.Selected is TextMarkupAnnotation a && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen, OnCommandError);
         MergeMarksOnPage = new RelayCommand(MergeOnPage, () => _session is not null && !IsNoteEditorOpen, OnCommandError);
@@ -1054,6 +1151,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (!Set(ref _annotateMode, value)) return;
             CancelAnnotateDrag();
+            ClearTextSelection();
             StatusMessage = value
                 ? (_services.CurrentSettings.ClickMarksSentence
                     ? "Annotate mode: drag over text to mark it, click a sentence to mark it whole (double click: its passage); click an annotation to select it. Escape or Ctrl+E leaves."
@@ -1070,7 +1168,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         private set
         {
             if (!Set(ref _tool, value)) return;
-            foreach (var name in new[] { nameof(IsHighlightTool), nameof(IsUnderlineTool), nameof(IsStrikeOutTool),
+            ClearTextSelection();
+            foreach (var name in new[] { nameof(IsTextSelectTool), nameof(IsHighlightTool), nameof(IsUnderlineTool), nameof(IsStrikeOutTool),
                          nameof(IsSquigglyTool), nameof(IsSelectTool), nameof(IsTextNoteTool), nameof(IsFreeTextTool),
                          nameof(IsTextMarkupTool), nameof(IsPenTool), nameof(IsRectangleTool), nameof(IsEraserTool),
                          nameof(HasThickness), nameof(ThicknessIndex), nameof(IsThin), nameof(IsNormalThickness), nameof(IsThick),
@@ -1084,6 +1183,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool IsStrikeOutTool => _tool == AnnotationTool.StrikeOut;
     public bool IsSquigglyTool => _tool == AnnotationTool.Squiggly;
     public bool IsSelectTool => _tool == AnnotationTool.None;
+    public bool IsTextSelectTool => _tool == AnnotationTool.TextSelect;
     public bool IsTextNoteTool => _tool == AnnotationTool.TextNote;
     public bool IsFreeTextTool => _tool == AnnotationTool.FreeText;
     public bool IsPenTool => _tool == AnnotationTool.Pen;
@@ -1158,9 +1258,127 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     }
 
     /// <summary>The markup being dragged, to draw; null when none.</summary>
-    public Annotation? MarkupPreview => (Annotation?)_drag?.Preview ?? (Annotation?)_stroke?.Preview ?? _box?.Preview;
+    public Annotation? MarkupPreview => (Annotation?)_drag?.Preview ?? (Annotation?)_stroke?.Preview ?? (Annotation?)_box?.Preview ?? _selection?.Preview;
 
-    public int MarkupPreviewPage => _drag?.PageIndex ?? _stroke?.PageIndex ?? _box?.PageIndex ?? -1;
+    public int MarkupPreviewPage => _drag?.PageIndex ?? _stroke?.PageIndex ?? _box?.PageIndex ?? _selection?.Page ?? -1;
+
+    // ---- the text-selection tool ---------------------------------------------------------------
+
+    /// <summary>Text selected with the Select text tool: kept until the next press, to copy or to mark.</summary>
+    private sealed record TextSelection(int Page, TextRange Range, TextMarkupAnnotation Preview, string Text);
+
+    private TextSelection? _selection;
+    private bool _selecting;
+
+    /// <summary>The selection's own colour, not one of the reader's five: it is not a mark.</summary>
+    private const string SelectionColour = "#3B82F6";
+    private const float SelectionOpacity = 0.3f;
+
+    public bool HasTextSelection => _selection is not null;
+
+    private void ClearTextSelection()
+    {
+        if (_selection is null) return;
+        _selection = null;
+        OnPropertyChanged(nameof(HasTextSelection));
+        CopySelectedText?.RaiseCanExecuteChanged();
+        InvalidateSurface?.Invoke();
+    }
+
+    private void SelectText(PageTextIndex page, TextRange range)
+    {
+        var rects = page.Rects(range);
+        string text = PageQuote.Of(page.Text.Text, range.Start, range.End, _pageText!.Ligatures);
+        if (rects.Count == 0 || text.Length == 0) return;
+        _selection = new TextSelection(page.PageIndex, range,
+            RailReader.Core.AnnotationInteractionHandler.CreateTextMarkup(AnnotationTool.Highlight, rects, SelectionColour, SelectionOpacity)!,
+            text);
+        OnPropertyChanged(nameof(HasTextSelection));
+        CopySelectedText.RaiseCanExecuteChanged();
+        StatusMessage = $"Selected “{Shorten(text)}”. Ctrl+C copies it; a right click marks it.";
+    }
+
+    /// <summary>Whether a page point is on the selected text (for its menu).</summary>
+    public bool TextSelectionAt(int pageIndex, double pageX, double pageY)
+        => _selection is { } s && s.Page == pageIndex
+           && s.Preview.Rects.Any(r => pageX >= r.X && pageX <= r.X + r.W && pageY >= r.Y && pageY <= r.Y + r.H);
+
+    /// <summary>Marks the selected text with a markup tool, in that tool's colour, and lets the selection go.</summary>
+    private void MarkSelection(AnnotationTool tool)
+    {
+        if (_selection is not { } selection || _session is null || _snapshot is not { } snapshot
+            || !RailReader.Core.AnnotationInteractionHandler.IsTextMarkupTool(tool)
+            || _pageText?.For(selection.Page) is not { } page
+            || ReviewTarget.ForRange(Plan, snapshot, page, selection.Range, _pageText.Ligatures) is not { } target) return;
+        _session.Author = Author;
+        ClearTextSelection();
+        MarkByHand(target, tool, ReviewPalette.Hex(ColourIndexOf(tool)), ReviewPalette.OpacityFor(tool), out bool joined);
+        StatusMessage = joined
+            ? $"Marked “{Shorten(target.QuotedText)}” and joined it with the mark it overlaps. Ctrl+Z undoes both."
+            : $"Marked: “{Shorten(target.QuotedText)}”. Ctrl+Z undoes it.";
+    }
+
+    // ---- copies, replies and review states -----------------------------------------------------
+
+    /// <summary>The application's, not the document's: a copy can be pasted into the next document opened.</summary>
+    private readonly AnnotationClipboard _annotationClipboard = new();
+
+    /// <summary>The page an annotation is on, the reader's own or the PDF's.</summary>
+    private int? PageOfAny(Annotation annotation)
+    {
+        if (_session?.PageOf(annotation) is int own) return own;
+        if (_review is { } review)
+            foreach (var (page, list) in review.AllPdfAnnotations)
+                if (list.Contains(annotation)) return page;
+        return null;
+    }
+
+    private void CutSelected()
+    {
+        if (_session is not { } session || _review is not { } review || session.Selected is not { } selected
+            || session.PageOf(selected) is not int page || !_annotationClipboard.Copy(review, page, selected)) return;
+        session.Delete(selected);
+        PasteAnnotation.RaiseCanExecuteChanged();
+        StatusMessage = $"Cut the {ReviewMarkdown.KindOf(selected).ToLowerInvariant()}. Ctrl+V pastes it; Ctrl+Z brings it back.";
+    }
+
+    private void PasteCopied()
+    {
+        if (_session is not { } session) return;
+        session.Author = Author;
+        var size = _snapshot is { } snapshot && _shownPage < snapshot.Pages.Count ? snapshot.Pages[_shownPage] : null;
+        if (session.Paste(_annotationClipboard, _shownPage, (float)(size?.PageWidth ?? 0), (float)(size?.PageHeight ?? 0)) is not { } pasted) return;
+        StatusMessage = $"Pasted the {ReviewMarkdown.KindOf(pasted).ToLowerInvariant()} on page {_shownPage + 1}, selected: "
+            + "with the Select tool, drag it where it belongs. Ctrl+Z undoes it.";
+    }
+
+    /// <summary>Opens the note card for a reply to a note (to the first note of its thread), the reader's or the PDF's.</summary>
+    private void BeginReply(Annotation to)
+    {
+        if (_session is not { } session || IsNoteEditorOpen) return;
+        if (session.ThreadRoot(to) is not { } thread) return;
+        if (string.IsNullOrEmpty(thread.Root.NativeId) && _review?.IsFromPdf(thread.Root) == true)
+        {
+            StatusMessage = "This note in the PDF carries no name a reply could point to, so it cannot be answered here.";
+            return;
+        }
+        string about = thread.Root.EffectiveContents is { Length: > 0 } words ? words : session.LinkOf(thread.Root)?.QuotedText ?? "";
+        OpenNoteEditor(new NoteDraft(null, null, about, ReplyTo: thread.Root), "");
+    }
+
+    /// <summary>Sets the review state of one of the reader's own annotations.</summary>
+    public void SetStateOf(Annotation annotation, ReviewState state)
+    {
+        if (_session is not { } session) return;
+        if (_review?.IsFromPdf(annotation) == true)
+        {
+            StatusMessage = "This annotation is part of the PDF: answer it with a reply, and set the reply's status.";
+            return;
+        }
+        var head = session.Head(annotation);
+        session.SetState(head, state);
+        StatusMessage = state == ReviewState.None ? "Status cleared. Ctrl+Z undoes it." : $"Marked as {state.ToString().ToLowerInvariant()}. Ctrl+Z undoes it.";
+    }
 
     public RelayCommand ToggleAnnotateMode { get; private set; } = null!;
     public RelayCommand<string> ChooseTool { get; private set; } = null!;
@@ -1219,6 +1437,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _pressedAt = (pageIndex, x, y);
         _pressDouble = doubleClick;
         _pressExact = exact;
+        _selecting = false;
+        ClearTextSelection();
         // The eraser, or a stylus turned to its eraser end whatever the tool: what it touches goes.
         if (_tool == AnnotationTool.Eraser || eraserTip)
         {
@@ -1255,6 +1475,20 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             return true;
         }
         if (_tool == AnnotationTool.TextNote) return true;   // placed on release
+        if (_tool == AnnotationTool.TextSelect)
+        {
+            // Select text: exactly the characters dragged over, as in RailReader2; nothing is marked.
+            _session.Selected = null;
+            if (_pageText?.For(pageIndex) is { } text)
+            {
+                var (selecting, none) = MarkupDrag.Begin(text, AnnotationTool.Highlight, SelectionColour, SelectionOpacity, x, y);
+                _drag = selecting;
+                _selecting = selecting is not null;
+                if (none is not null) StatusMessage = none;
+            }
+            else if (PagesStillBeingRead) StatusMessage = PagesStillBeingReadMessage;
+            return true;
+        }
         if (_pageText?.For(pageIndex) is { } page)
         {
             var (drag, refusal) = MarkupDrag.Begin(page, _tool, ReviewPalette.Hex(ColourIndexOf(_tool)), ReviewPalette.OpacityFor(_tool), x, y,
@@ -1452,6 +1686,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         bool exact = _pressExact, doubleClick = _pressDouble;
         _pressExact = _pressDouble = false;
+        if (_selecting)
+        {
+            _selecting = false;
+            // A drag selects what it covered; a double click, the word under it.
+            if (drag is not null && _pageText?.For(drag.PageIndex) is { } selectOn)
+            {
+                if (drag.Range is { } dragged) SelectText(selectOn, dragged);
+                else if (doubleClick && drag.StartedOnText)
+                    SelectText(selectOn, TextSnap.ToWords(selectOn.Text.Text, new TextRange(drag.PressedAt, 1)));
+            }
+            InvalidateSurface?.Invoke();
+            return;
+        }
         if (drag?.Range is { } range && _snapshot is { } snapshot && _pageText?.For(drag.PageIndex) is { } page
             && DragTarget(drag, range, exact, snapshot, page) is { } target)
         {
@@ -1512,6 +1759,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _stroke = null;
         _resize = null;
         _erasing = false;
+        _selecting = false;
         _pressedAt = null;
         if (had) InvalidateSurface?.Invoke();
     }
@@ -1571,9 +1819,25 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private async Task CopySelectedTextAsync()
     {
-        if (SelectedText() is not { Length: > 0 } text || TopLevelProvider?.Invoke()?.Clipboard is not { } clipboard) return;
-        await clipboard.SetTextAsync(text);
-        ShowDone(_session?.Selected is TextMarkupAnnotation ? $"Copied the marked text: “{Shorten(text)}”." : "Copied the note's text.");
+        var clipboard = TopLevelProvider?.Invoke()?.Clipboard;
+        if (_selection is { } selection)
+        {
+            if (clipboard is null) return;
+            await clipboard.SetTextAsync(selection.Text);
+            ShowDone($"Copied: “{Shorten(selection.Text)}”.");
+            return;
+        }
+        // A sticky note, a text box, a box or a pen stroke is copied as itself, to paste (Ctrl+V);
+        // its words go to the clipboard too. A text markup belongs to its text: its words are copied.
+        bool copied = _session?.Selected is { } selected && _review is { } review && PageOfAny(selected) is int page
+            && _annotationClipboard.Copy(review, page, selected);
+        if (copied) PasteAnnotation.RaiseCanExecuteChanged();
+        string? text = SelectedText();
+        if (text is { Length: > 0 } && clipboard is not null) await clipboard.SetTextAsync(text);
+        // Said in the status line, not as a notice, which would stay over what the paste says next.
+        if (copied) StatusMessage = $"Copied the {ReviewMarkdown.KindOf(_session!.Selected!).ToLowerInvariant()}. Ctrl+V pastes a copy on the page shown.";
+        else if (text is { Length: > 0 })
+            ShowDone(_session?.Selected is TextMarkupAnnotation ? $"Copied the marked text: “{Shorten(text)}”." : "Copied the note's text.");
     }
 
     /// <summary>The reader's own text markup under a page point (the topmost), or the PDF's; null when none.</summary>
@@ -1631,7 +1895,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (_review is null) return null;
         var onPage = RailReader.Renderer.Skia.AnnotationRenderer.SortByZOrder(
-            [.. includePdf ? _review.PdfAnnotations(pageIndex) : [], .. _review.PageAnnotations(pageIndex)]);
+            [.. (includePdf ? _review.PdfAnnotations(pageIndex).Concat(_review.PageAnnotations(pageIndex)) : _review.PageAnnotations(pageIndex))
+                .Where(a => !ReviewSession.IsReply(a))]);   // a reply is not drawn (AnnotationLayer)
         for (int i = onPage.Count - 1; i >= 0; i--)
             if (RailReader.Core.Services.AnnotationGeometry.HitTest(onPage[i], x, y)) return onPage[i];
         return null;
@@ -1643,7 +1908,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         foreach (var command in new[] { NoteOnSentence, NoteOnPassage, HighlightSentence, HighlightPassage, SaveNote,
                      SaveNoteAndResume, CancelNote, UndoAnnotation, RedoAnnotation, DeleteSelectedAnnotation, ToggleAnnotateMode,
-                     EditSelectedNote, CopySelectedText, MergeSelectedMark, MergeMarksOnPage })
+                     EditSelectedNote, CopySelectedText, MergeSelectedMark, MergeMarksOnPage, CutSelectedAnnotation,
+                     PasteAnnotation, ReplyToSelected })
             command.RaiseCanExecuteChanged();
         RefreshRevisionCommands();
     }
@@ -1812,7 +2078,13 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_draft is not { } draft || _session is null) return;
         string text = NoteEditorText;
         _session.Author = Author;
-        if (draft.Existing is { } existing) _session.SetNote(existing, text);
+        string? refused = null;
+        if (draft.ReplyTo is { } replyTo)
+        {
+            if (!string.IsNullOrWhiteSpace(text) && _session.Reply(replyTo, text) is null)
+                refused = "The reply was not added: the note it answers is no longer there.";
+        }
+        else if (draft.Existing is { } existing) _session.SetNote(existing, text);
         else if (draft.Placement is { } place && !string.IsNullOrWhiteSpace(text))
         {
             if (place.Kind == AnnotationTool.FreeText) _session.AddText(place.Page, place.X, place.Y, place.W, place.H, text, place.Colour);
@@ -1826,7 +2098,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 _session.SetNote(marked, string.IsNullOrWhiteSpace(marked.Contents) ? text : marked.Contents.TrimEnd() + "\n\n" + text.Trim());
             else _session.Highlight(target, text);
         }
-        CloseNoteEditor(string.IsNullOrWhiteSpace(text) && draft.Existing is null ? "No note written; nothing was added." : null);
+        CloseNoteEditor(refused ?? (string.IsNullOrWhiteSpace(text) && draft.Existing is null ? "No note written; nothing was added." : null));
         if (resume && !_playback.IsAudible && CanRead())
         {
             // Read on with the page clear: a selected note's popup would sit over the text being read.
@@ -1875,7 +2147,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (_session is not { } session || _review is not { } review || !ShowAnnotations) return false;
         float x = (float)pageX, y = (float)pageY;
-        var onPage = review.PdfAnnotations(pageIndex).Concat(review.PageAnnotations(pageIndex)).ToList();
+        var onPage = review.PdfAnnotations(pageIndex).Concat(review.PageAnnotations(pageIndex)).Where(a => !ReviewSession.IsReply(a)).ToList();
         for (int i = onPage.Count - 1; i >= 0; i--)
         {
             var annotation = onPage[i];
@@ -1903,7 +2175,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private void RebuildReviewNotes()
     {
-        ReviewNotes.Clear();
+        _noteThreads.Clear();
         if (_session is { } session && _review is { } review)
         {
             var order = Plan?.Segments.Select((s, i) => (s.Id, i)).ToDictionary(x => x.Id, x => x.i) ?? [];
@@ -1913,10 +2185,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 {
                     var link = session.LinkOf(annotation);
                     if (link?.GroupId is { } group && group != annotation.NativeId) continue;   // shown with its group's first
+                    // A reply is listed under the note it answers; one whose note is gone, on its own.
+                    if (ReviewSession.IsReply(annotation) && session.ThreadRoot(annotation) is { } thread
+                        && !ReferenceEquals(thread.Root, annotation)) continue;
                     var bounds = RailReader.Core.Services.AnnotationGeometry.GetAnnotationBounds(annotation);
-                    string? note = annotation is TextNoteAnnotation n ? n.EffectiveContents : annotation.Contents;
-                    var item = new ReviewNoteItem(annotation, page, link?.SegmentId, link?.QuotedText ?? "",
-                        string.IsNullOrWhiteSpace(note) ? null : note);
+                    var item = new ReviewNoteItem(annotation, page, link?.SegmentId, link?.QuotedText ?? "", NoteOf(annotation));
                     int segment = link?.SegmentId is { } id && order.TryGetValue(id, out int at) ? at : int.MaxValue;
                     items.Add((item, segment, bounds?.Top ?? 0, bounds?.Left ?? 0));
                 }
@@ -1924,15 +2197,21 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                 foreach (var annotation in list.Where(a => a.InReplyTo is null || a.ReplyType == AnnotationReplyType.Group))
                 {
                     var bounds = RailReader.Core.Services.AnnotationGeometry.GetAnnotationBounds(annotation);
-                    string note = annotation.EffectiveContents;
                     // The PDF does not say what text its markup is on: the words under its boxes.
                     string quote = annotation is TextMarkupAnnotation markup && _pageText?.For(page) is { } text
                         ? PageQuote.UnderRects(text, markup.Rects, _pageText.Ligatures) : "";
-                    items.Add((new ReviewNoteItem(annotation, page, null, quote, string.IsNullOrWhiteSpace(note) ? null : note, FromPdf: true),
+                    items.Add((new ReviewNoteItem(annotation, page, null, quote, NoteOf(annotation), FromPdf: true),
                         int.MaxValue, bounds?.Top ?? 0, bounds?.Left ?? 0));
                 }
             foreach (var x in items.OrderBy(x => x.Item.PageIndex).ThenBy(x => x.Segment).ThenBy(x => x.Top).ThenBy(x => x.Left))
-                ReviewNotes.Add(x.Item);
+            {
+                var root = x.Item;
+                var replies = session.RepliesTo(root.Annotation)
+                    .Select(reply => new ReviewNoteItem(reply, root.PageIndex, null, "", NoteOf(reply), FromPdf: review.IsFromPdf(reply))
+                        { IsReply = true, RootFromPdf = root.FromPdf })
+                    .ToList();
+                _noteThreads.Add((root, replies));
+            }
             // Brought from an earlier version but not placed: last, by their page there.
             foreach (var (page, list) in review.Unplaced.Pages.OrderBy(p => p.Key))
                 foreach (var annotation in list)
@@ -1940,13 +2219,17 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                     var link = session.UnplacedLinkOf(annotation);
                     if (link?.GroupId is { } group && group != annotation.NativeId) continue;
                     if (annotation.InReplyTo is not null) continue;   // goes with the note it answers
-                    string? note = annotation is TextNoteAnnotation n ? n.EffectiveContents : annotation.Contents;
-                    ReviewNotes.Add(new ReviewNoteItem(annotation, session.EarlierPageOf(annotation) ?? page, null, link?.QuotedText ?? "",
-                        string.IsNullOrWhiteSpace(note) ? null : note, Unplaced: true) { PageNow = page });
+                    _noteThreads.Add((new ReviewNoteItem(annotation, session.EarlierPageOf(annotation) ?? page, null, link?.QuotedText ?? "",
+                        NoteOf(annotation), Unplaced: true) { PageNow = page }, []));
                 }
         }
-        OnPropertyChanged(nameof(HasReviewNotes));
-        RefreshExportCommands();
+        ApplyNoteFilters();
+
+        static string? NoteOf(Annotation annotation)
+        {
+            string? note = annotation is TextNoteAnnotation n ? n.EffectiveContents : annotation.EffectiveContents;
+            return string.IsNullOrWhiteSpace(note) ? null : note;
+        }
     }
 
     private void AttachReview(ReviewLoadResult loaded)
@@ -1991,6 +2274,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _resize = null;
         _erasing = false;
         _pressedAt = null;
+        _selecting = false;
+        ClearTextSelection();
         OnPropertyChanged(nameof(AnnotateMode));
         _pageText = null;
         _lastCue = null;

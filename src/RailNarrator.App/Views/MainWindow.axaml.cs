@@ -799,6 +799,24 @@ public partial class MainWindow : Window
     /// annotation. None of them while typing or in a menu: here and not as window key bindings,
     /// which fire inside a text box and would take its own undo.
     /// </summary>
+    /// <summary>The Status button of a note in the list: its states, as a menu at the button.</summary>
+    private void OnNoteStatusClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ReviewNoteItem item } button) return;
+        var menu = new ContextMenu();
+        foreach (var state in Enum.GetValues<RailReader.Core.Models.ReviewState>())
+        {
+            var entry = new MenuItem
+            {
+                Header = state == RailReader.Core.Models.ReviewState.None ? "No status" : state.ToString(),
+                ToggleType = MenuItemToggleType.Radio, IsChecked = item.State == state,
+            };
+            entry.Click += (_, _) => _viewModel.SetStateOf(item.Annotation, state);
+            menu.Items.Add(entry);
+        }
+        menu.Open(button);
+    }
+
     private bool HandleReviewKey(KeyEventArgs e, Avalonia.Input.IInputElement? focused)
     {
         if (focused is TextBox || MainMenu.IsOpen || IsInsideOpenDropDown(focused)) return false;
@@ -834,6 +852,9 @@ public partial class MainWindow : Window
             // Enter on the page only: on a button it is the button's.
             Key.Enter when plain && focused is PdfSurface => _viewModel.EditSelectedNote,
             Key.C when ctrl => _viewModel.CopySelectedText,
+            Key.X when ctrl => _viewModel.CutSelectedAnnotation,
+            Key.V when ctrl => _viewModel.PasteAnnotation,
+            Key.R when plain => _viewModel.ReplyToSelected,
             Key.J when ctrl => _viewModel.MergeSelectedMark,
             Key.E when ctrl => _viewModel.ToggleAnnotateMode,
             _ => null,

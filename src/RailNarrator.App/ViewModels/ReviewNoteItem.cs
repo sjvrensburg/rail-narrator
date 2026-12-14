@@ -20,7 +20,29 @@ public sealed record ReviewNoteItem(Annotation Annotation, int PageIndex, string
     /// <summary>For a note not placed, the page of this version "Place as before" puts it on.</summary>
     public int PageNow { get; init; }
 
-    public string PageLabel => Unplaced
+    /// <summary>A reply, listed under the note it answers.</summary>
+    public bool IsReply { get; init; }
+
+    /// <summary>For a reply: the note it answers is one the PDF carries.</summary>
+    public bool RootFromPdf { get; init; }
+
+    public ReviewState State => Annotation.State;
+
+    /// <summary>The review state in words; empty when none was set.</summary>
+    public string StateLabel => State == ReviewState.None ? "" : State.ToString();
+
+    /// <summary>A note on this version, the reader's or the PDF's, can be answered.</summary>
+    public bool CanReply => !Unplaced;
+
+    public Avalonia.Thickness Indent => IsReply ? new Avalonia.Thickness(14, 0, 0, 0) : default;
+
+    public string PageLabel => IsReply
+        ? "Reply" + (Annotation.Author is { Length: > 0 } by ? $" · {by}" : "")
+            + (Annotation.CreatedUtc is { } at ? $" · {at.ToLocalTime():d MMM yyyy}" : "") + (FromPdf ? " · in the PDF" : "")
+            + (StateLabel.Length > 0 ? $" · {StateLabel}" : "")
+        : PlaceLabel + (StateLabel.Length > 0 ? $" · {StateLabel}" : "");
+
+    private string PlaceLabel => Unplaced
         ? $"Not placed · was on page {PageIndex + 1}" + (PageNow != PageIndex ? $", now page {PageNow + 1}" : "") + $" · {Kind}"
         : $"Page {PageIndex + 1} · {Kind}" + (FromPdf ? " · in the PDF" + (Annotation.Author is { Length: > 0 } a ? $", {a}" : "") : "");
 
@@ -28,7 +50,7 @@ public sealed record ReviewNoteItem(Annotation Annotation, int PageIndex, string
     public bool IsOwn => !FromPdf && !Unplaced;
 
     /// <summary>What the annotation is, in the reader's words: a drawing has no quote or note to show.</summary>
-    public string Kind => RailNarrator.Pdf.Annotations.ReviewMarkdown.KindOf(Annotation);
+    public string Kind => IsReply ? "Reply" : RailNarrator.Pdf.Annotations.ReviewMarkdown.KindOf(Annotation);
 
     public bool HasNote => !string.IsNullOrEmpty(Note);
 

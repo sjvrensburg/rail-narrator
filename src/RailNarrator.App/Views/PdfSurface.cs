@@ -1015,6 +1015,13 @@ public sealed class PdfSurface : Control
         if (properties.IsRightButtonPressed && _viewModel is { } menuFor && _source is not null)
         {
             var (menuX, menuY) = new PageTransform(Zoom, _offsetX, _offsetY).ToPage(point.X, point.Y);
+            // On selected text first: the menu that copies or marks it.
+            if (menuFor.TextSelectionAt(CurrentPage, menuX, menuY))
+            {
+                ShowTextSelectionMenu(menuFor);
+                e.Handled = true;
+                return;
+            }
             if (menuFor.SelectForMenu(CurrentPage, menuX, menuY))
             {
                 ShowAnnotationMenu(menuFor);
@@ -1093,6 +1100,16 @@ public sealed class PdfSurface : Control
             vm.RunObserved(vm.Coordinator.GoToSegmentAsync(segment.Id), "Could not move to that passage");
     }
 
+    private void ShowTextSelectionMenu(MainViewModel vm)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "_Copy", Command = vm.CopySelectedText, InputGesture = KeyGesture.Parse("Ctrl+C") });
+        menu.Items.Add(new Separator());
+        foreach (var (header, tool) in new[] { ("_Highlight", "Highlight"), ("_Underline", "Underline"), ("_Strike out", "StrikeOut"), ("S_quiggle", "Squiggly") })
+            menu.Items.Add(new MenuItem { Header = header, Command = vm.MarkSelectedText, CommandParameter = tool });
+        menu.Open(this);
+    }
+
     private void ShowAnnotationMenu(MainViewModel vm)
     {
         bool own = vm.SelectedIsOwn;
@@ -1100,9 +1117,21 @@ public sealed class PdfSurface : Control
         MenuItem Item(string header, System.Windows.Input.ICommand command, string? gesture = null)
             => new() { Header = header, Command = command, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
         menu.Items.Add(Item("Write its _note…", vm.EditSelectedNote, "Enter"));
-        menu.Items.Add(Item("_Copy its text", vm.CopySelectedText, "Ctrl+C"));
+        menu.Items.Add(Item("_Copy", vm.CopySelectedText, "Ctrl+C"));
+        if (vm.CutSelectedAnnotation.CanExecute(null)) menu.Items.Add(Item("Cu_t", vm.CutSelectedAnnotation, "Ctrl+X"));
+        menu.Items.Add(Item("_Reply…", vm.ReplyToSelected, "R"));
         if (own)
         {
+            var states = new MenuItem { Header = "_Status" };
+            var current = vm.ReviewSession?.Selected is { } selected ? vm.ReviewSession.Head(selected).State : RailReader.Core.Models.ReviewState.None;
+            foreach (var state in Enum.GetValues<RailReader.Core.Models.ReviewState>())
+                states.Items.Add(new MenuItem
+                {
+                    Header = state == RailReader.Core.Models.ReviewState.None ? "No status" : state.ToString(),
+                    ToggleType = MenuItemToggleType.Radio, IsChecked = state == current,
+                    Command = vm.SetSelectedState, CommandParameter = state.ToString(),
+                });
+            menu.Items.Add(states);
             var colours = new MenuItem { Header = "C_olour" };
             foreach (var colour in vm.Palette)
             {
