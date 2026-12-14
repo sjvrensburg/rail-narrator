@@ -1,6 +1,14 @@
 # Next steps and open decisions
 
-Handover note, 12 December 2026, released as 0.1.21 (`docs/releases/v0.1.21.md`): Phonon's runtime
+Handover note, 14 December 2026, released as 0.1.22 (`docs/releases/v0.1.22.md`): annotation
+tools as RailReader2 has them (`feat/annotation-parity`, PR #149, and `feat/annotation-tools-rr2`,
+PR #150; ADR-0014, *Closer to RailReader2's tools* and *The rest of RailReader2's tools*;
+`status.md` items 155 and 156), spelling in notes, a dictation tool's paste taken as a paste, and
+years in pairs read as years (`ProsePipeline` 22). Open: Handy itself and a reply to a real
+co-reviewer's PDF have not been tried in the window; pasting an annotation at the pointer and
+remembering the list's filters are not done.
+
+Released as 0.1.21 on 12 December 2026 (`docs/releases/v0.1.21.md`): Phonon's runtime
 built from xn-ptts v0.8.5 and the reader's added voices given to it by file with `ptts_add_voice`
 (`feat/phonon-0.8.5-add-voice`, PR #146; ADR-0022, *Since xn-ptts v0.8.5*; `status.md` item 154);
 and the demo films remade on 0.1.20, with a reel on the website (PR #147, `docs/demo-videos.md`).
