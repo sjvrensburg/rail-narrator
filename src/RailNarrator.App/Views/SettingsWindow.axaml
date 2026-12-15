@@ -136,7 +136,7 @@
             <TextBlock Classes="restart" Text="Word highlighting applies after a restart." />
 
             <TextBlock Classes="section" Text="Following" />
-            <TextBlock Classes="hint" Text="The view glides with the reading. Scrolling, dragging or turning a page pauses it while you look around." />
+            <TextBlock Classes="hint" Text="The view glides with the reading. Scrolling, dragging or turning a page pauses it while you look around. While the reading is paused, the view stays where you put it." />
             <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto" RowSpacing="6">
               <TextBlock Classes="label" Text="Resume following after" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">

@@ -3659,33 +3659,51 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private DispatcherTimer? _followResumeTimer;
 
     /// <summary>What the status line says while browsing has paused following.</summary>
-    private string FollowPauseNotice => _services.CurrentSettings.FollowAutoResumeSeconds is > 0 and var seconds
-        ? $"Following paused while you browse; it resumes {seconds:0.#} s after you stop (or press F9)."
-        : "Following paused while you browse. Press F9 to resume.";
+    private string FollowPauseNotice => _services.CurrentSettings.FollowAutoResumeSeconds is not (> 0 and var seconds)
+        ? "Following paused while you browse. Press F9 to resume."
+        : ReadingMovesOn
+            ? $"Following paused while you browse; it resumes {seconds:0.#} s after you stop (or press F9)."
+            : "The view stays where you put it while the reading is paused (F9 returns to the reading).";
+
+    /// <summary>
+    /// Whether the reading is moving on, or about to: only then is there something for the view to
+    /// go back to by itself. A reader who paused and scrolled away is looking at something, and
+    /// the view returning after a few seconds took it from under them.
+    /// </summary>
+    private bool ReadingMovesOn => _playback.IsAudible || _playback.Preparation is not null;
+
+    /// <summary>Starts, or starts again, the wait after which following resumes by itself.</summary>
+    private void RestartFollowResumeWait()
+    {
+        double seconds = _services.CurrentSettings.FollowAutoResumeSeconds;
+        _followResumeTimer?.Stop();
+        if (seconds <= 0 || !ReadingMovesOn) return;
+        _followResumeTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(seconds), DispatcherPriority.Background, (_, _) =>
+        {
+            _followResumeTimer?.Stop();
+            // Paused or stopped since the wait began: the view stays until the reading goes on.
+            if (FollowSuspended && ReadingMovesOn) _services.Coordinator.ResumeFollow();
+        });
+        _followResumeTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _followResumeTimer.Start();
+    }
 
     /// <summary>
     /// Called by the surface when the reader pans or navigates by hand. Pauses following, and (unless
     /// <see cref="RailNarratorSettings.FollowAutoResumeSeconds"/> is 0) resumes it once the reader has
     /// stopped browsing for that long; every further scroll, drag or page turn restarts the wait.
+    /// Only while the reading moves on: with the reading paused the view is left where the reader
+    /// put it, and the wait begins when the reading is taken up again.
     /// </summary>
     public void NotifyManualNavigation()
     {
-        double seconds = _services.CurrentSettings.FollowAutoResumeSeconds;
         if (!FollowSuspended)
         {
             Coordinator.SuspendFollow();
             FollowSuspended = true;
         }
-        StatusMessage = FollowPauseNotice + " Audio continues.";
-        if (seconds <= 0) return;
-        _followResumeTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(seconds), DispatcherPriority.Background, (_, _) =>
-        {
-            _followResumeTimer?.Stop();
-            if (FollowSuspended) _services.Coordinator.ResumeFollow();
-        });
-        _followResumeTimer.Interval = TimeSpan.FromSeconds(seconds);
-        _followResumeTimer.Stop();
-        _followResumeTimer.Start();   // restart the wait
+        StatusMessage = FollowPauseNotice + (_playback.IsAudible ? " Audio continues." : "");
+        RestartFollowResumeWait();
     }
 
     private void OnSnapshotChanged(PlaybackSnapshot snapshot)
@@ -3693,7 +3711,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         void Apply()
         {
             if (snapshot.Generation != Coordinator.Generation) return;
+            bool movedOn = ReadingMovesOn;
             Playback = snapshot;
+            // The reading taken up again after the reader paused and browsed: the view was left
+            // alone meanwhile, and the wait to go back to the reading begins now.
+            if (!movedOn && ReadingMovesOn && snapshot.FollowSuspended) RestartFollowResumeWait();
             // A press is done once the reading is in the state it asked for (a start waiting for audio counts).
             if (_toggleWants is { } wants && (snapshot.IsAudible || snapshot.Preparation is not null) == wants) _toggleWants = null;
             FollowSuspended = snapshot.FollowSuspended;
