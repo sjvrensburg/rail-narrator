@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.23" date="2026-12-15">
+      <description>
+        <p>A range of years broken across two lines ("from 1963 to", then "1998") is read as years. While the reading is paused, the view stays where you scrolled to instead of going back to the reading after a few seconds.</p>
+      </description>
+    </release>
     <release version="0.1.22" date="2026-12-14">
       <description>
         <p>Annotation tools like RailReader2's: a double click on a mark writes its note, overlapping marks of one colour are joined, text can be selected and copied, notes can be replied to, given a status, copied and pasted, and filtered in the list. Notes are spell checked, the note card can be moved, and dictation tools that paste now reach it. A pair of years ("from 1996 to 1998") is read as years.</p>
