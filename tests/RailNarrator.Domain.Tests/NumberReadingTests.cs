@@ -32,6 +32,26 @@ public sealed class NumberReadingTests
     public void AYearPairedWithAYear_IsReadAsAYear(string text, string expected)
         => Assert.Equal(expected, Spoken(text));
 
+    // A line break or a no-break space between the words is a space: the range is often broken
+    // across two lines, and the second year then had nothing before it but the break.
+    [Theory]
+    [InlineData("from 1963 to\n1998, the", "from nineteen sixty three to\nnineteen ninety eight, the")]
+    [InlineData("from 1963\nto 1998, the", "from nineteen sixty three\nto nineteen ninety eight, the")]
+    [InlineData("from 1963 to\u00A01998, the", "from nineteen sixty three to\u00A0nineteen ninety eight, the")]
+    [InlineData("from\n1963 to 1998, the", "from\nnineteen sixty three to nineteen ninety eight, the")]
+    [InlineData("between 1963\nand 1998, the", "between nineteen sixty three\nand nineteen ninety eight, the")]
+    [InlineData("in 1987,\n1991 or\n1998", "in nineteen eighty seven,\nnineteen ninety one or\nnineteen ninety eight")]
+    [InlineData("from 1996 to\n1500 firms", "from nineteen ninety six to\none thousand five hundred firms")]
+    public void AYearPairBrokenAcrossLines_IsReadAsBefore(string text, string expected)
+        => Assert.Equal(expected, Spoken(text));
+
+    [Theory]
+    [InlineData("the period 1963 to 1998, when", "the period nineteen sixty three to nineteen ninety eight, when")]
+    [InlineData("the years 1963 to 1998, stocks", "the years nineteen sixty three to nineteen ninety eight, stocks")]
+    [InlineData("a period 1500 days long", "a period one thousand five hundred days long")]
+    public void AYearAfterPeriodOrYears_IsReadAsAYear(string text, string expected)
+        => Assert.Equal(expected, Spoken(text));
+
     [Theory]
     [InlineData("from 1996 to 1500 firms", "from nineteen ninety six to one thousand five hundred firms")]
     [InlineData("between 1200 and 1500 firms", "between one thousand two hundred and one thousand five hundred firms")]

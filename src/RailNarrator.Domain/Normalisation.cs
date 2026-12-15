@@ -844,7 +844,7 @@ internal static class EnglishNumbers
 
     private static readonly HashSet<string> YearCues = new(StringComparer.OrdinalIgnoreCase)
     {
-        "in", "since", "from", "until", "till", "by", "during", "before", "after", "circa", "c.", "year",
+        "in", "since", "from", "until", "till", "by", "during", "before", "after", "circa", "c.", "year", "years", "period",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
         "november", "december", "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.",
         "oct.", "nov.", "dec.", "al.",
@@ -861,8 +861,10 @@ internal static class EnglishNumbers
         // A citation's year is followed by its closing bracket, a separator or a letter suffix
         // ("1989a" never reaches here: a following letter rejects the match).
         char after = end < text.Length ? text[end] : ' ';
+        // A line break or a no-break space stands between words as a space does: "from 1963 to" at
+        // a line's end left the 1998 on the next line a number.
         int p = offset - 1;
-        while (p >= 0 && text[p] == ' ') p--;
+        while (p >= 0 && char.IsWhiteSpace(text[p])) p--;
         if (p < 0) return false;
         char before = text[p];
         if (before == '(' && after is ')' or ';' or ',' or ':') return true;
@@ -895,7 +897,7 @@ internal static class EnglishNumbers
     private static int? YearEndingBefore(string text, int end)
     {
         int e = end;
-        while (e > 0 && text[e - 1] is ' ' or ',') e--;
+        while (e > 0 && (char.IsWhiteSpace(text[e - 1]) || text[e - 1] == ',')) e--;
         return e >= 4 && IsFourDigitYear(text, e - 4) && (e == 4 || !char.IsLetter(text[e - 5]) && text[e - 5] is not '.' and not '_')
             ? e - 4 : null;
     }
@@ -906,9 +908,22 @@ internal static class EnglishNumbers
         if (links.Length == 0) links = [",", "and", "or", ", and", ", or"];
         foreach (string link in links)
         {
-            string joined = link[0] == ',' ? link + " " : " " + link + " ";
-            if (string.CompareOrdinal(text, end, joined, 0, joined.Length) == 0 && IsFourDigitYear(text, end + joined.Length)
-                && !CountedNounFollows(text, end + joined.Length + 4)) return true;
+            // "," then a space; a word with a space on each side; ", and" with both. Any white space is a space.
+            int at = end;
+            bool matched = true;
+            foreach (string part in link.Split(' '))
+            {
+                if (part != ",")
+                {
+                    if (at >= text.Length || !char.IsWhiteSpace(text[at])) { matched = false; break; }
+                    while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+                }
+                if (string.CompareOrdinal(text, at, part, 0, part.Length) != 0) { matched = false; break; }
+                at += part.Length;
+            }
+            if (!matched || at >= text.Length || !char.IsWhiteSpace(text[at])) continue;
+            while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+            if (IsFourDigitYear(text, at) && !CountedNounFollows(text, at + 4)) return true;
         }
         return false;
     }
@@ -917,7 +932,7 @@ internal static class EnglishNumbers
     private static bool CountedNounFollows(string text, int end)
     {
         int b = end;
-        while (b < text.Length && text[b] == ' ') b++;
+        while (b < text.Length && char.IsWhiteSpace(text[b])) b++;
         int e = b;
         while (e < text.Length && char.IsLetter(text[e])) e++;
         return e - b >= 4 && char.IsLower(text[b]) && text[e - 1] == 's';
@@ -942,7 +957,7 @@ internal static class EnglishNumbers
     private static string? PreviousWord(string text, int end)
     {
         int e = end;
-        while (e > 0 && text[e - 1] is ' ' or ',') e--;
+        while (e > 0 && (char.IsWhiteSpace(text[e - 1]) || text[e - 1] == ',')) e--;
         int b = e;
         while (b > 0 && !char.IsWhiteSpace(text[b - 1]) && text[b - 1] is not '(' and not ';') b--;
         return b < e ? text[b..e] : null;

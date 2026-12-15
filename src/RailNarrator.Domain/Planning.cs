@@ -41,7 +41,7 @@ public static class NarrationVersions
     public const string LocalMathReader = "local-math/1";
 
     /// <summary>Bump when the prose normalisation pipeline changes.</summary>
-    public const string ProsePipeline = "prose/22-year-pairs";
+    public const string ProsePipeline = "prose/23-years-across-lines";
 
     /// <summary>
     /// Bump when the links from spoken text to the source change and the spoken text does not. It
