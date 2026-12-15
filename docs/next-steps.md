@@ -1,12 +1,13 @@
 # Next steps and open decisions
 
-Not released, 15 December 2026 (`fix/year-ranges-and-paused-view`, `status.md` item 157): a
+Handover note, 15 December 2026, released as 0.1.23 (`docs/releases/v0.1.23.md`;
+`fix/year-ranges-and-paused-view`, PR #152, `status.md` item 157): a
 year range broken across lines reads both years as years (`ProsePipeline` 23), and the view no
 longer returns to the reading by itself while the reading is paused. Open: the second has not
 been tried in the window, and whether 6 s is too short a wait while audio plays is the
 maintainer's to say (Settings ▸ Reading ▸ Resume following after).
 
-Handover note, 14 December 2026, released as 0.1.22 (`docs/releases/v0.1.22.md`): annotation
+Released as 0.1.22 on 14 December 2026 (`docs/releases/v0.1.22.md`): annotation
 tools as RailReader2 has them (`feat/annotation-parity`, PR #149, and `feat/annotation-tools-rr2`,
 PR #150; ADR-0014, *Closer to RailReader2's tools* and *The rest of RailReader2's tools*;
 `status.md` items 155 and 156), spelling in notes, a dictation tool's paste taken as a paste, and
