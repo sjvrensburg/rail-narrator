@@ -241,6 +241,8 @@ public sealed class NarrationCoordinator : IAsyncDisposable
 
     /// <summary>Word alignments in flight, by segment: run after a passage is playable (AlignInBackground).</summary>
     private readonly ConcurrentDictionary<string, Task> _aligning = new(StringComparer.Ordinal);
+    /// <summary>Completed, and replaced, each time a passage the lookahead covers has its maths interpreted.</summary>
+    private TaskCompletionSource _interpretedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _loadSequence;
     private CancellationTokenSource? _interpretCts;
     private readonly CancellationTokenSource _lifetime = new();
@@ -989,37 +991,65 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         int end = Math.Min(plan.SegmentCount, start + LookaheadCap);
         int fewest = Math.Max(1, _options.LookaheadSegments);
 
-        // One passage at a time, in order: OCR, vision, LLM and TTS contend for the same memory, and
-        // Phonon speaks one call at a time anyway. Whether several at once would shorten a narration
-        // on an engine that allows it has not been measured.
-        double ready = 0;   // listening time prepared beyond the passage being read
-        for (int i = start; i < end && !ct.IsCancellationRequested; i++)
+        // One passage at a time: OCR, vision, LLM and TTS contend for the same memory, and Phonon
+        // speaks one call at a time anyway. Whether several at once would shorten a narration on an
+        // engine that allows it has not been measured.
+        // Nearest first, looked for again after each passage: one passed over while its maths was
+        // interpreted is the next prepared once its answer is in, not left until this pass has
+        // worked through the prose after it (a minute of listening, a quarter of a minute of work),
+        // by when the reading had reached it unprepared and stopped to wait for it.
+        var tried = new HashSet<int>();
+        var noted = new HashSet<int>();
+        while (!ct.IsCancellationRequested)
         {
             if (generation != Generation) return;
-            if (i - start >= fewest && ready >= _options.LookaheadSeconds) return;
-            var segment = plan.Segments[i];
-            // A passage whose maths is still being interpreted is passed over, not waited for: the
-            // passages after it are spoken in the meantime, and it is prepared when its answer
-            // arrives (InterpretedAhead). Waited for, it held back every passage behind it, and the
-            // reader met each maths passage, and the prose after it, unprepared.
-            if (AwaitsInterpretation(plan, i))
+            // Taken before the passages are looked over, so an answer arriving meanwhile is not missed.
+            var answered = Volatile.Read(ref _interpretedSignal).Task;
+            double ready = 0;   // listening time prepared beyond the passage being read
+            int next = -1;
+            for (int i = start; i < end; i++)
             {
-                TraceNote(segment.Id, "lookahead passes over it: its maths is not interpreted yet");
-                continue;
+                if (i - start >= fewest && ready >= _options.LookaheadSeconds) return;
+                string id = plan.Segments[i].Id;
+                if (tried.Contains(i) || IsPrepared(id))
+                {
+                    if (i > start) ready += PreparedListeningSeconds(id);
+                    continue;
+                }
+                // A passage whose maths is still being interpreted is passed over, not waited for: the
+                // passages after it are spoken in the meantime, and it is prepared when its answer
+                // arrives. Waited for, it held back every passage behind it, and the reader met each
+                // maths passage, and the prose after it, unprepared.
+                if (AwaitsInterpretation(plan, i))
+                {
+                    if (noted.Add(i)) TraceNote(id, "lookahead passes over it: its maths is not interpreted yet");
+                    continue;
+                }
+                next = i;
+                break;
             }
-            if (!await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false))
-            {
-                engine ??= await EngineAsync(ct).ConfigureAwait(false);
-                if (engine is not { } e) return;   // said by EngineAsync
-                await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
-                // Its word timing is the next expensive job: wait for it here, so the bound holds,
-                // while playback (which does not wait for it) can already play the passage.
-                // Not while the aligner is still starting: that is half a minute in which
-                // nothing ahead would be prepared, and the passages after this one are due sooner.
-                if (AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning)) await aligning.ConfigureAwait(false);
-            }
-            if (i > start) ready += PreparedListeningSeconds(segment.Id);
+            if (next < 0) return;
+            tried.Add(next);   // once a pass, whether or not it could be prepared
+            var segment = plan.Segments[next];
+            if (await PrepareFromRecordingAsync(segment, generation, ct).ConfigureAwait(false)) continue;
+            engine ??= await EngineAsync(ct).ConfigureAwait(false);
+            if (engine is not { } e) return;   // said by EngineAsync
+            await PrepareSegmentAsync(segment, e.Caps, e.Format, e.Voice, generation, ct).ConfigureAwait(false);
+            // Its word timing is the next expensive job: wait for it here, so the bound holds,
+            // while playback (which does not wait for it) can already play the passage.
+            // Not while the aligner is still starting: that is half a minute in which
+            // nothing ahead would be prepared, and the passages after this one are due sooner.
+            // Not for the passage being read: the one after it is due when this one ends, and the
+            // timing of a short passage took longer than the passage (a heading before a paragraph).
+            // And no longer than until a passage's maths is answered: that passage is nearer.
+            if (next > start && AlignerIsWarm && _aligning.TryGetValue(segment.Id, out var aligning))
+                await Task.WhenAny(aligning, answered).ConfigureAwait(false);
         }
+    }
+
+    private bool IsPrepared(string segmentId)
+    {
+        lock (_gate) return _prepared.ContainsKey(segmentId);
     }
 
     /// <summary>
@@ -1074,6 +1104,8 @@ public sealed class NarrationCoordinator : IAsyncDisposable
                 if (plan.Segments[i].Id == segmentId) { index = i; break; }
             if (index < 0) return;
         }
+        // A pass at work looks again for the nearest passage it can prepare; one that has ended is followed by another.
+        Interlocked.Exchange(ref _interpretedSignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         ExtendPreparation(generation);
     }
 
