@@ -1,6 +1,15 @@
 # Next steps and open decisions
 
-Handover note, 15 December 2026, released as 0.1.23 (`docs/releases/v0.1.23.md`;
+Handover note, 16 December 2026, released as 0.1.24 (`docs/releases/v0.1.24.md`): a release
+carries phonon-6.8m-en in place of phonon-31m-en (`feat/phonon-6.8m-default`, PR #155, ADR-0023,
+`status.md` item 159; gated and CC BY-NC 4.0, so package builds need `HF_TOKEN` and a pull
+request from a fork cannot build the packages), and the lookahead prepares the nearest passage
+first (`fix/lookahead-nearest-first`, PR #154, item 158). Open: the scheduling fix was reproduced
+in tests only, so `RN_PREP_LOG=1` on the next wait that seems too long would say what it was; the
+model's speed has been measured only on a busy machine; and an upgrade through the Windows
+installer, which now deletes `phonon-31m-en/`, has not been run.
+
+Released as 0.1.23 on 15 December 2026 (`docs/releases/v0.1.23.md`;
 `fix/year-ranges-and-paused-view`, PR #152, `status.md` item 157): a
 year range broken across lines reads both years as years (`ProsePipeline` 23), and the view no
 longer returns to the reading by itself while the reading is paused. Open: the second has not
