@@ -2,7 +2,9 @@ Rail Narrator: third-party software in this release
 
 Rail Narrator itself is MIT-licensed (LICENSE). A release also carries the software below, each
 under its own licence. Licence texts that a component ships with are in the licenses folder,
-with the Apache License 2.0 (licenses/Apache-2.0.txt) that the bundled models are under.
+with the Apache License 2.0 (licenses/Apache-2.0.txt) that the bundled models are under, all
+but Phonon's speech model, which is under Creative Commons Attribution-NonCommercial 4.0
+(licenses/CC-BY-NC-4.0.txt) and may not be used commercially.
 
 Bundled code
   RailReaderCore (RailReader.Core and its packages)   MIT
@@ -32,19 +34,21 @@ Bundled code
   Inter typeface                                      SIL Open Font License 1.1
   Lucide icons                                        ISC
   PortAudio v19.7.0 (Windows: portaudio.dll)          MIT-style (licenses/portaudio.txt)
-  Phonon runtime: Gradium's xn-ptts v0.8.5            MIT OR Apache-2.0
+  Phonon runtime: Gradium's xn-ptts v0.9.0            MIT OR Apache-2.0
     (libptts_ffi.so / ptts_ffi.dll)
     It links about 130 Rust crates, all under permissive licences (MIT, Apache-2.0,
     BSD-2-Clause, BSL-1.0, Zlib, Unlicense, Unicode-3.0), most offered under more than one.
     The library's sources and its exact dependency versions are xn-ptts at commit
-    8ca8cb0bb553eea63c2fa5c14646beffa6b67086 (https://github.com/gradium-ai/xn-ptts), built
+    cdb528cd7569514fbd77830bce31f6fe2233bb68 (https://github.com/gradium-ai/xn-ptts), built
     as published.
   The .NET runtime                                    MIT
 
 Bundled data
-  Phonon speech model and voices (phonon-31m-en/)     Apache-2.0
-    phonon-31m-en and its 25 voices by Gradium (https://huggingface.co/gradium/phonon-31m-en,
-    https://huggingface.co/gradium/phonon-voices), as published.
+  Phonon speech model (phonon-6.8m-en/)               CC BY-NC 4.0: no commercial use
+    phonon-6.8m-en by Gradium (https://huggingface.co/gradium/phonon-6.8m-en), as published,
+    under https://creativecommons.org/licenses/by-nc/4.0/ (licenses/CC-BY-NC-4.0.txt).
+  Phonon voices (phonon-6.8m-en/voices/)              Apache-2.0
+    25 voices of Gradium's catalog (https://huggingface.co/gradium/phonon-voices), as published.
   PP-DocLayoutV4 layout model (layout/)               Apache-2.0
     PaddlePaddle's layout model (https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors),
     exported to ONNX with its convolutions' weights stored in 8 bits

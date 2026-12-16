@@ -561,7 +561,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public IReadOnlyList<SettingOption<string>> SpeechProviders { get; } =
     [
         new(SpeechProviderIds.Auto, "Automatic", "Phonon, the voice on this computer."),
-        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-31m-en, run in Rail Narrator itself on the processor: about 16 times faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
+        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-6.8m-en (CC BY-NC 4.0: not for commercial use), run in Rail Narrator itself on the processor, faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
         new(SpeechProviderIds.Zonos, "ZONOS3 (local server)", "A ZONOS3 sidecar on this computer, reached over HTTP. Set its address and speaker below (advanced)."),
         new(SpeechProviderIds.OpenAiSpeech, "Speech server (OpenAI's speech route)", "Any server that answers OpenAI's /v1/audio/speech: OpenAI itself, or one on this computer or your network. Each passage's text is sent to it. Set its address, model and voices below (advanced). Words are highlighted only with the aligner installed."),
     ];

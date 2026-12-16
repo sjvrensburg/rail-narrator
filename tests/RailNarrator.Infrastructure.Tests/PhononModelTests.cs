@@ -33,7 +33,7 @@ public sealed class PhononModelTests : IDisposable
         Assert.Equal(PhononModel.ModelRevision, Regex.Match(script, "model_rev=\"([0-9a-f]+)\"").Groups[1].Value);
         Assert.Equal(PhononModel.VoicesRevision, Regex.Match(script, "voices_rev=\"([0-9a-f]+)\"").Groups[1].Value);
 
-        var modelFiles = Regex.Matches(script, @"resolve/\$model_rev/(\S+)"" ""\$model/\S+"" ([0-9a-f]{64})")
+        var modelFiles = Regex.Matches(script, @"^gated (\S+) ([0-9a-f]{64})$", RegexOptions.Multiline)
             .Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToList();
         Assert.Equal(modelFiles, PhononModel.ModelFiles.Select(f => (f.File, f.Sha256)).ToList());
 
@@ -53,8 +53,12 @@ public sealed class PhononModelTests : IDisposable
         Assert.All(PhononModel.Assets, a => Assert.StartsWith("https://huggingface.co/gradium/", a.Url));
         Assert.Contains(PhononModel.Assets, a => a.FileName == "model.q8.gguf" && a.Url.Contains(PhononModel.ModelRevision));
         Assert.Contains(PhononModel.Assets, a => a.FileName == Path.Combine("voices", "Maeve.safetensors") && a.Url.Contains(PhononModel.VoicesRevision));
-        Assert.Equal(71_454_489, PhononModel.TotalBytes);   // the 29 files as downloaded and verified
-        Assert.EndsWith(Path.Combine("rail-narrator", "phonon", "phonon-31m-en"), PhononModel.DefaultDirectory);
+        Assert.Equal(21_564_809, PhononModel.TotalBytes);   // the 29 files as downloaded and verified
+        Assert.EndsWith(Path.Combine("rail-narrator", "phonon", "phonon-6.8m-en"), PhononModel.DefaultDirectory);
+        // The model is gated and the voices are not: the token goes with the model's four files only.
+        Assert.Equal(4, PhononModel.Assets.Count(a => a.Gated));
+        Assert.All(PhononModel.Assets.Where(a => a.Gated), a => Assert.Contains("/phonon-6.8m-en/resolve/", a.Url));
+        Assert.All(PhononModel.Assets.Where(a => !a.Gated), a => Assert.Contains("/phonon-voices/resolve/", a.Url));
     }
 
     /// <summary>
@@ -84,7 +88,7 @@ public sealed class PhononModelTests : IDisposable
 
         Fill(own);
         Assert.Equal(own, PhononModel.Locate(own, bundled));
-        Assert.EndsWith("phonon-31m-en", PhononModel.BundledDirectory);
+        Assert.EndsWith("phonon-6.8m-en", PhononModel.BundledDirectory);
     }
 
     [Fact]
@@ -107,13 +111,53 @@ public sealed class PhononModelTests : IDisposable
     [Fact]
     public async Task AFileThatIsNotTheOneExpected_IsRefusedAndNothingLooksInstalled()
     {
-        using var http = new HttpClient(new Serve(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[4634]) }));
+        using var http = new HttpClient(new Serve(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[4314]) }));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => PhononModel.InstallAsync(_dir, http));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => PhononModel.InstallAsync(_dir, http, hubToken: () => "a-token"));
+        Assert.Contains("Checksum", refused.Message);
 
         Assert.False(PhononModel.IsInstalled(_dir));
         Assert.False(File.Exists(Path.Combine(_dir, "config.json")));
         Assert.Empty(Directory.EnumerateFiles(_dir, "*.part", SearchOption.AllDirectories));
+    }
+
+    /// <summary>
+    /// The model is gated: its files are asked for with the reader's token and the voices without
+    /// it, and with no token nothing is asked for and the message says what to do, without a token in it.
+    /// </summary>
+    [Fact]
+    public async Task TheGatedModel_IsAskedForWithTheToken_AndNotAtAllWithoutOne()
+    {
+        var asked = new List<(string Url, string? Authorization)>();
+        using var http = new HttpClient(new Serve(request =>
+        {
+            asked.Add((request.RequestUri!.AbsoluteUri, request.Headers.Authorization?.ToString()));
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }));
+
+        var none = await Assert.ThrowsAsync<InvalidOperationException>(() => PhononModel.InstallAsync(_dir, http, hubToken: () => null));
+        Assert.Empty(asked);
+        Assert.Contains("https://huggingface.co/gradium/phonon-6.8m-en", none.Message);
+        Assert.Contains("HF_TOKEN", none.Message);
+        Assert.DoesNotContain("/resolve/", none.Message);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => PhononModel.InstallAsync(_dir, http, hubToken: () => "a-token"));
+        Assert.Equal("Bearer a-token", Assert.Single(asked).Authorization);
+        Assert.DoesNotContain("a-token", refused.Message);
+        Assert.Contains("accepted the model's terms", refused.Message);
+        Assert.False(PhononModel.IsInstalled(_dir));
+
+        // A voice, which is open, is asked for with no token although one is at hand.
+        asked.Clear();
+        using var downloader = new DisposableDownloader(new ModelDownloader(_dir, http, () => "a-token"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => downloader.Value.DownloadAsync(PhononModel.Assets.First(a => !a.Gated)));
+        Assert.Null(Assert.Single(asked).Authorization);
+    }
+
+    private sealed class DisposableDownloader(ModelDownloader value) : IDisposable
+    {
+        public ModelDownloader Value => value;
+        public void Dispose() => value.Dispose();
     }
 
     private sealed class Serve(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

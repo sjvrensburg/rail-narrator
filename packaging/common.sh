@@ -19,13 +19,16 @@ add_release_files() {
   webgpu="$(ls -d "$packages"/microsoft.ml.onnxruntime.ep.webgpu/*/ | sort -V | tail -1)"
   cp "$webgpu/ThirdPartyNotices.txt" "$stage/licenses/onnxruntime-webgpu-third-party-notices.txt"
   cp "$ROOT/packaging/licenses/Apache-2.0.txt" "$stage/licenses/Apache-2.0.txt"
+  cp "$ROOT/packaging/licenses/CC-BY-NC-4.0.txt" "$stage/licenses/CC-BY-NC-4.0.txt"
 }
 
 # What a release carries so that it reads aloud as installed, with nothing to download: the
 # voice, the layout model and the word aligner, each in a folder beside the application, where
 # the application looks after the reader's own directories. All are data that only this
-# application reads, all Apache-2.0, each file checked by SHA-256 by the script a developer uses.
-#   phonon-31m-en/   Phonon's model and its 25 voices, 70 MB (tools/setup-phonon.sh; ADR-0009)
+# application reads, each file checked by SHA-256 by the script a developer uses. All are
+# Apache-2.0 but Phonon's model, which is CC BY-NC 4.0 (no commercial use) and gated on Hugging
+# Face: the build needs HF_TOKEN, a token of an account that has accepted the model's terms.
+#   phonon-6.8m-en/  Phonon's model and its 25 voices, 22 MB (tools/setup-phonon.sh; ADR-0009)
 #   layout/          PP-DocLayoutV4 with INT8 convolutions, 63 MB (tools/fetch-layout-model.sh; ADR-0020)
 #   cohere-aligner/  the word aligner, 231 MB (tools/fetch-word-aligner.sh; ADR-0018)
 # Phonon's runtime is code and is built by the package build itself. The formula model (594 MB)
@@ -43,9 +46,9 @@ add_bundled_models() {
     echo "==> No curl: this package has no voice, layout model or word aligner."
     return 0
   fi
-  # The script puts the model in phonon-31m-en/ under the directory it is given, and nothing else there.
+  # The script puts the model in phonon-6.8m-en/ under the directory it is given, and nothing else there.
   PHONON_MODEL_ONLY=1 "$ROOT/tools/setup-phonon.sh" "$app" >/dev/null
-  [[ -f "$app/phonon-31m-en/voices.tsv" ]] || { echo "Phonon's model was not fetched into $app/phonon-31m-en." >&2; return 1; }
+  [[ -f "$app/phonon-6.8m-en/voices.tsv" ]] || { echo "Phonon's model was not fetched into $app/phonon-6.8m-en." >&2; return 1; }
   "$ROOT/tools/fetch-layout-model.sh" "$app/layout"
   mkdir -p "$app/cohere-aligner"
   if [[ -n "${ALIGNER_DIR:-}" ]]; then cp "$ALIGNER_DIR"/* "$app/cohere-aligner/"; fi

@@ -111,8 +111,10 @@ Bundled in this folder
                       WebGPU plugin and Direct3D 12 (dxcompiler.dll, D3D12\) for the GPU.
   ptts_ffi.dll        Phonon's runtime, MIT OR Apache-2.0, when the release was built with Rust.
 
-Bundled models (all Apache-2.0; licenses\Apache-2.0.txt)
-  phonon-31m-en\      Phonon: Gradium's speech model and 25 British and American voices, 70 MB.
+Bundled models (Apache-2.0, licenses\Apache-2.0.txt, but for Phonon's speech model)
+  phonon-6.8m-en\     Phonon: Gradium's speech model and 25 British and American voices, 22 MB.
+                      The model is CC BY-NC 4.0 (licenses\CC-BY-NC-4.0.txt): it may not be
+                      used commercially. The voices are Apache-2.0.
   layout\             The layout model, PP-DocLayoutV4 (INT8), 63 MB: headings, figures,
                       tables, equations and references, so the reading skips what it should.
   cohere-aligner\     The word alignment model, 231 MB: the alignment heads of Cohere

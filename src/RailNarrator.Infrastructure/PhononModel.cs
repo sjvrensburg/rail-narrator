@@ -12,23 +12,28 @@ public sealed record PhononVoice(string Name, string CatalogPath, string Sha256,
 /// </summary>
 /// <remarks>
 /// The same files, at the same revisions and digests, that <c>tools/setup-phonon.sh</c> installs,
-/// in the same layout: <c>phonon-31m-en/</c> with the model files, <c>voices/&lt;name&gt;.safetensors</c>
+/// in the same layout: <c>phonon-6.8m-en/</c> with the model files, <c>voices/&lt;name&gt;.safetensors</c>
 /// and <c>voices.tsv</c>. <c>PhononModelTests</c> holds this table to the script's, so the two
 /// cannot drift apart. Sizes are of the files downloaded and verified on the reference machine.
+/// The model is phonon-6.8m-en, which is CC BY-NC 4.0 (no commercial use) and gated on Hugging
+/// Face: a package build and a download from the application ask for it with a token
+/// (<see cref="HubToken"/>). The voices are Gradium's catalog, Apache-2.0 and open.
 /// </remarks>
 public static class PhononModel
 {
-    public const string ModelRevision = "92741c5b07d085ff840e26fea8ce43110b87852f";
+    public const string ModelName = "phonon-6.8m-en";
+    public const string ModelRevision = "eaeeb489e98d5e6f22cff7cfd5c6d47ca3589b7f";
     public const string VoicesRevision = "da6c9ec0d47be8df5c87c730a3aa97187f3229c3";
-    public const string LicenceName = "Apache-2.0";
-    public const string Licence = LicenceName + " (Gradium's phonon-31m-en and voices)";
+    public const string LicenceName = "CC BY-NC 4.0, no commercial use";
+    public const string VoicesLicenceName = "Apache-2.0";
+    public const string Licence = LicenceName + " (Gradium's " + ModelName + "; its voices " + VoicesLicenceName + ")";
     private const string Hub = "https://huggingface.co/gradium";
 
     /// <summary>The reader's own copy of Phonon's model: where a download from the application and tools/setup-phonon.sh put it.</summary>
-    public static string DefaultDirectory => Path.Combine(XdgPaths.Data, "phonon", "phonon-31m-en");
+    public static string DefaultDirectory => Path.Combine(XdgPaths.Data, "phonon", ModelName);
 
     /// <summary>The folder beside the application in which a release carries the model and its voices.</summary>
-    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "phonon-31m-en");
+    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, ModelName);
 
     /// <summary>
     /// The model folder to use when no setting names one: the reader's own when it holds the
@@ -45,10 +50,10 @@ public static class PhononModel
     /// <summary>The model's own files: name, size, SHA-256.</summary>
     public static IReadOnlyList<(string File, long Bytes, string Sha256)> ModelFiles { get; } =
     [
-        new("config.json", 4_634, "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"),
-        new("tokenizer.json", 277_967, "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"),
-        new("model.q8.gguf", 64_512_352, "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"),
-        new("default-voice.safetensors", 256_136, "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"),
+        new("config.json", 4_314, "29bc9fd62463aca416dfbccb9401795b4e48aa132860d62454992930ac2b36b1"),
+        new("tokenizer.json", 275_519, "6f96d721c7f5c279af1cc91e986015b67d65b92048dd508d2a441c3b564f2f0f"),
+        new("model.q8.gguf", 14_625_440, "7cb8106a65d662086a93111cc144b01daee5d264626bb481aa788f699f370183"),
+        new("default-voice.safetensors", 256_136, "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"),
     ];
 
     /// <summary>The 25 British and American English voices, Maeve (the default) among them.</summary>
@@ -87,17 +92,17 @@ public static class PhononModel
     public static IReadOnlyList<ModelAsset> Assets { get; } =
     [
         .. ModelFiles.Select(f => new ModelAsset(
-            Id: "phonon-31m-en/" + f.File,
-            Description: "Phonon phonon-31m-en: " + f.File,
-            Url: $"{Hub}/phonon-31m-en/resolve/{ModelRevision}/{f.File}",
-            Revision: "gradium/phonon-31m-en @ " + ModelRevision,
-            Bytes: f.Bytes, Sha256: f.Sha256, Licence: Licence, Required: false, FileName: f.File)),
+            Id: ModelName + "/" + f.File,
+            Description: "Phonon " + ModelName + ": " + f.File,
+            Url: $"{Hub}/{ModelName}/resolve/{ModelRevision}/{f.File}",
+            Revision: "gradium/" + ModelName + " @ " + ModelRevision,
+            Bytes: f.Bytes, Sha256: f.Sha256, Licence: LicenceName, Required: false, FileName: f.File) { Gated = true }),
         .. Voices.Select(v => new ModelAsset(
             Id: "phonon-voice/" + v.Name,
             Description: $"Phonon voice {v.Name} ({v.Locale})",
             Url: $"{Hub}/phonon-voices/resolve/{VoicesRevision}/{v.CatalogPath}",
             Revision: "gradium/phonon-voices @ " + VoicesRevision,
-            Bytes: VoiceBytes, Sha256: v.Sha256, Licence: Licence, Required: false,
+            Bytes: VoiceBytes, Sha256: v.Sha256, Licence: VoicesLicenceName, Required: false,
             FileName: Path.Combine("voices", v.Name + ".safetensors"))),
     ];
 
@@ -125,11 +130,13 @@ public static class PhononModel
     /// Downloads and verifies every file into <paramref name="directory"/>, then writes the voice
     /// list. Files already there and verified are kept; nothing is fetched without the caller asking.
     /// </summary>
+    /// <param name="hubToken">Where the gated model's token comes from; the environment when not given.</param>
     public static async Task InstallAsync(string directory, HttpClient? http = null,
-        IProgress<(int Done, int Total, DownloadProgress File)>? progress = null, CancellationToken ct = default)
+        IProgress<(int Done, int Total, DownloadProgress File)>? progress = null, CancellationToken ct = default,
+        Func<string?>? hubToken = null)
     {
         Directory.CreateDirectory(Path.Combine(directory, "voices"));
-        var downloader = new ModelDownloader(directory, http);
+        var downloader = new ModelDownloader(directory, http, hubToken);
         try
         {
             int done = 0;

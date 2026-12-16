@@ -7,7 +7,7 @@ namespace RailNarrator.Infrastructure;
 /// What a Phonon voice file holds, read from its safetensors header alone: the voice tensor, its
 /// shape, and the model it was made for. A voice made in Gradium Studio is one of these: a
 /// <c>speaker_wavs</c> tensor of speaker latents, <c>[1, 512, 125]</c> F32, with <c>sig</c> and
-/// <c>epoch</c> metadata naming the checkpoint (<c>ba7a5a45</c> and <c>300</c> for phonon-31m-en),
+/// <c>epoch</c> metadata naming the checkpoint (<c>ba7a5a45</c> and <c>300</c> for phonon-6.8m-en, as for phonon-31m-en),
 /// downloaded as <c>&lt;id&gt;.&lt;sig&gt;@&lt;epoch&gt;.safetensors</c> (ADR-0022).
 /// </summary>
 /// <remarks>
@@ -138,7 +138,7 @@ public sealed record PhononVoiceFile(string Tensor, IReadOnlyList<long> Shape, s
         if (model is null) return null;
         if (voice.Signature is not null && model.Signature is not null && voice.Signature != model.Signature)
             return $"This voice was made for another Phonon model ({voice.Signature}); the one installed is {model.Signature}. " +
-                   "Make the voice again in Gradium Studio for phonon-31m-en.";
+                   "Make the voice again in Gradium Studio for Phonon's English models.";
         if (voice.Tensor == model.Tensor && voice.Width != model.Width)
             return $"This voice is {voice.Width} wide where the installed model's voices are {model.Width}; it was made for another model.";
         return null;

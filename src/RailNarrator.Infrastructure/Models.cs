@@ -26,6 +26,12 @@ public sealed record ModelAsset(
     bool Required,
     string FileName)
 {
+    /// <summary>
+    /// True when the host gives the file only to an account that has accepted its terms: it is
+    /// asked for with that account's token (<see cref="HubToken"/>), and not at all without one.
+    /// </summary>
+    public bool Gated { get; init; }
+
     public string HumanSize => Bytes switch
     {
         >= 1_000_000_000 => $"{Bytes / 1_000_000_000.0:F2} GB",
@@ -224,8 +230,12 @@ public sealed class ModelDownloader
     private readonly bool _ownsClient;
     private readonly string _destination;
 
-    public ModelDownloader(string? destinationDirectory = null, HttpClient? httpClient = null)
+    private readonly Func<string?> _hubToken;
+
+    /// <param name="hubToken">Where a gated asset's token comes from; the environment (<see cref="HubToken.FromEnvironment"/>) when not given.</param>
+    public ModelDownloader(string? destinationDirectory = null, HttpClient? httpClient = null, Func<string?>? hubToken = null)
     {
+        _hubToken = hubToken ?? HubToken.FromEnvironment;
         _destination = destinationDirectory ?? XdgPaths.Models;
         Directory.CreateDirectory(_destination);
         if (httpClient is not null) { _http = httpClient; _ownsClient = false; }
@@ -279,7 +289,17 @@ public sealed class ModelDownloader
 
         try
         {
-            using var response = await _http.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, asset.Url);
+            if (asset.Gated)
+            {
+                // Before anything is asked for: without a token the host's answer is a bare 401.
+                string token = _hubToken() is { Length: > 0 } t ? t : throw new InvalidOperationException(HubToken.Missing(asset));
+                // On this request only. A redirect to the host that serves the bytes does not carry it.
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            }
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (asset.Gated && response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                throw new InvalidOperationException(HubToken.Refused(asset));
             response.EnsureSuccessStatusCode();
 
             long total = response.Content.Headers.ContentLength ?? asset.Bytes;
@@ -322,6 +342,34 @@ public sealed class ModelDownloader
     {
         if (_ownsClient) _http.Dispose();
     }
+}
+
+/// <summary>
+/// The Hugging Face token a gated model is asked for with. It is the reader's own, read from the
+/// environment, sent to the model's host with a gated file's request and nowhere else, and never
+/// stored, logged or put in a message.
+/// </summary>
+public static class HubToken
+{
+    /// <summary>The variables Hugging Face's own tools read, in their order.</summary>
+    public static readonly IReadOnlyList<string> Variables = ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"];
+
+    public static string? FromEnvironment()
+        => Variables.Select(Environment.GetEnvironmentVariable).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+
+    /// <summary>The model's page, where its terms are accepted: the asset's address up to the file.</summary>
+    public static string Page(ModelAsset asset)
+    {
+        int at = asset.Url.IndexOf("/resolve/", StringComparison.Ordinal);
+        return at > 0 ? asset.Url[..at] : asset.Url;
+    }
+
+    public static string Missing(ModelAsset asset)
+        => $"{asset.Description} is given only to an account that has accepted its terms. Accept them at {Page(asset)}, "
+           + $"then start Rail Narrator with {Variables[0]} set to a token of that account. A release of Rail Narrator carries this model, so it downloads nothing.";
+
+    public static string Refused(ModelAsset asset)
+        => $"The token in {Variables[0]} was refused for {asset.Description}. Its account must have accepted the model's terms at {Page(asset)}.";
 }
 
 /// <summary>Status of a managed sidecar process.</summary>

@@ -69,10 +69,12 @@ Required
   libSkiaSharp        Bundled by SkiaSharp.NativeAssets.Linux in the archive.
   libPDFium           Bundled by RailReader.Core.Pdfium in the archive.
 
-Bundled models (all Apache-2.0; licenses/Apache-2.0.txt)
-  Phonon              phonon-31m-en/, Gradium's speech model and 25 British and American
-                      voices, 70 MB. Its runtime, libptts_ffi.so (MIT OR Apache-2.0), is
-                      beside it. Speech engine "phonon"; ADR-0009.
+Bundled models (Apache-2.0, licenses/Apache-2.0.txt, but for Phonon's speech model)
+  Phonon              phonon-6.8m-en/, Gradium's speech model and 25 British and American
+                      voices, 22 MB. The model is CC BY-NC 4.0 (licenses/CC-BY-NC-4.0.txt):
+                      it may not be used commercially. The voices are Apache-2.0. Its
+                      runtime, libptts_ffi.so (MIT OR Apache-2.0), is beside it. Speech
+                      engine "phonon"; ADR-0009.
   Layout model        layout/, PP-DocLayoutV4 (INT8), 63 MB: headings, figures, tables,
                       equations and references, so the reading skips what it should.
   Word alignment      cohere-aligner/, 231 MB: the alignment heads of Cohere Transcribe 2

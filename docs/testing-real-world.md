@@ -150,7 +150,7 @@ standard input and answers each line as it arrives, so another program can keep 
   main window. Start with `RN_SKIP_SETUP=1` to go straight to the main window. A release can
   always speak, so there the window is reached from Help ▸ Set up Rail Narrator… only. To test
   the window's downloads, put `libptts_ffi.so` (from a release, or `tools/setup-phonon.sh`)
-  beside the built application, with no `phonon-31m-en/` beside it and none in the profile:
+  beside the built application, with no `phonon-6.8m-en/` beside it and none in the profile:
   without Phonon's runtime the window has no voice to offer.
   `HTTPS_PROXY=http://127.0.0.1:9` makes its downloads fail.
 - **Title-bar buttons.** The nested compositor draws them, so XTEST clicks do not reach them:
