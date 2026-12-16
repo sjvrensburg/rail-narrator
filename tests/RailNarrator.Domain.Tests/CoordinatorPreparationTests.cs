@@ -45,6 +45,8 @@ public sealed class CoordinatorPreparationTests
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ConcurrentDictionary<string, int> Requests { get; } = new(StringComparer.Ordinal);
         public int RequestsFor(string text) => Requests.GetValueOrDefault(text);
+        /// <summary>The texts asked for, in the order they were asked for.</summary>
+        public ConcurrentQueue<string> Order { get; } = new();
         public string ProviderId => _inner.ProviderId;
         public Task<TtsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default) => _inner.GetCapabilitiesAsync(ct);
         public Task<IReadOnlyList<TtsVoice>> ListVoicesAsync(CancellationToken ct = default) => _inner.ListVoicesAsync(ct);
@@ -54,6 +56,7 @@ public sealed class CoordinatorPreparationTests
         public async Task<TtsSynthesisResult> SynthesizeAsync(TtsSynthesisRequest request, CancellationToken ct = default)
         {
             Requests.AddOrUpdate(request.Text, 1, (_, n) => n + 1);
+            Order.Enqueue(request.Text);
             if (_held.Contains(request.Text))
             {
                 if (honoursCancellation) await Release.Task.WaitAsync(ct);
@@ -408,6 +411,107 @@ public sealed class CoordinatorPreparationTests
         int answered = third.FindIndex(l => l.Contains("interpreted in", StringComparison.Ordinal));
         int synthesised = third.FindIndex(l => l.Contains("synthesised", StringComparison.Ordinal));
         Assert.True(answered >= 0 && synthesised > answered, string.Join(" / ", third));
+    }
+
+    /// <summary>
+    /// Passage 2's answer arrives while the lookahead is at work on passage 5. It was queued behind
+    /// the whole of that pass (a minute of listening further on), so the reading reached it
+    /// unprepared and stopped: after a click into maths the passage after it paused as well.
+    /// </summary>
+    [Fact]
+    public async Task APassageAnsweredWhileTheLookaheadIsFurtherOn_IsTheNextSynthesised()
+    {
+        var plan = PlanWith(8);
+        plan = plan with { Segments = plan.Segments.Select((s, i) => i == 1 ? s with { Provenance = ScriptProvenance.PendingInterpretation } : s).ToList() };
+        var resolver = new CountingResolver();
+        var tts = new HeldTts(honoursCancellation: true, plan.Segments[4].SpokenText);
+        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 8, LookaheadSeconds: 0, PreRollSeconds: 0),
+            resolver: resolver);
+        await coordinator.LoadPlanAsync(plan);
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[4].SpokenText) == 1, "the lookahead to reach the fifth passage");
+
+        string interpreted = $"Interpreted passage {plan.Segments[1].Id}.";
+        resolver.Release.SetResult();
+        await WaitUntil(() => coordinator.Plan!.Segments[1].Provenance == ScriptProvenance.ModelGenerated, "the second passage to be interpreted");
+        tts.Release.SetResult();
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[7].SpokenText) == 1 && tts.RequestsFor(interpreted) == 1, "every passage to be synthesised");
+
+        var order = tts.Order.ToList();
+        Assert.True(order.IndexOf(interpreted) < order.IndexOf(plan.Segments[5].SpokenText), string.Join(" / ", order));
+        Assert.Equal(1, tts.RequestsFor(interpreted));
+    }
+
+    /// <summary>Times no passage's words until released (all of them, or the one script named).</summary>
+    private sealed class HeldAligner(string? only = null) : IForcedAligner
+    {
+        public int Calls;
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Revision => "held/1";
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task WarmUpAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public async Task<WordAlignment> AlignAsync(ReadOnlyMemory<byte> pcm, AudioFormat format, string script, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Calls);
+            if (only is null || script == only) await Release.Task.WaitAsync(ct);
+            return await new SpreadAligner().AlignAsync(pcm, format, script, ct);
+        }
+    }
+
+    /// <summary>
+    /// The passage after the one being read is due when that one ends. The lookahead timed the
+    /// words of the passage being read first, which for a short passage (a heading clicked on) took
+    /// longer than the passage, and the reading stopped at the paragraph after it.
+    /// </summary>
+    [Fact]
+    public async Task TheNextPassage_IsNotKeptWaitingForTheWordTimingOfTheOneBeingRead()
+    {
+        var plan = PlanWith(4);
+        var tts = new HeldTts();
+        var aligner = new HeldAligner();
+        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 2, LookaheadSeconds: 0), aligner: aligner);
+        await coordinator.LoadPlanAsync(plan);
+        await Task.Delay(100);   // the aligner's start-up is over: the wait for a timing applies
+
+        await coordinator.GoToSegmentAsync(plan.Segments[1].Id);
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[2].SpokenText) == 1, "the passage after the one being read to be synthesised");
+        Assert.False(aligner.Release.Task.IsCompleted);
+        // The bound still holds further on: the passage after that waits for a timing.
+        await Task.Delay(150);
+        Assert.Equal(0, tts.RequestsFor(plan.Segments[3].SpokenText));
+        aligner.Release.SetResult();
+    }
+
+    /// <summary>
+    /// The lookahead waits for a passage's word timing before the next synthesis. An answer for a
+    /// nearer passage ends that wait: the passage is due sooner than anything after this one.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerForANearerPassage_EndsTheWaitForAWordTimingFurtherOn()
+    {
+        var plan = PlanWith(6);
+        plan = plan with { Segments = plan.Segments.Select((s, i) => i == 1 ? s with { Provenance = ScriptProvenance.PendingInterpretation } : s).ToList() };
+        var resolver = new CountingResolver();
+        // The first passage is held until the aligner's start-up is over: the lookahead waits for a
+        // timing only once it is.
+        var tts = new HeldTts(honoursCancellation: true, plan.Segments[0].SpokenText);
+        var aligner = new HeldAligner(plan.Segments[2].SpokenText);
+        await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 6, LookaheadSeconds: 0, PreRollSeconds: 0),
+            resolver: resolver, aligner: aligner);
+        await coordinator.LoadPlanAsync(plan);
+        await Task.Delay(200);
+        tts.Release.SetResult();
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[2].SpokenText) == 1, "the third passage to be synthesised");
+        await Task.Delay(150);
+        Assert.Equal(0, tts.RequestsFor(plan.Segments[3].SpokenText));   // waiting for the third passage's timing
+
+        string interpreted = $"Interpreted passage {plan.Segments[1].Id}.";
+        resolver.Release.SetResult();
+        await WaitUntil(() => tts.RequestsFor(interpreted) == 1, "the interpreted passage to be synthesised");
+        Assert.False(aligner.Release.Task.IsCompleted);
+        aligner.Release.SetResult();
     }
 
     // ---- what the frame loop publishes ----------------------------------------------------
