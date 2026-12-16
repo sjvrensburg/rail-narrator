@@ -14,7 +14,7 @@ public sealed class PhononProviderTests
     {
         string? dir = Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
         if (dir is null) return null;
-        string library = Path.Combine(dir, "libptts_ffi.so"), model = Path.Combine(dir, "phonon-31m-en");
+        string library = Path.Combine(dir, "libptts_ffi.so"), model = Path.Combine(dir, "phonon-6.8m-en");
         return PhononTtsProvider.IsInstalled(library, model)
             ? new PhononTtsProvider(new PhononProviderSettings(library, model))
             : null;
@@ -25,7 +25,7 @@ public sealed class PhononProviderTests
     {
         string missing = Path.Combine(Path.GetTempPath(), "rn-no-phonon-" + Guid.NewGuid().ToString("N"));
         await using var tts = new PhononTtsProvider(new PhononProviderSettings(
-            Path.Combine(missing, "libptts_ffi.so"), Path.Combine(missing, "phonon-31m-en")));
+            Path.Combine(missing, "libptts_ffi.so"), Path.Combine(missing, "phonon-6.8m-en")));
 
         Assert.False(PhononTtsProvider.IsInstalled(Path.Combine(missing, "libptts_ffi.so"), missing));
         var caps = await tts.GetCapabilitiesAsync();

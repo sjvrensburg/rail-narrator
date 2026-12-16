@@ -169,7 +169,7 @@ public sealed class ProviderContractTests
     public async Task Capabilities_ReportUnavailableAsDataNotAsAnException()
     {
         // A missing model or an unstarted sidecar must be diagnosable from the UI, not a crash.
-        var tts = new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-31m-en"));
+        var tts = new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-6.8m-en"));
         await using (tts)
         {
             var caps = await tts.GetCapabilitiesAsync();
@@ -242,7 +242,7 @@ public sealed class ProviderContractTests
     public async Task Registry_SkipsUnavailableProvidersWhenChoosingADefault()
     {
         var registry = new SpeechProviderRegistry()
-            .Register(new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-31m-en")))
+            .Register(new PhononTtsProvider(new PhononProviderSettings("/nonexistent/libptts_ffi.so", "/nonexistent/phonon-6.8m-en")))
             .Register(new FakeTtsProvider());
 
         var chosen = await registry.FirstAvailableAsync();

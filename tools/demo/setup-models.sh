@@ -9,7 +9,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 APPIMAGE=${RAIL_NARRATOR_APPIMAGE:-$HOME/.local/bin/rail-narrator-x86_64.AppImage}
 DATA=${RAIL_NARRATOR_DATA:-$HOME/.local/share/rail-narrator}
-[ -f "$DATA/phonon/phonon-31m-en/model.q8.gguf" ] || { echo "no Phonon model in $DATA/phonon/phonon-31m-en" >&2; exit 1; }
+[ -f "$DATA/phonon/phonon-6.8m-en/model.q8.gguf" ] || { echo "no Phonon model in $DATA/phonon/phonon-6.8m-en" >&2; exit 1; }
 WORK=$(mktemp -d "$HERE/.extract-XXXXXX"); trap 'rm -rf "$WORK"' EXIT
 ( cd "$WORK"
   for part in libptts_ffi.so 'layout/*' 'cohere-aligner/*'; do

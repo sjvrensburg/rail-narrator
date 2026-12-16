@@ -35,7 +35,7 @@ public sealed record PhononProviderSettings(
 public sealed record PhononExtraVoice(string Id, string File, string Locale, string Gender, string Label);
 
 /// <summary>
-/// Phonon (Gradium's phonon-31m-en), in process through Gradium's own runtime: the engine a release
+/// Phonon (Gradium's phonon-6.8m-en), in process through Gradium's own runtime: the engine a release
 /// carries, model and voices included (ADR-0009).
 /// </summary>
 /// <remarks>

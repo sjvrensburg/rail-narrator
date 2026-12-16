@@ -101,7 +101,7 @@ EXTRA=", \"PhononVoiceId\": \"${RN_DEMO_VOICE:-Maeve}\""
 case "$RAIL_NARRATOR" in *.AppImage) ;; *)
   if [ -f "$HERE/models/libptts_ffi.so" ]; then
     ln -sfn "$HERE/models/cohere-aligner" "$M/cohere-aligner"
-    EXTRA="$EXTRA, \"PhononLibraryPath\": \"$HERE/models/libptts_ffi.so\", \"PhononModelDirectory\": \"$DATA/phonon/phonon-31m-en\""
+    EXTRA="$EXTRA, \"PhononLibraryPath\": \"$HERE/models/libptts_ffi.so\", \"PhononModelDirectory\": \"$DATA/phonon/phonon-6.8m-en\""
     EXTRA="$EXTRA, \"LayoutAnalyzer\": \"pp-doclayout-v4\", \"LayoutModelPath\": \"$HERE/models/layout/PP-DocLayoutV4-int8.onnx\""
   fi ;;
 esac

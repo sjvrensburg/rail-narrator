@@ -17,7 +17,7 @@ public sealed class FirstRunSetupTests : IDisposable
     public FirstRunSetupTests()
     {
         _models = Path.Combine(_root, "models");
-        _phonon = Path.Combine(_root, "phonon", "phonon-31m-en");
+        _phonon = Path.Combine(_root, "phonon", "phonon-6.8m-en");
         _library = Path.Combine(_root, "app", "libptts_ffi.so");
         Directory.CreateDirectory(_models);
         Directory.CreateDirectory(Path.GetDirectoryName(_library)!);

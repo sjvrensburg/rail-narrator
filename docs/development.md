@@ -137,10 +137,12 @@ which a GUI executable cannot serve on Windows. `.github/workflows/windows.yml` 
 packages on a Windows runner for every pull request.
 
 Both carry what reading aloud needs, so a release works as installed (ADR-0019): Phonon's runtime
-and, in folders beside the application, its model and 25 voices (`phonon-31m-en/`, 70 MB, from
-`tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1`), the layout model (`layout/`, PP-DocLayoutV4
+and, in folders beside the application, its model and 25 voices (`phonon-6.8m-en/`, 22 MB, from
+`tools/setup-phonon.sh` with `PHONON_MODEL_ONLY=1` and, the model being gated on Hugging Face,
+`HF_TOKEN` set to a token of an account that has accepted its terms; ADR-0023), the layout model (`layout/`, PP-DocLayoutV4
 INT8, 63 MB, `tools/fetch-layout-model.sh`) and the word aligner's files (`cohere-aligner/`,
-231 MB, `tools/fetch-word-aligner.sh`; ADR-0018), all Apache-2.0 and each file checked by SHA-256;
+231 MB, `tools/fetch-word-aligner.sh`; ADR-0018), all Apache-2.0 but Phonon's model (CC BY-NC 4.0,
+no commercial use) and each file checked by SHA-256;
 and the licence, `THIRD-PARTY-NOTICES.txt` and `licenses/`. The application looks in the reader's
 own directories first and in these folders after. The formula model and the layout model for a GPU
 are not included. `WITH_MODELS=no` builds a package without the three folders, and

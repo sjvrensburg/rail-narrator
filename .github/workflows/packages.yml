@@ -74,6 +74,7 @@ jobs:
           WITH_PHONON: "yes"
           WITH_INSTALLER: "yes"
           WITH_MODELS: "yes"
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}   # phonon-6.8m-en is gated (tools/setup-phonon.sh)
         run: packaging/build-windows.sh
 
       # The package carries both native libraries, the voice, the layout model and the word aligner.
@@ -81,8 +82,8 @@ jobs:
         shell: bash
         run: |
           dir=$(echo dist/rail-narrator-*-win-x64)
-          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/* "$dir/cohere-aligner"/* "$dir/layout"/* "$dir/phonon-31m-en/model.q8.gguf" "$dir/phonon-31m-en/voices.tsv"
-          test "$(ls "$dir/phonon-31m-en/voices" | wc -l)" -eq 25
+          ls -l "$dir/portaudio.dll" "$dir/ptts_ffi.dll" "$dir/LICENSE" "$dir/THIRD-PARTY-NOTICES.txt" "$dir/licenses"/* "$dir/cohere-aligner"/* "$dir/layout"/* "$dir/phonon-6.8m-en/model.q8.gguf" "$dir/phonon-6.8m-en/voices.tsv"
+          test "$(ls "$dir/phonon-6.8m-en/voices" | wc -l)" -eq 25
 
       # The packaged model on Windows gives the reference's features, labels and word times (the
       # tests are skipped without the model, which would pass, so none may be skipped).
@@ -135,7 +136,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "rail-narrator-installed"
           Start-Process -Wait -FilePath "dist\rail-narrator-setup-x64.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=$dir","/TASKS=pdfassoc"
-          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","phonon-31m-en\model.q8.gguf","phonon-31m-en\voices.tsv","layout\PP-DocLayoutV4-int8.onnx","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
+          foreach ($f in "rail-narrator.exe","rail-narrator-cli.exe","portaudio.dll","ptts_ffi.dll","phonon-6.8m-en\model.q8.gguf","phonon-6.8m-en\voices.tsv","layout\PP-DocLayoutV4-int8.onnx","cohere-aligner\aligner.json","cohere-aligner\encoder.onnx.data") {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "Not installed: $f" }
           }
           & (Join-Path $dir "rail-narrator-cli.exe") *> usage.txt
@@ -175,6 +176,7 @@ jobs:
         env:
           WITH_PHONON: "yes"
           WITH_MODELS: "yes"
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}   # phonon-6.8m-en is gated (tools/setup-phonon.sh)
           COMPRESS: "gz"
         run: |
           packaging/build-release.sh
@@ -212,8 +214,8 @@ jobs:
           test -f squashfs-root/usr/share/metainfo/io.github.sjvrensburg.RailNarrator.metainfo.xml
           test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/aligner.json
           test -s squashfs-root/usr/lib/rail-narrator/cohere-aligner/encoder.onnx.data
-          test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/model.q8.gguf
-          test -s squashfs-root/usr/lib/rail-narrator/phonon-31m-en/voices.tsv
+          test -s squashfs-root/usr/lib/rail-narrator/phonon-6.8m-en/model.q8.gguf
+          test -s squashfs-root/usr/lib/rail-narrator/phonon-6.8m-en/voices.tsv
           test -s squashfs-root/usr/lib/rail-narrator/layout/PP-DocLayoutV4-int8.onnx
           test -f squashfs-root/io.github.sjvrensburg.RailNarrator.desktop
 

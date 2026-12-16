@@ -8,16 +8,19 @@ set -euo pipefail
 #   1. builds Gradium's C library (libptts_ffi.so) from xn-ptts at a pinned release commit, as
 #      Gradium publishes it; this needs git and a Rust toolchain (cargo, edition 2024), and takes
 #      about a minute;
-#   2. downloads phonon-31m-en (Apache 2.0) at the revision that release pins, and the 25 British
-#      and American English voices of Gradium's voice catalog (Apache 2.0), each verified by its
-#      SHA-256.
+#   2. downloads phonon-6.8m-en (CC BY-NC 4.0: no commercial use) at a pinned revision, and the 25
+#      British and American English voices of Gradium's voice catalog (Apache 2.0), each verified
+#      by its SHA-256. The model is gated on Hugging Face: accept its terms at
+#      https://huggingface.co/gradium/phonon-6.8m-en with your account, and give this script a
+#      token of that account in HF_TOKEN (or HUGGING_FACE_HUB_TOKEN). The token goes to
+#      huggingface.co with the model's four files and nowhere else; the voices need none.
 #
 # Usage: tools/setup-phonon.sh [install-dir]
 #   default install-dir: ${XDG_DATA_HOME:-~/.local/share}/rail-narrator/phonon; on Windows (run it
 #   from Git Bash) %LOCALAPPDATA%\rail-narrator\phonon, where the application looks.
 #   PHONON_RUNTIME_ONLY=1 builds the library and stops (packaging/build-release.sh uses it).
 #   PHONON_MODEL_ONLY=1 skips the library and downloads the model and voices only, which needs
-#   neither git nor cargo: the package builds use it to put phonon-31m-en/ beside the application
+#   neither git nor cargo: the package builds use it to put phonon-6.8m-en/ beside the application
 #   (packaging/common.sh), so a release carries the model and its voices as well as the library.
 #   On Windows the library is ptts_ffi.dll, built with the Rust toolchain's default (MSVC) target.
 
@@ -32,10 +35,10 @@ else
     default_dir="${XDG_DATA_HOME:-$HOME/.local/share}/rail-narrator/phonon"
 fi
 dir="${1:-$default_dir}"
-model="$dir/phonon-31m-en"
-runtime_tag="v0.8.5"
-runtime_commit="8ca8cb0bb553eea63c2fa5c14646beffa6b67086"
-model_rev="92741c5b07d085ff840e26fea8ce43110b87852f"
+model="$dir/phonon-6.8m-en"
+runtime_tag="v0.9.0"
+runtime_commit="cdb528cd7569514fbd77830bce31f6fe2233bb68"
+model_rev="eaeeb489e98d5e6f22cff7cfd5c6d47ca3589b7f"
 voices_rev="da6c9ec0d47be8df5c87c730a3aa97187f3229c3"
 hf="https://huggingface.co"
 
@@ -47,9 +50,9 @@ fi
 command -v curl >/dev/null || { echo "Needs curl." >&2; exit 1; }
 mkdir -p "$model/voices"
 
-fetch() {   # url, destination, sha256
+fetch() {   # url, destination, sha256, then any further arguments for curl
     if [[ -f "$2" ]] && echo "$3  $2" | sha256sum -c --quiet 2>/dev/null; then return; fi
-    curl -fsSL -o "$2.part" "$1"
+    curl -fsSL "${@:4}" -o "$2.part" "$1"
     echo "$3  $2.part" | sha256sum -c --quiet || { echo "Checksum mismatch for $1" >&2; rm -f "$2.part"; exit 1; }
     mv "$2.part" "$2"
 }
@@ -77,11 +80,20 @@ fi
 [[ "${PHONON_RUNTIME_ONLY:-}" == 1 ]] && exit 0
 
 # ---- the model ---------------------------------------------------------------------------------
-echo "Downloading phonon-31m-en (64 MB)…"
-fetch "$hf/gradium/phonon-31m-en/resolve/$model_rev/config.json" "$model/config.json" b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85
-fetch "$hf/gradium/phonon-31m-en/resolve/$model_rev/tokenizer.json" "$model/tokenizer.json" 691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936
-fetch "$hf/gradium/phonon-31m-en/resolve/$model_rev/model.q8.gguf" "$model/model.q8.gguf" a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae
-fetch "$hf/gradium/phonon-31m-en/resolve/$model_rev/default-voice.safetensors" "$model/default-voice.safetensors" dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a
+# Gated: each file is asked for with the account's token, which curl takes from its standard
+# input so that it is in no command line, and does not send on to the host a download redirects to.
+token="${HF_TOKEN:-${HUGGING_FACE_HUB_TOKEN:-}}"
+gated() {   # file, sha256
+    if [[ -f "$model/$1" ]] && echo "$2  $model/$1" | sha256sum -c --quiet 2>/dev/null; then return; fi
+    [[ -n "$token" ]] || { echo "phonon-6.8m-en is gated: accept its terms at $hf/gradium/phonon-6.8m-en and set HF_TOKEN to a token of that account." >&2; exit 1; }
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | fetch "$hf/gradium/phonon-6.8m-en/resolve/$model_rev/$1" "$model/$1" "$2" --config - \
+        || { echo "Could not fetch $1 of phonon-6.8m-en: has the token's account accepted the model's terms at $hf/gradium/phonon-6.8m-en?" >&2; exit 1; }
+}
+echo "Downloading phonon-6.8m-en (15 MB)…"
+gated config.json 29bc9fd62463aca416dfbccb9401795b4e48aa132860d62454992930ac2b36b1
+gated tokenizer.json 6f96d721c7f5c279af1cc91e986015b67d65b92048dd508d2a441c3b564f2f0f
+gated model.q8.gguf 7cb8106a65d662086a93111cc144b01daee5d264626bb481aa788f699f370183
+gated default-voice.safetensors 97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23
 
 # ---- the voices: name, catalog file, sha256, locale, gender ---------------------------------------
 echo "Downloading 25 English voices (6 MB)…"

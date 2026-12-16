@@ -451,13 +451,13 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>A Phonon install: Gradium's library and the phonon-31m-en folder beside it, as tools/setup-phonon.sh leaves them.</summary>
+    /// <summary>A Phonon install: Gradium's library and the phonon-6.8m-en folder beside it, as tools/setup-phonon.sh leaves them.</summary>
     private static string? PhononDirectory(string[] args)
         => ArgValue(args, "--phonon-dir") ?? Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
 
     private static PhononTtsProvider Phonon(string directory, int threads = 0)
     {
-        var settings = new PhononProviderSettings(Path.Combine(directory, PhononTtsProvider.LibraryFileName), Path.Combine(directory, "phonon-31m-en"));
+        var settings = new PhononProviderSettings(Path.Combine(directory, PhononTtsProvider.LibraryFileName), Path.Combine(directory, "phonon-6.8m-en"));
         return new PhononTtsProvider(threads > 0 ? settings with { Threads = threads } : settings);
     }
 

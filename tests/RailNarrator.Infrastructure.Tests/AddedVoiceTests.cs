@@ -223,7 +223,7 @@ public sealed class AddedVoiceTests : IDisposable
     /// <summary>A model folder as a release carries it: the model's files, voices.tsv and two voices.</summary>
     private string ModelFolder()
     {
-        string model = Path.Combine(_dir, "phonon-31m-en");
+        string model = Path.Combine(_dir, "phonon-6.8m-en");
         Directory.CreateDirectory(Path.Combine(model, "voices"));
         foreach (string f in new[] { "config.json", "tokenizer.json", "model.q8.gguf" }) File.WriteAllText(Path.Combine(model, f), f);
         File.WriteAllBytes(Path.Combine(model, "default-voice.safetensors"), VoiceBytes());
@@ -257,7 +257,7 @@ public sealed class AddedVoiceTests : IDisposable
     {
         string? dir = Environment.GetEnvironmentVariable("RAIL_NARRATOR_PHONON_DIR");
         if (dir is null) return null;   // skipped without an install
-        string library = Path.Combine(dir, PhononTtsProvider.LibraryFileName), model = Path.Combine(dir, "phonon-31m-en");
+        string library = Path.Combine(dir, PhononTtsProvider.LibraryFileName), model = Path.Combine(dir, "phonon-6.8m-en");
         return PhononTtsProvider.IsInstalled(library, model) ? (library, model) : null;
     }
 
