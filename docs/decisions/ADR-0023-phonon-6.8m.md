@@ -1,12 +1,14 @@
-# ADR-0023: phonon-6.8m-en as the model a release carries, on trial
+# ADR-0023: phonon-6.8m-en is the model a release carries
 
-**Status:** proposed (a trial on `feat/phonon-6.8m-default`; not merged, not decided) · **Date:** 2026-12-16 · **Would amend:** ADR-0009 (which Phonon model) and ADR-0019 (everything a release carries is Apache-2.0)
+**Status:** accepted · **Date:** 2026-12-16 · **Amends:** ADR-0009 (which Phonon model) and ADR-0019 (everything a release carries is Apache-2.0)
 
-## Proposal
+## Decision
 
 A release carries Gradium's `phonon-6.8m-en` in place of `phonon-31m-en`, in `phonon-6.8m-en/`
 beside the application, with the same 25 catalog voices, on xn-ptts v0.9.0 (the release that added
-the model). The operator wants to hear it on real documents before deciding.
+the model). Decided by the operator on 16 December 2026 after reading real documents with a
+package built from this branch: it sounded good and was noticeably quicker to respond while the
+machine was busy.
 
 ## What it changes
 
@@ -44,7 +46,10 @@ about 80 on 32 threads), so none of these is a clean speed:
   busy machine synthesis is what a reader waits for after a click, which is the case for a
   smaller model.
 - The operator heard both sets of 25 passages and could barely tell them apart.
-- The real-runtime tests passed against the 6.8m (`status.md` item 158).
+- The real-runtime tests passed against the 6.8m (`status.md` item 159).
+- A package built on the reference machine, run as a fresh install on the website's sample note:
+  22 passages, 2 minutes of audio, spoken in about 4 s, all 22 with word timing.
+- The operator's trial on real documents is a judgement by ear and by feel, not a measurement.
 
 ## Not measured
 

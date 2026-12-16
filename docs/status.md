@@ -3091,14 +3091,15 @@ threads meeting.
      time, and while audio plays the view still returns after `FollowAutoResumeSeconds`.
      *Not verified:* the change to following in the window (the App has no test project; it
      builds with no warning).
-158. **phonon-6.8m-en as the model a release carries, on trial** (`feat/phonon-6.8m-default`,
-     16 December 2026; ADR-0023, proposed). The runtime is xn-ptts v0.9.0, whose C header is
+159. **phonon-6.8m-en is the model a release carries** (`feat/phonon-6.8m-default`,
+     16 December 2026; ADR-0023). The runtime is xn-ptts v0.9.0, whose C header is
      the one of v0.8.5. `tools/setup-phonon.sh` and `PhononModel` pin the model (gated, asked
      for with `HF_TOKEN`) and the same 25 voices; the folder is `phonon-6.8m-en/`.
      *Verified here:* the script fetched the model with a token and refused without one; the
      opt-in `PhononProviderTests` and `AddedVoiceTests` passed against the real library and
      model (Maeve at 24 kHz, a voice added by file listed and spoken, a refused file not
      listed); the smoke tool spoke 25 passages of a paper, none silent.
-     *Not verified:* the packages in CI with the secret, Windows, an installed release, and how
-     it sounds over a whole paper, which is what the trial is for. Speed was measured only on a
+     The operator read real documents with a package built from the branch and chose it: it
+     sounded good and answered noticeably sooner with the machine busy (by ear, not measured).
+     *Not verified:* the packages in CI with the secret, Windows and an installed release. Speed was measured only on a
      machine busy with other work (ADR-0023).
