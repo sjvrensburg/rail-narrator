@@ -2539,6 +2539,10 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         try { if (_prepareLoop is not null) await _prepareLoop.ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         catch (Exception) { /* a failing preparation must not mask disposal */ }
+        // Word timings still being measured end here too: the aligner is shared, and whoever owns it
+        // may dispose it as soon as this returns. (The lookahead used to wait for the timing of the
+        // passage being read, so waiting for the lookahead covered it.) They never throw.
+        await Task.WhenAll(_aligning.Values.ToArray()).ConfigureAwait(false);
         _audio.StateChanged -= OnTransportStateChanged;
         _audio.ClipCompleted -= OnClipCompleted;
         _audio.ClipAdvanced -= OnClipAdvanced;

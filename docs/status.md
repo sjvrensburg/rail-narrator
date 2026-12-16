@@ -3108,5 +3108,11 @@ threads meeting.
      threads): Phonon spoke 25 passages (225 s) in 99 s, 0.44 of real time against ADR-0009's
      0.061 on an idle machine. On a busy machine synthesis itself is what the reader waits for,
      which this change does not alter.
+     Shutting down now waits for word timings still being measured. Waiting for the lookahead
+     used to cover the passage being read; without that, a timing went on after its coordinator
+     was disposed, with an aligner its owner may have disposed. Found by CI: on the two-core
+     Windows runner two existing tests counted an aligner call that landed after disposal, and
+     a new test raced the aligner's start-up. On one core here the three failed 80 runs of 80
+     before the change and none of 12 after, and the Domain suite passed 6 runs of 6.
      *Not verified:* in the application, and what share of the reported waits these two causes
      were (`RN_PREP_LOG=1` on the next occurrence would say).

@@ -493,12 +493,16 @@ public sealed class CoordinatorPreparationTests
         var plan = PlanWith(6);
         plan = plan with { Segments = plan.Segments.Select((s, i) => i == 1 ? s with { Provenance = ScriptProvenance.PendingInterpretation } : s).ToList() };
         var resolver = new CountingResolver();
-        var tts = new HeldTts();
+        // The first passage is held until the aligner's start-up is over: the lookahead waits for a
+        // timing only once it is.
+        var tts = new HeldTts(honoursCancellation: true, plan.Segments[0].SpokenText);
         var aligner = new HeldAligner(plan.Segments[2].SpokenText);
         await using var coordinator = new NarrationCoordinator(tts, new FakeAudioTransport(),
             options: new NarrationCoordinatorOptions(LookaheadSegments: 6, LookaheadSeconds: 0, PreRollSeconds: 0),
             resolver: resolver, aligner: aligner);
         await coordinator.LoadPlanAsync(plan);
+        await Task.Delay(200);
+        tts.Release.SetResult();
         await WaitUntil(() => tts.RequestsFor(plan.Segments[2].SpokenText) == 1, "the third passage to be synthesised");
         await Task.Delay(150);
         Assert.Equal(0, tts.RequestsFor(plan.Segments[3].SpokenText));   // waiting for the third passage's timing
