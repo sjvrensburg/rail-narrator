@@ -50,6 +50,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "pdfassoc"; Description: "Offer Rail Narrator in ""Open with"" for PDF files"; GroupDescription: "File associations:"
 
+; The folder of the model carried up to 0.1.23 (70 MB), which an upgrade in place would leave.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\phonon-31m-en"
+
 [Files]
 Source: "{#SOURCE_DIR}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

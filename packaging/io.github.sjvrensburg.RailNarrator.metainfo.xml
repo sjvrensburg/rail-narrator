@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.24" date="2026-12-16">
+      <description>
+        <p>Phonon's smaller English model reads in place of the larger one: the same 25 voices, a good deal less work for the processor, and a smaller download. That model is under CC BY-NC 4.0, for non-commercial use. A passage whose maths was answered late, and the passage after the one being read, are prepared sooner.</p>
+      </description>
+    </release>
     <release version="0.1.23" date="2026-12-15">
       <description>
         <p>A range of years broken across two lines ("from 1963 to", then "1998") is read as years. While the reading is paused, the view stays where you scrolled to instead of going back to the reading after a few seconds.</p>
