@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
 Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
-annotations are written into the reader's PDF once they say so for that document. Open: Windows,
-and a round trip through RailReader2 itself (tested only with Core's writer, which it uses); a note
+annotations are written into the reader's PDF once they say so for that document. Tried
+with RailReader2 itself. Open: Windows and Acrobat; a note
 deleted in another program comes back with the next write; and Core could return a pen mark of one
 point (`RefuseHiddenInk`), which would let such a PDF be written.
 
