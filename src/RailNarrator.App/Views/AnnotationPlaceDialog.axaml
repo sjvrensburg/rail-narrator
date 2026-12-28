@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RailNarrator.App.Views.AnnotationPlaceDialog"
+        Title="Keep your annotations in the PDF?" SizeToContent="WidthAndHeight" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="16" Spacing="10" MaxWidth="460">
+    <TextBlock Name="Question" TextWrapping="Wrap" FontWeight="SemiBold" />
+    <TextBlock TextWrapping="Wrap"
+               Text="Any PDF reader then shows them, and they go where the file goes. The file is changed a few seconds after each edit; its pages and other people's annotations stay as they are." />
+    <TextBlock TextWrapping="Wrap"
+               Text="Otherwise Rail Narrator keeps them on this computer and leaves the file alone." />
+    <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
+               Text="Asked once for each document. Review ▸ Keep annotations in the PDF changes it later." />
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+      <Button Content="_Write into the PDF" Classes="primary" Click="OnInPdf" />
+      <Button Content="_Leave the PDF alone" Click="OnBeside" />
+    </StackPanel>
+  </StackPanel>
+</Window>

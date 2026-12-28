@@ -115,7 +115,13 @@ public sealed class ReviewDocument
     /// <summary>True when notes from an earlier version are waiting to be placed or discarded.</summary>
     public bool HasUnplaced => Unplaced.Pages.Values.Any(p => p.Count > 0);
 
-    /// <summary>SHA-256 of the PDF's bytes: the key the annotations are stored under.</summary>
+    /// <summary>Whether the reader wants these annotations in the PDF, and what is there (ADR-0024).</summary>
+    public PdfState Pdf { get; set; } = PdfState.None;
+
+    /// <summary>
+    /// The document's id (<see cref="DocumentIdentities"/>): SHA-256 of the PDF's bytes as first seen,
+    /// and the key the annotations are stored under.
+    /// </summary>
     public string DocumentContentHash { get; }
 
     /// <summary>Where the PDF was opened from, when known.</summary>
@@ -158,10 +164,17 @@ public sealed class ReviewDocument
     public bool IsFromPdf(Annotation annotation)
         => _fromPdf.Values.Any(list => list.Any(a => ReferenceEquals(a, annotation)));
 
-    /// <summary>Shows the PDF's own annotations (or none). A change of view: nothing is saved.</summary>
+    /// <summary>
+    /// Shows the PDF's own annotations (or none), without those that are this document's, which are
+    /// shown from <see cref="File"/>. A change of view: nothing is saved.
+    /// </summary>
     public void SetPdfAnnotations(AnnotationFile? file)
     {
-        _fromPdf = file?.Pages.Where(p => p.Value.Count > 0).ToDictionary(p => p.Key, p => p.Value) ?? [];
+        var mine = AnnotationsInPdf.Ids(File);
+        mine.UnionWith(Pdf.Written);
+        _fromPdf = file?.Pages
+            .Select(p => (p.Key, List: p.Value.Where(a => a.NativeId is not { } id || !mine.Contains(id)).ToList()))
+            .Where(p => p.List.Count > 0).ToDictionary(p => p.Key, p => p.List) ?? [];
         MarkViewChanged();
     }
 
@@ -286,6 +299,24 @@ public static class ReviewAnnotationJson
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; }
     }
+
+    public static string SerializePdfState(PdfState state)
+        => JsonSerializer.Serialize(new PdfStateFile(1, state.Place.ToString(), [.. state.Written], state.FileHash, state.Path, state.NotesHash, state.Fingerprint), LinkFormat);
+
+    /// <summary>Null when <paramref name="json"/> is not a record of what is in the PDF.</summary>
+    public static PdfState? DeserializePdfState(string json)
+    {
+        try
+        {
+            var file = JsonSerializer.Deserialize<PdfStateFile>(json, LinkFormat);
+            if (file?.Written is null || !Enum.TryParse<AnnotationPlace>(file.Place, out var place)) return null;
+            return new PdfState(place, file.Written) { FileHash = file.FileHash, Path = file.Path, NotesHash = file.NotesHash, Fingerprint = file.Fingerprint };
+        }
+        catch (JsonException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    private sealed record PdfStateFile(int Version, string Place, List<string> Written, string? FileHash, string? Path, string? NotesHash, string? Fingerprint);
 
     private sealed record LinkFile(int Version, List<ReviewLink> Links);
 

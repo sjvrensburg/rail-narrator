@@ -109,15 +109,16 @@ public sealed record AnnotatedPdfResult(int Written, string? Warning);
 
 /// <summary>
 /// A copy of the PDF with the reader's annotations in it as native PDF annotations, for any
-/// viewer (ADR-0014). The reader's own PDF is never written.
+/// viewer (ADR-0014). The reader's own PDF is not written here; <see cref="AnnotationsInPdf"/> does that.
 /// </summary>
 /// <remarks>
 /// Written with Core's <c>PdfAnnotationWriter.AddAuthoredAnnotations</c>, which appends what was made
 /// here to the original's bytes: annotations the PDF already carries stay as they are. It is not
 /// idempotent, which does not matter here, because each export starts again from the original.
 /// The writer saves the whole file again, so a digitally signed PDF's copy is no longer validly
-/// signed, and the result says so. With a reply among the annotations the copy is written by
-/// Core's reconciling save instead, which alone writes a reply's link to its note (<c>WithReplies</c>).
+/// signed, and the result says so. With a reply among the annotations, or when the PDF holds the
+/// reader's annotations already, the copy is written by Core's reconciling save instead
+/// (<see cref="AnnotationsInPdf.Compose"/>).
 /// </remarks>
 public static class AnnotatedPdfExport
 {
@@ -137,8 +138,14 @@ public static class AnnotatedPdfExport
         int count = copy.Pages.Values.Sum(p => p.Count);
 
         byte[] original = File.ReadAllBytes(sourcePath);
+        // With a reply, whose link to its note only the reconciling save writes, or with these notes in
+        // the PDF already (ADR-0024), where appending would put them there twice.
+        var existing = new PdfAnnotationReader().Read(original);
+        var known = AnnotationsInPdf.Ids(copy);
+        known.UnionWith(document.Pdf.Written);
         byte[] annotated = copy.Pages.Values.Any(l => l.Any(a => !string.IsNullOrEmpty(a.InReplyTo)))
-            ? WithReplies(original, copy)
+            || AnnotationsInPdf.Ids(existing).Overlaps(known)
+            ? AnnotationsInPdf.Compose(original, existing, copy, document.Pdf.Written)
             : new PdfAnnotationWriter().AddAuthoredAnnotations(original, copy);
 
         string temp = outputPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -157,27 +164,6 @@ public static class AnnotatedPdfExport
             ? "The PDF is digitally signed; the annotated copy is saved again whole, so it is no longer validly signed."
             : null;
         return new AnnotatedPdfResult(count, warning);
-    }
-
-    /// <summary>
-    /// The copy when a note has a reply. A reply's link to its note (/IRT) is a reference PDFium
-    /// cannot write, so Core writes it only in its reconciling save, which makes a page's named
-    /// annotations those of the file it is given and deletes the others. Each page written is
-    /// therefore given the annotations the PDF already has there too, as Core reads them, which it
-    /// then finds unchanged and leaves alone; one with no /NM it never touches. Pages with nothing
-    /// of the reader's are left out, and so not visited.
-    /// </summary>
-    private static byte[] WithReplies(byte[] original, AnnotationFile mine)
-    {
-        var existing = new PdfAnnotationReader().Read(original);
-        foreach (var (page, list) in mine.Pages.ToList())
-        {
-            if (list.Count == 0) { mine.Pages.Remove(page); continue; }
-            if (!existing.Pages.TryGetValue(page, out var theirs)) continue;
-            var ids = list.Select(a => a.NativeId).ToHashSet(StringComparer.Ordinal);
-            list.InsertRange(0, theirs.Where(a => !string.IsNullOrEmpty(a.NativeId) && !ids.Contains(a.NativeId)));
-        }
-        return new PdfAnnotationWriter().WriteReconciled(original, mine);
     }
 
     /// <summary>The annotations a PDF carries itself, read-only (Core's reader; never throws, may be empty).</summary>

@@ -6,6 +6,7 @@ using RailNarrator.App.Composition;
 using RailNarrator.App.ViewModels;
 using RailNarrator.Domain;
 using RailNarrator.Pdf;
+using RailNarrator.Pdf.Annotations;
 
 namespace RailNarrator.App.Views;
 
@@ -125,6 +126,7 @@ public partial class MainWindow : Window
         _viewModel.ShortcutsRequested += () => ShowModal(new ShortcutsDialog());
         _viewModel.AboutRequested += () => ShowModal(new AboutDialog(_viewModel));
         _viewModel.SetupRequested += () => _viewModel.RunObserved(ShowSetupAsync(), "Set-up could not be opened");
+        _viewModel.AskAnnotationPlace = name => new AnnotationPlaceDialog(name) { FontSize = FontSize }.ShowDialog<AnnotationPlace?>(this);
         _viewModel.GoToPageRequested += async () =>
         {
             if (Surface.PageCount == 0) return;

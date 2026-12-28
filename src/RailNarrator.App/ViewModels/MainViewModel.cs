@@ -50,7 +50,7 @@ public sealed record MathsReview(
 /// and the audio from disagreeing about where the reading is, which is the failure mode every
 /// "highlight is slightly ahead of the voice" bug turns out to be.
 /// </remarks>
-public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
+public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 {
     private readonly ServiceRegistry _services;
     private string? _documentPath;
@@ -111,6 +111,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         SetUpReview();
         SetUpAnnotateMode();
         SetUpExport();
+        SetUpAnnotationsInPdf();
         SetUpRevision();
         ResumeFollow = new RelayCommand(() => _services.Coordinator.ResumeFollow(), () => FollowSuspended, OnCommandError);
         ZoomIn = new RelayCommand(() => ApplyZoom(Zoom * 1.25), () => HasDocument, OnCommandError);
@@ -695,7 +696,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         if (file is null && _session?.Selected is { } selected && _review.IsFromPdf(selected)) _session.Selected = null;
         _review.SetPdfAnnotations(file);
         RebuildReviewNotes();
-        int count = file?.Pages.Values.Sum(p => p.Count) ?? 0;
+        int count = _review.AllPdfAnnotations.Sum(p => p.Annotations.Count);
         if (count > 0) StatusMessage = $"The PDF carries {count} annotation{(count == 1 ? "" : "s")} of its own, shown read-only.";
     }
 
@@ -879,7 +880,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             FileTypeFilter = [new FilePickerFileType("PDF") { Patterns = ["*.pdf"] }],
         }));
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
-        string hash = await Task.Run(() => CacheKey.Sha256HexOfFile(path));
+        string hash = await Task.Run(() => _services.Identities.Resolve(path));
         if (!ReferenceEquals(_review, review)) return;
         if (hash == review.DocumentContentHash)
         {
@@ -1912,6 +1913,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                      PasteAnnotation, ReplyToSelected })
             command.RaiseCanExecuteChanged();
         RefreshRevisionCommands();
+        ToggleKeepInPdf.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(KeepInPdf));
     }
 
     /// <summary>
@@ -2297,7 +2300,11 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Every change is saved as it is made, and shown.</summary>
     private void OnReviewChanged()
     {
-        if (_review is { } review) _ = SaveReviewAsync(review);
+        if (_review is { } review)
+        {
+            _ = SaveReviewAsync(review);
+            OnNotesChangedForPdf(review);
+        }
         RebuildReviewNotes();
         RefreshReviewCommands();
         InvalidateSurface?.Invoke();
@@ -2320,8 +2327,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
-    /// <summary>Waits for every annotation save asked for so far.</summary>
-    private Task FlushReviewAsync() => _services.ReviewAnnotations.FlushAsync();
+    /// <summary>Waits for every annotation save asked for so far, and writes the PDF if that is due.</summary>
+    private async Task FlushReviewAsync()
+    {
+        await _services.ReviewAnnotations.FlushAsync();
+        await WriteDueToPdfAsync();
+    }
 
     // ---- outline ------------------------------------------------------------------------------
 
@@ -3001,7 +3012,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             // Observed even when the load ends early, so a failure there is not left unobserved.
             _ = voices.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
-            string hash = await Task.Run(() => CacheKey.Sha256HexOfFile(path));
+            // The document's id: the hash of its bytes as first seen, though annotations were written into it since.
+            string hash = await Task.Run(() => _services.Identities.Resolve(path));
             var cachedPlan = await _services.PlanStore.TryGetPlanAsync(hash);
             // A narration saved beside the document is the script and the audio already made: it is
             // read from, and neither the maths model nor the speech engine is asked.
@@ -3130,9 +3142,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             }
             var review = await Task.Run(() => _services.ReviewAnnotations.Load(hash, path));
             // The PDF's own annotations (a co-reviewer's), read-only. Core's reader never throws.
-            var inPdf = _services.CurrentSettings.ShowPdfAnnotations
+            var inPdf = _services.CurrentSettings.ShowPdfAnnotations || review.Document.Pdf.Place == AnnotationPlace.InPdf
                 ? await Task.Run(() => AnnotatedPdfExport.ReadExisting(path))
                 : null;
+            string? author = Author;
+            bool tookFromPdf = inPdf is not null
+                && await Task.Run(() => AnnotationsInPdf.TakeFrom(review.Document, inPdf, CacheKey.Sha256HexOfFile(path), author));
             (string? ProviderId, IReadOnlyList<TtsVoice> Voices, IReadOnlyList<string> Devices) available = (null, [], []);
             try { available = await voices; }
             catch (Exception ex)
@@ -3156,7 +3171,9 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             HasSavedNarrationFile = narrationOnDisk;
             SavedNarrationChanged();
             AttachReview(review);
-            if (inPdf is not null) ShowPdfAnnotationsOf(inPdf);
+            if (inPdf is not null && _showPdfAnnotations) ShowPdfAnnotationsOf(inPdf);
+            if (tookFromPdf) _ = SaveTakenAsync(review.Document);
+            OnReviewOpened(review.Document, inPdf, path);
 
             RebuildTranscript();
             ShowVoices(available);
@@ -4227,8 +4244,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         _services.Coordinator.FollowRequested -= OnFollowRequested;
         await SavePositionAsync();
         KeepDraftOnLeaving();
-        DetachReview();
         await FlushReviewAsync();
+        DetachReview();
     }
 }
 

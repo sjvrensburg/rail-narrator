@@ -33,7 +33,7 @@ same PDF engine, [RailReaderCore](https://github.com/sjvrensburg/RailReaderCore)
 - **Lets you take notes as you listen.** Press N to note what was just read, or H to highlight
   it; pressed just after the next sentence starts, they still mean the one you heard. Annotate mode (Ctrl+E) gives you highlighters, underline, strikeout, sticky notes, a pen
   and boxes; a double click on a mark writes its note, overlapping marks of one colour become one,
-  and notes are spell checked. You can select and copy text, copy and paste a note or a drawing, reply to a note (a co-reviewer's too), mark it accepted or completed, and filter the list of notes by whose they are, their colour and their status. Your notes stay beside the PDF, never inside it. You can export them as Markdown, as
+  and notes are spell checked. You can select and copy text, copy and paste a note or a drawing, reply to a note (a co-reviewer's too), mark it accepted or completed, and filter the list of notes by whose they are, their colour and their status. With the first note on a PDF you are asked, once, whether your notes should be written into the file, where any PDF reader shows them, or kept apart. You can export them as Markdown, as
   an annotated copy of the PDF, or for RailReader2, and they follow you to a revised version of
   the same paper.
 - **Narrates a whole document ahead of time.** File ▸ Save narration with document… prepares
@@ -178,8 +178,11 @@ needs [ffmpeg](https://ffmpeg.org/), which you install yourself (`sudo apt insta
 | Models, notes, reading positions, voices you added | `~/.local/share/rail-narrator` | `%LOCALAPPDATA%\rail-narrator` |
 | Caches (safe to delete) | `~/.cache/rail-narrator` | `%LOCALAPPDATA%\rail-narrator\cache` |
 
-Your PDFs are never changed. Highlights and notes are kept separately, by the PDF's content, and
-*Review* ▸ *Export* ▸ *Save an annotated copy of the PDF…* writes them into a copy. An API key
+A PDF is changed only if you say so. With your first highlight or note on it you are asked whether
+to write your annotations into the file; *Review* ▸ *Keep annotations in the PDF* changes the answer.
+Its pages and other people's annotations stay as they are, and a signed PDF is never written. Either
+way Rail Narrator keeps its own copy of your notes, and *Review* ▸ *Export* ▸ *Save an annotated copy
+of the PDF…* makes a separate file. The highlight that follows the voice is never saved. An API key
 typed into Settings is stored in the settings file, which only your user can read.
 
 ## Known limitations
