@@ -1,7 +1,7 @@
 # Next steps and open decisions
 
-After 0.1.25, not released: RailReaderCore is at 0.108.0 (`chore/core-0.108.0`, `status.md` items 164
-and 165), which keeps accents, superscripts and a low subscript's comma on their own line in tightly set
+Handover note, 28 December 2026, 0.1.26 (`docs/releases/v0.1.26.md`): RailReaderCore is at 0.108.0
+(PR #165, `status.md` items 164 and 165), which keeps accents, superscripts and a low subscript's comma on their own line in tightly set
 text, and reads the words beside a formula that the layout model boxed without them.
 
 Handover note, 28 December 2026, 0.1.25 (`docs/releases/v0.1.25.md`): annotations are written into
