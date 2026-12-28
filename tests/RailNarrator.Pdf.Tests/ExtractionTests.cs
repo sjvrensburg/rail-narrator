@@ -167,7 +167,14 @@ public sealed class ExtractionTests
             SyntheticPdf.TempPath("running-kept"),
             header: "Running Header Text",
             footer: "Footer",
-            bodyLines: ["Body content only."],
+            // Lines of ordinary length. Since PDFium 162 a space has no width, and on a page of three
+            // lines of a few words the model-free analyzer takes word gaps that line up for a gutter
+            // (seen with DejaVu Serif, which CI has).
+            bodyLines:
+            [
+                "Body content only, in sentences long enough to fill the measure of the page,",
+                "so that no gap between two words runs down through all of its lines.",
+            ],
             pageCount: 3);
 
         var snapshot = await ExtractAsync(path);

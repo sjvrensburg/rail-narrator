@@ -172,6 +172,11 @@ jobs:
       - name: Build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev zsync
 
+      # As release.yml does before it packages: its fonts differ from a developer's and from Windows',
+      # and a test that failed only here stopped the first v0.1.25 build.
+      - name: Test
+        run: dotnet test RailNarrator.slnx -c Release
+
       - name: Package
         env:
           WITH_PHONON: "yes"
