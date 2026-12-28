@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.RegularExpressions;
 using RailNarrator.Domain;
 using RailReader.Core.Models;
 using RailReader.Core.Services;
@@ -54,7 +52,7 @@ public sealed record PdfWriteResult(PdfState State, bool Changed, int Count, int
 /// have the same pages and everyone else's annotations as they were. Narration highlights are never
 /// among what is written.
 /// </remarks>
-public static partial class AnnotationsInPdf
+public static class AnnotationsInPdf
 {
     /// <summary>Why this PDF cannot be written into, for the reader; null when it can.</summary>
     public static (bool Signed, string Reason)? WhyNot(string pdfPath)
@@ -179,7 +177,6 @@ public static partial class AnnotationsInPdf
         // Saved by another program since: what was changed there is not undone. The notes kept here
         // learn of it when the document is next opened.
         bool newerThere = originalHash != job.State.FileHash && TakeNewer(notes, before);
-        RefuseHiddenInk(original, before);
 
         byte[] annotated = DocumentIdentities.Stamp(Compose(original, before, notes, job.State.Written), job.DocumentId);
 
@@ -236,22 +233,6 @@ public static partial class AnnotationsInPdf
         foreach (var annotation in notes.Pages.Values.SelectMany(p => p)) annotation.Source = AnnotationSource.RailReader;
         return new PdfAnnotationWriter().WriteReconciled(original, file);
     }
-
-    /// <summary>
-    /// Core's reader does not return a pen mark of fewer than two points (a dot), and its writer would
-    /// delete one that has a name. PDFium writes every annotation's dictionary uncompressed, so a save
-    /// that changes nothing shows how many pen marks there are.
-    /// </summary>
-    private static void RefuseHiddenInk(byte[] original, AnnotationFile read)
-    {
-        int seen = read.Pages.Values.SelectMany(p => p).OfType<FreehandAnnotation>().Count();
-        string plain = Encoding.Latin1.GetString(new PdfAnnotationWriter().WriteReconciled(original, new AnnotationFile()));
-        if (InkPattern().Count(plain) > seen)
-            throw new PdfNotWrittenException("it has pen marks that would be lost");
-    }
-
-    [GeneratedRegex(@"/Subtype\s*/Ink\b")]
-    private static partial Regex InkPattern();
 
     /// <summary>Everyone else's annotations, as text to compare; without the note a reply answers, which may have been the reader's to delete.</summary>
     private static IEnumerable<string> Others(AnnotationFile file, HashSet<string> mine)

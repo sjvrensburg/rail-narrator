@@ -259,3 +259,42 @@ PP-DocLayoutV3 on the GPU too. The scripts of 10 PDFs (50 pages, 6 each at most)
 highlighted, Pause, Settings, the sidebar, and the script list following the reading and seeking on
 a click and an arrow key.
 **Not run:** Windows, and the rest of the window (annotations, file dialogues, dark mode).
+
+## Amendment 2026-12-28: pin moved to 0.107.0
+
+All eight packages were moved to **0.107.0**, published from upstream commit
+`a86e40e8f9416c4c486972749e2d3f1bfa0af71e` (tag `v0.107.0`), for issue #159. What reaches this
+application since 0.102.0: PDFium goes from 147 to 162; the INT8 layout models are right on a
+processor without VNNI (RailReaderCore#253, not measured here), so the choice of file is unchanged;
+and a pen mark of one point is read and kept (#254), so ADR-0024's check for it is gone.
+
+**0.104.0 was tried and passed over.** PDFium 162 gives a space a box with no height, which Core's
+line detection skips; a subscript's comma then became a line of its own and was read inside a
+sentence ("not asymptotically , , efficient"). A workaround here gave spaces their height back.
+Core's own measurement on 859 PDFs (RailReaderCore#259) showed that to be wrong: it changed the lines
+of 533 blocks of 35,903, where PDFium 162 had changed 61. Core 0.105.0 joins such a sliver to its
+line instead, the workaround was never merged, and `CoreLineDetectionTests` holds the case.
+
+**Measured** on 13 papers, 277 pages, PP-DocLayoutV4 INT8 (546,740 letters in each):
+
+| | 0.102.0 | 0.104.0 with the workaround | 0.105.0 | 0.107.0 |
+|---|---|---|---|---|
+| letters in no line | 1,014 | 901 | 825 | 825 |
+| hats standing alone in a sentence | 84 | not counted | not counted | 44 |
+
+With the fix of 0.106.0, which left the scripts of the first 12 pages of each paper as on 0.105.0,
+the hats were 104; 0.107.0 gives an accent back to its letter (RailReaderCore#262).
+
+The pages are drawn slightly differently, so the layout model draws some blocks differently, for
+better and worse: four pages gain text (two captions among it) and two lose a clause each, one of
+them "(iii) the bandwidths h1 and h2 in (2.2) satisfy", which is not read. In the scripts of the
+first 6 pages of each, what else changed is mostly spaces inside maths ("(Y , X)" is now "(Y,X)").
+Three sentences of one paper have a stray subscript mark, "not asymptotically , , efficient" among
+them (RailReaderCore#264). No U+FFFF was seen; it is handled and tested on made-up text only.
+
+**Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); with the
+models, the aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass, Heron and
+PP-DocLayoutV3 on the GPU too; no heading is read after the text below it, as before. In the headless
+window a page with annotations was played with its words highlighted.
+**Not run:** Windows; PP-DocLayoutV4 on the GPU (its FP32 file is not on this machine); a processor
+without VNNI.
