@@ -415,7 +415,7 @@ public sealed class RailReaderExtractionSource : IExtractionSource, IDisposable
         // Orientation and per-block line detection. Without this pass LayoutBlock.Lines is empty and
         // there is nothing to anchor a highlight to.
         BlockPostProcessor.PostProcess(
-            analysis.Blocks, rgb, pxW, pxH, scaleX, scaleY, SpaceBoxes.ForLineDetection(text),
+            analysis.Blocks, rgb, pxW, pxH, scaleX, scaleY, text.CharBoxes,
             tableRowReading: true, cellNavigation: false,
             ocrLines: ocrLineBoxes.Count > 0 ? ocrLineBoxes : null);
 

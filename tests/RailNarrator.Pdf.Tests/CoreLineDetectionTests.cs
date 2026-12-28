@@ -4,7 +4,7 @@ using Xunit;
 
 namespace RailNarrator.Pdf.Tests;
 
-public class SpaceBoxesTests
+public class CoreLineDetectionTests
 {
     /// <summary>
     /// A line of a real paper as PDFium 162 gives it ("However, θ₁,ₙ is not…"): the letters on a
@@ -39,23 +39,12 @@ public class SpaceBoxesTests
     private static List<LineInfo> Lines(IReadOnlyList<CharBox> boxes)
         => LineDetector.DetectLines(new LayoutBlock { Role = BlockRole.Text, BBox = new BBox(30, 655, 400, 20) }, boxes, [], 0, 0, 1, 1);
 
+    /// <summary>
+    /// Split off, the comma was read in the middle of the sentence ("not asymptotically , ,
+    /// efficient"): Core 0.103.0 and 0.104.0 (RailReaderCore#259).
+    /// </summary>
     [Fact]
-    public void ASubscriptsCommaStaysOnItsLine()
-    {
-        var text = Line();
-        Assert.Equal(2, Lines(text.CharBoxes).Count);   // what Core makes of spaces with no height
-        Assert.Single(Lines(SpaceBoxes.ForLineDetection(text)));
-    }
-
-    [Fact]
-    public void OnlyASpaceWithAPlaceAndNoHeightIsChanged()
-    {
-        var text = new PageText("a  \n", [new(0, 1, 1, 2, 2), new(1, 2, 2, 2, 2), new(2, 0, 0, 0, 0), new(3, 2, 2, 2, 2)]);
-        var given = SpaceBoxes.ForLineDetection(text);
-        Assert.Equal(text.CharBoxes[0], given[0]);
-        Assert.True(given[1].Bottom > given[1].Top);
-        Assert.Equal(text.CharBoxes[2], given[2]);
-        Assert.Equal(text.CharBoxes[3], given[3]);
-        Assert.Equal(2, text.CharBoxes[1].Top);   // the page's own are left as they were
-    }
+    public void ASubscriptsCommaStaysOnItsLine_ThoughSpacesHaveNoHeight()
+        => Assert.Single(LineDetector.DetectLines(
+            new LayoutBlock { Role = BlockRole.Text, BBox = new BBox(30, 655, 400, 20) }, Line().CharBoxes, [], 0, 0, 1, 1));
 }

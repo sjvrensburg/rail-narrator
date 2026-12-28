@@ -260,37 +260,39 @@ highlighted, Pause, Settings, the sidebar, and the script list following the rea
 a click and an arrow key.
 **Not run:** Windows, and the rest of the window (annotations, file dialogues, dark mode).
 
-## Amendment 2026-12-28: pin moved to 0.104.0
+## Amendment 2026-12-28: pin moved to 0.105.0
 
-All eight packages were moved to **0.104.0**, published from upstream commit
-`716eae1672af463c69c86ab2ea0bcd0d466f9dd2` (tag `v0.104.0`), for issue #159. What reaches this
-application: PDFium goes from 147 to 162; the INT8 layout models are right on a processor without
-VNNI (RailReaderCore#253, not measured here), so the choice of file is unchanged; and a pen mark of one
-point is read and kept (#254), so ADR-0024's check for it is gone.
+All eight packages were moved to **0.105.0**, published from upstream commit
+`4f90787a49733311d2dfce8739763fa3790813ba` (tag `v0.105.0`), for issue #159. What reaches this
+application since 0.102.0: PDFium goes from 147 to 162; the INT8 layout models are right on a
+processor without VNNI (RailReaderCore#253, not measured here), so the choice of file is unchanged;
+and a pen mark of one point is read and kept (#254), so ADR-0024's check for it is gone.
 
-**PDFium 162 gives a space no height.** Core's line detection skips a box with no height, and had
-counted the hairline PDFium 147 gave. A subscript's comma then became a line of its own and was read
-inside a sentence ("not asymptotically , , efficient"). With Core's packages alone, one block of three
-printed lines gives 3 lines on 0.102.0 and 5 on 0.104.0. It is reported as RailReaderCore#259;
-until it is fixed there, `SpaceBoxes` gives line detection the hairline back.
+**0.104.0 was tried and passed over.** PDFium 162 gives a space a box with no height, which Core's
+line detection skips; a subscript's comma then became a line of its own and was read inside a
+sentence ("not asymptotically , , efficient"). A workaround here gave spaces their height back.
+Core's own measurement on 859 PDFs (RailReaderCore#259) showed that to be wrong: it changed the lines
+of 533 blocks of 35,903, where PDFium 162 had changed 61. Core 0.105.0 joins such a sliver to its
+line instead, the workaround was never merged, and `CoreLineDetectionTests` holds the case.
 
-**Measured** on 13 papers against 0.102.0, with `SpaceBoxes`:
+**Measured** on 13 papers, 277 pages, PP-DocLayoutV4 INT8 (546,740 letters in each):
 
-| | pages | letters | letters in no line, 0.102.0 | 0.104.0 |
-|---|---|---|---|---|
-| PP-DocLayoutV4 INT8 | 277 | 546,740 | 1,014 | 901 |
-| Heron INT8 | 130 | 281,695 | 3,356 | 4,527 |
+| | 0.102.0 | 0.104.0 with the workaround | 0.105.0 |
+|---|---|---|---|
+| letters in no line | 1,014 | 901 | 825 |
 
-Heron's difference is a publisher's download stamp in the margin of four pages of one paper (1,168
-letters). The pages are drawn slightly differently, so the layout model draws some blocks
-differently, for better and worse: under PP-DocLayoutV4 three pages gain text (two captions among
-it) and two lose a clause each, one of them "(iii) the bandwidths h1 and h2 in (2.2) satisfy", which
-is not read. In the scripts of the first 6 pages of each, what else changed is mostly spaces inside
-maths ("(Y , X)" is now "(Y,X)"). No U+FFFF was seen; it is handled and tested on made-up text only.
+The pages are drawn slightly differently, so the layout model draws some blocks differently, for
+better and worse: four pages gain text (two captions among it) and two lose a clause each, one of
+them "(iii) the bandwidths h1 and h2 in (2.2) satisfy", which is not read. In the scripts of the
+first 6 pages of each, what else changed is mostly spaces inside maths ("(Y , X)" is now "(Y,X)");
+one paper has two stray subscript marks it did not have ("is a , concave function"). Over all 277
+pages hats standing alone in a sentence are more common than on 0.102.0, which had them too
+(RailReaderCore#262). No U+FFFF was
+seen; it is handled and tested on made-up text only.
 
-**Verified:** 0 warnings; the default suite passes (1383 by the runner's count, 21 skipped); with the
+**Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); with the
 models, the aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass, Heron and
 PP-DocLayoutV3 on the GPU too; no heading is read after the text below it, as before. In the headless
-window a page with annotations was read with its words highlighted.
+window a page with annotations was played with its words highlighted.
 **Not run:** Windows; PP-DocLayoutV4 on the GPU (its FP32 file is not on this machine); a processor
 without VNNI.

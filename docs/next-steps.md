@@ -1,10 +1,8 @@
 # Next steps and open decisions
 
-**0.1.25 waits for a RailReaderCore with #259 fixed.** The upgrade to 0.104.0 is made
-(`chore/core-0.104.0`, 28 December 2026, ADR-0001, `status.md` item 162), and it showed that spaces
-from PDFium 162 have no height, which splits subscripts off their line in Core's line detection, for
-every app that uses it. `SpaceBoxes` works round it here. When Core has the fix: upgrade, remove
-`SpaceBoxes`, compare the order survey's scripts (ADR-0001), then release.
+**0.1.25 waits for RailReaderCore 0.106.0**, which goes on with the line detection (the maintainer,
+28 December 2026). The upgrade to 0.105.0 is made (`chore/core-0.104.0`, ADR-0001, `status.md` item
+162). With the next one, compare the order survey's scripts for hats standing alone in a sentence.
 
 Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
 annotations are written into the reader's PDF once they say so for that document. Tried
