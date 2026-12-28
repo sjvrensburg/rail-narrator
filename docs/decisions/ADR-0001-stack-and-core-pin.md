@@ -4,7 +4,7 @@
 
 ## Decision
 
-C#/.NET 10, Avalonia 12.1.6 and SkiaSharp 3.119.4, consuming RailReaderCore as
+C#/.NET 10, Avalonia 12.2.2 and SkiaSharp 3.119.4, consuming RailReaderCore as
 **published NuGet packages pinned to 0.89.0** rather than as a source submodule.
 
 ## Context
@@ -241,3 +241,21 @@ five fewer in all, on four pages.
   both, so the right chart and its title ("One Step Ahead Volatility ARCH Forecasts", labelled a
   heading) are dropped as nested; the left chart's title is still read. A loss, but of a chart's
   own title.
+
+## Amendment 2026-12-28: pin moved to 0.102.0, Avalonia to 12.2.2
+
+All eight packages were moved to **0.102.0**, published from upstream commit
+`97e8da26ed4b675835a8b41af9a18c5b7cc7d69d` (tag `v0.102.0`). Neither change since 0.101.0 reaches
+the reading: Core's own registry gives Heron's FP32 file on a processor without VNNI
+(RailReaderCore#243; `LayoutModelFiles` chooses the file here), and its Markdown export keeps the
+hyphen of a compound split at a line end (#244; the export is not used).
+
+Avalonia moved from 12.1.6 to **12.2.2**.
+
+**Verified:** 0 warnings; the default suite passes (1362 by the runner's count, 21 skipped); with
+the models, the aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass, Heron and
+PP-DocLayoutV3 on the GPU too. The scripts of 10 PDFs (50 pages, 6 each at most) are the same as on
+0.101.0 under PP-DocLayoutV4 and Heron INT8. In the headless window: a page read with its words
+highlighted, Pause, Settings, the sidebar, and the script list following the reading and seeking on
+a click and an arrow key.
+**Not run:** Windows, and the rest of the window (annotations, file dialogues, dark mode).
