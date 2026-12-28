@@ -303,3 +303,19 @@ PP-DocLayoutV3 on the GPU too; no heading is read after the text below it, as be
 window a page with annotations was played with its words highlighted.
 **Not run:** Windows; PP-DocLayoutV4 on the GPU (its FP32 file is not on this machine); a processor
 without VNNI.
+
+## Amendment 2026-12-28: pin moved to 0.107.2
+
+All eight packages were moved to **0.107.2**, published from upstream commit
+`fff8e7e4538988d6bb395539ac400aa71a243750` (tag `v0.107.2`). Its one change is in line detection: a low
+mark goes to the line of the character next to it in the text, if the two are level
+(RailReaderCore#266), so the comma of a low subscript no longer joins the line below in tight text.
+
+**Measured** on the same 13 papers and 277 pages, against 0.107.1: the letters in no line (825), the
+lines (10,219) and the hats standing alone (44) are the same. Four sentences changed, each losing a
+comma that was not theirs; "is a , concave function" is now read as printed. No other line of the
+scripts differs.
+
+**Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); the
+aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass with the models; a page was
+played in the headless window with its words highlighted. **Not run:** as for 0.107.1.

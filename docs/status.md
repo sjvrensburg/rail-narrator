@@ -3178,3 +3178,7 @@ threads meeting.
      with Core 0.102.0 (v0.1.24), and a release uses its layout model instead. The test page now has
      lines of ordinary length, and pull requests run the tests on Ubuntu 22.04 too. *Not fixed:* a
      nearly empty page read without a layout model can still be split this way.
+164. **RailReaderCore 0.107.2** (`chore/core-0.107.2`, 28 December 2026). On the 277 pages of item 162
+     four sentences lose a comma that belonged to the line above, the stray one named there among
+     them, and nothing else in the scripts changes (ADR-0001). The two pages that lose a clause still
+     do. *Not verified:* as item 162.

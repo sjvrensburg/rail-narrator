@@ -1,5 +1,8 @@
 # Next steps and open decisions
 
+After 0.1.25, not released: RailReaderCore is at 0.107.2 (`chore/core-0.107.2`, `status.md` item 164),
+which keeps the comma of a low subscript on its line in tightly set text.
+
 Handover note, 28 December 2026, 0.1.25 (`docs/releases/v0.1.25.md`): annotations are written into
 the reader's PDF once they say so for that document (PR #158, ADR-0024, `status.md` item 161); the
 lookahead no longer prepares passages already read, and Avalonia is at 12.2.2 (PR #157, item 160);
