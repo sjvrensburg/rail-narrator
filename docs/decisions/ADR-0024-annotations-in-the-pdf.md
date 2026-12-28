@@ -73,7 +73,7 @@ When the PDF was changed elsewhere:
 Thirteen PDFs from the reference machine (1 to 99 pages, up to 10 MB), one highlight written: every page drew
 the same after the save; the save took 0–69 ms, reading the annotations 0–142 ms and drawing
 all pages about 6–36 ms a page. A write draws the pages twice, so it is done off the UI thread.
-Repeated on Core 0.107.0 with a note, a rectangle and a pen stroke in each of 13 papers: all three
+Repeated on Core 0.107.1 with a note, a rectangle and a pen stroke in each of 13 papers: all three
 read back, and the other pages compared (up to the first 8 of each PDF) drew the same.
 
 ## Consequences

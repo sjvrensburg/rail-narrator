@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.25" date="2026-12-28">
+      <description>
+        <p>Your highlights, notes and drawings can be kept in the PDF itself, where other PDF programs show them: Rail Narrator asks once for each document. Less text is missed on pages with maths, and fewer hats and subscripts are read away from their letters. Maths kept from earlier versions is interpreted again once.</p>
+      </description>
+    </release>
     <release version="0.1.24" date="2026-12-16">
       <description>
         <p>Phonon's smaller English model reads in place of the larger one: the same 25 voices, a good deal less work for the processor, and a smaller download. That model is under CC BY-NC 4.0, for non-commercial use. A passage whose maths was answered late, and the passage after the one being read, are prepared sooner.</p>
