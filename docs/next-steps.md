@@ -1,5 +1,10 @@
 # Next steps and open decisions
 
+Not yet released (`fix/lookahead-and-upgrades`, 28 December 2026, `status.md` item 160): the
+lookahead no longer prepares passages already read, RailReaderCore is at 0.102.0 and Avalonia at
+12.2.2 (ADR-0001), and the website states the speech model's licence. Open: Windows and most of the
+window under Avalonia 12.2, and the website's samples still speak with phonon-31m-en.
+
 Handover note, 16 December 2026, released as 0.1.24 (`docs/releases/v0.1.24.md`): a release
 carries phonon-6.8m-en in place of phonon-31m-en (`feat/phonon-6.8m-default`, PR #155, ADR-0023,
 `status.md` item 159; gated and CC BY-NC 4.0, so package builds need `HF_TOKEN` and a pull

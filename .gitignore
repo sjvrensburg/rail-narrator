@@ -36,6 +36,10 @@ appsettings.Local.json
 .idea/
 .DS_Store
 
+## Research notes kept on the author's machine
+/reports/
+/research_notes/
+
 ## Demo takes (tools/demo)
 tools/demo/out/
 tools/demo/models/

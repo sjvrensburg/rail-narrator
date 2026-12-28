@@ -17,7 +17,8 @@ Recordings (made with a published Rail Narrator Linux archive, checked against t
 word aligner from the folders it carries; each recording in a fresh profile with `SkipSetup`). The
 Claude recordings and `eq1-claude.mp3` were made on 2026-12-09 with 0.1.18, whose maths prompt
 (`math-interpret/8`) is the one change to what they say. The others were made on 2026-12-08 with
-0.1.17; 0.1.18 reads them the same:
+0.1.17; 0.1.18 reads them the same. All of them speak with `phonon-31m-en`, the model carried up to
+0.1.23; since 0.1.24 a release carries `phonon-6.8m-en` (ADR-0023), with the same voices:
 
 | Recording | Voice | Maths |
 |---|---|---|
