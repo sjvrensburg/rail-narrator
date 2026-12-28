@@ -65,6 +65,8 @@ When the PDF was changed elsewhere:
   another computer) become the reader's own to change;
 - a note of the reader's that is missing there is **kept**, and goes back in with the next write. A
   note deleted in another program therefore returns; losing one was judged worse.
+  The trial with RailReader2 showed why the two cannot be told apart: open on the same file, it saved
+  without a highlight written since it had read the file, which nobody had deleted.
 
 ## Measured
 

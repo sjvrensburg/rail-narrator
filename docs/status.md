@@ -3152,6 +3152,13 @@ threads meeting.
      of the file and Ctrl+Shift+Z put it back; closing before the 3 s wrote it; reopening showed it
      once, at the restored position, from the cached extraction; the menu item went off and on.
      `qpdf --check` found no errors in the file and Poppler gave the same text.
-     *Not verified:* Windows; RailReader2 and Acrobat opening or editing such a file; the
+     Round trip with RailReader2 3.95 itself (Core 0.102.0), both driven in the headless window on
+     one page: it showed Rail Narrator's highlight once and left the file alone on opening; its
+     highlight, sticky note, comment and new colour were all there in Rail Narrator, which kept the
+     link to the sentence and the reading position and could delete its marks. With the file open in
+     both, RailReader2 saved from what it had read earlier and so took out a highlight written
+     since; Rail Narrator still had it and put it back with its next write, beside RailReader2's
+     new one. A highlight deleted in RailReader2 stayed in Rail Narrator, as ADR-0024 decides.
+     *Not verified:* Windows; Acrobat opening or editing such a file; the
      notices for a signed PDF and for marks made on another computer, in the window; a saved
      narration played after a write (its lookup by id is what the tests cover).
