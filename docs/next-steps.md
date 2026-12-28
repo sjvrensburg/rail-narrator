@@ -1,18 +1,13 @@
 # Next steps and open decisions
 
-**0.1.25 waits for a RailReaderCore with #264 fixed**: a subscript's comma can be read with the line
-below it. The upgrade to 0.107.0 is made (28 December 2026, ADR-0001, `status.md` item 162). With the
-next one, compare the order survey's scripts for stray commas and hats, then ask the maintainer.
-
-Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
-annotations are written into the reader's PDF once they say so for that document. Tried
-with RailReader2 itself. Open: Windows and Acrobat; and a note
-deleted in another program comes back with the next write.
-
-Not yet released (`fix/lookahead-and-upgrades`, 28 December 2026, `status.md` item 160): the
-lookahead no longer prepares passages already read, RailReaderCore went to 0.102.0 and Avalonia to
-12.2.2 (ADR-0001), and the website states the speech model's licence. Open: Windows and most of the
-window under Avalonia 12.2, and the website's samples still speak with phonon-31m-en.
+Handover note, 28 December 2026, 0.1.25 (`docs/releases/v0.1.25.md`): annotations are written into
+the reader's PDF once they say so for that document (PR #158, ADR-0024, `status.md` item 161); the
+lookahead no longer prepares passages already read, and Avalonia is at 12.2.2 (PR #157, item 160);
+RailReaderCore is at 0.107.1 with PDFium 162 (PR #161, item 162, ADR-0001). Open: Windows, and Acrobat
+with a PDF written here; a note deleted in another program comes back with the next write; most of
+the window under Avalonia 12.2; two pages of the papers measured lose a clause to the layout
+model's boxes, which text in no block would show; and the website's samples still speak with
+phonon-31m-en.
 
 Handover note, 16 December 2026, released as 0.1.24 (`docs/releases/v0.1.24.md`): a release
 carries phonon-6.8m-en in place of phonon-31m-en (`feat/phonon-6.8m-default`, PR #155, ADR-0023,
