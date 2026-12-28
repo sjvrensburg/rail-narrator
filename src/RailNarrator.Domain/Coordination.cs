@@ -986,9 +986,6 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         // read with no speech engine installed at all.
         (TtsCapabilities Caps, AudioFormat Format, string Voice)? engine = null;
 
-        int start;
-        lock (_gate) start = Math.Max(0, _segmentIndex);
-        int end = Math.Min(plan.SegmentCount, start + LookaheadCap);
         int fewest = Math.Max(1, _options.LookaheadSegments);
 
         // One passage at a time: OCR, vision, LLM and TTS contend for the same memory, and Phonon
@@ -1003,6 +1000,12 @@ public sealed class NarrationCoordinator : IAsyncDisposable
         while (!ct.IsCancellationRequested)
         {
             if (generation != Generation) return;
+            // From where the reading is now, not where it was when the pass began: it moves on during
+            // a long pass, and the passages it has left behind, whose clips are released by then,
+            // were prepared again before the ones it was about to reach.
+            int start;
+            lock (_gate) start = Math.Max(0, _segmentIndex);
+            int end = Math.Min(plan.SegmentCount, start + LookaheadCap);
             // Taken before the passages are looked over, so an answer arriving meanwhile is not missed.
             var answered = Volatile.Read(ref _interpretedSignal).Task;
             double ready = 0;   // listening time prepared beyond the passage being read

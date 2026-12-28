@@ -885,13 +885,15 @@ public sealed class NarrationCoordinatorTests
     [Fact]
     public async Task ASeekToAnUnpreparedPassage_ReportsWhatItIsWaitingOn_ThenClears()
     {
-        var tts = new FakeTtsProvider(new FakeTtsOptions(Latency: TimeSpan.FromMilliseconds(700)));
+        var plan = PlanWith(12);
+        // Held until the wait has been reported: against a fixed latency the report (due after
+        // 150 ms) lost the race on a starved thread pool.
+        var tts = new CoordinatorPreparationTests.HeldTts(honoursCancellation: true, plan.Segments[9].SpokenText);
         var transport = new FakeAudioTransport();
         await using var coordinator = new NarrationCoordinator(tts, transport);
         var seen = new List<PreparationProgress>();
         coordinator.SnapshotChanged += s => { if (s.Preparation is { } p) lock (seen) seen.Add(p); };
 
-        var plan = PlanWith(12);
         await coordinator.LoadPlanAsync(plan);
         string target = plan.Segments[9].Id;   // beyond the lookahead window
         var seek = coordinator.GoToSegmentAsync(target);
@@ -905,6 +907,7 @@ public sealed class NarrationCoordinatorTests
         Assert.Equal(PlaybackState.Seeking, coordinator.Snapshot.State);
         Assert.Contains("Synthesising speech", coordinator.Snapshot.Message);
 
+        tts.Release.SetResult();
         await seek;
         Assert.Equal(PlaybackState.Playing, coordinator.Snapshot.State);
         Assert.Null(coordinator.Snapshot.Preparation);

@@ -38,7 +38,7 @@ public sealed class CoordinatorPreparationTests
     /// Speaks as the fake does, but holds the passages named until released. Counts the requests
     /// for each text. Like a native engine mid-call, it may ignore cancellation while it holds.
     /// </summary>
-    private sealed class HeldTts(bool honoursCancellation = true, params string[] held) : ITtsProvider
+    internal sealed class HeldTts(bool honoursCancellation = true, params string[] held) : ITtsProvider
     {
         private readonly FakeTtsProvider _inner = new();
         private readonly HashSet<string> _held = new(held, StringComparer.Ordinal);
@@ -278,6 +278,37 @@ public sealed class CoordinatorPreparationTests
 
         Assert.Equal(plan.Segments[3].Id, transport.Loaded[^1].SegmentId);
         Assert.Equal(1, tts.RequestsFor(fourth));
+    }
+
+    /// <summary>
+    /// The reading moves on while the lookahead is held at a passage far ahead, until the clips of
+    /// the passages it began from are released. Looking again from where it began, the lookahead
+    /// prepared those a second time before the ones the reading was about to reach.
+    /// </summary>
+    [Fact]
+    public async Task PassagesReadWhileTheLookaheadWasAtWork_AreNotPreparedAgain()
+    {
+        var plan = PlanWith(12);
+        string ninth = plan.Segments[8].SpokenText;
+        var tts = new HeldTts(honoursCancellation: true, ninth);
+        var transport = new FakeAudioTransport();
+        await using var coordinator = new NarrationCoordinator(tts, transport,
+            options: new NarrationCoordinatorOptions(LookaheadSegments: 8, LookaheadSeconds: 0, PreRollSeconds: 0));
+        await coordinator.LoadPlanAsync(plan);
+        await WaitUntil(() => tts.Order.Count >= 8, "the first eight passages");
+        await coordinator.PlayAsync();
+        for (int at = 1; at <= 5; at++)
+        {
+            // The pass begun at the second passage is held at the ninth before the reading goes on.
+            if (at == 2) await WaitUntil(() => tts.RequestsFor(ninth) == 1, "the ninth passage to be under way");
+            await WaitUntil(() => transport.QueuedSegmentId == plan.Segments[at].Id, $"passage {at} to be queued");
+            Assert.True(transport.RaiseClipAdvanced());
+        }
+
+        tts.Release.SetResult();
+        await WaitUntil(() => tts.RequestsFor(plan.Segments[11].SpokenText) == 1, "the lookahead to reach the last passage");
+
+        Assert.Equal(plan.Segments.Select(s => s.SpokenText), tts.Order);   // each once, in order
     }
 
     // ---- maths interpreted ahead, several at a time -------------------------------------
