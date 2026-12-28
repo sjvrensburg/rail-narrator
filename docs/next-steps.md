@@ -1,5 +1,10 @@
 # Next steps and open decisions
 
+**0.1.25 waits for the next RailReaderCore** (the maintainer's decision, 28 December 2026): what is
+under "Not yet released" below is merged. When that Core is out: upgrade, repeat the order survey and
+the opt-in model tests (ADR-0001), write annotations into real PDFs again (ADR-0024, *Measured*) and see whether
+`RefuseHiddenInk` is still needed, then release.
+
 Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
 annotations are written into the reader's PDF once they say so for that document. Tried
 with RailReader2 itself. Open: Windows and Acrobat; a note
