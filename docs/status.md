@@ -3169,3 +3169,12 @@ threads meeting.
      kept from before are not found again, because pages are drawn to slightly other pixels. A PDF
      with a pen mark of one point can now be written to. *Not verified:* Windows; a processor
      without VNNI; a real PDF that gives U+FFFF.
+163. **A test page that read as two columns on Ubuntu** (`fix/running-header-fixture`, 28 December
+     2026). The first build of v0.1.25 stopped at `RunningHeader_IsKeptWhenTheFilterAllowsIt`, and
+     nothing was published. With PDFium 162 a space has no width, and Core's model-free analyzer
+     took word gaps that lined up on a page of three short lines for a gutter; it happens with DejaVu
+     Serif, which CI has, and with Core 0.104.0 to 0.107.1. On the first 8 pages of each of 11 real
+     papers that analyzer gives the same number of blocks, split words and doubled characters as
+     with Core 0.102.0 (v0.1.24), and a release uses its layout model instead. The test page now has
+     lines of ordinary length, and pull requests run the tests on Ubuntu 22.04 too. *Not fixed:* a
+     nearly empty page read without a layout model can still be split this way.
