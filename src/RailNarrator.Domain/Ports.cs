@@ -505,7 +505,14 @@ public sealed record ExtractionRequest(
     ExtractionOptions Options,
     NarrationFilterSettings Filters,
     int ViewRotation = 0,
-    int Revision = 1);
+    int Revision = 1)
+{
+    /// <summary>
+    /// The document's id when it is not the hash of the file as it is now, because the reader's
+    /// annotations were written into it (ADR-0024); null to hash the file.
+    /// </summary>
+    public string? DocumentId { get; init; }
+}
 
 /// <summary>Extraction progress, for a UI that says what it is doing.</summary>
 public sealed record ExtractionProgress(int PagesDone, int PagesTotal, string Stage);

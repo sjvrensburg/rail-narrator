@@ -99,6 +99,14 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
     /// <summary>The reader's own annotations, kept by content hash in the data directory (ADR-0014).</summary>
     public required ReviewAnnotationStore ReviewAnnotations { get; init; }
+
+    /// <summary>Which document a file is, once annotations are written into it (ADR-0024).</summary>
+    public required DocumentIdentities Identities { get; init; }
+
+    private static ReviewAnnotationStore CreateReviewAnnotations() => new(Path.Combine(XdgPaths.Data, "annotations"));
+
+    /// <summary>For a command that builds no services.</summary>
+    public static DocumentIdentities CreateDocumentIdentities() => new(CreateReviewAnnotations());
     public required RecentDocumentsStore Recent { get; init; }
     public required ModelDownloader Models { get; init; }
     public required SidecarManager? Sidecar { get; init; }
@@ -181,7 +189,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
 
         var assetStore = new DiskSpeechAssetStore();
         var planStore = new DiskPlanStore();
-        var reviewAnnotations = new ReviewAnnotationStore(Path.Combine(XdgPaths.Data, "annotations"));
+        var reviewAnnotations = CreateReviewAnnotations();
         var models = new ModelDownloader();
 
         // ---- speech --------------------------------------------------------------------
@@ -433,6 +441,7 @@ public sealed class ServiceRegistry : IAsyncDisposable
             AssetStore = assetStore,
             PlanStore = planStore,
             ReviewAnnotations = reviewAnnotations,
+            Identities = new DocumentIdentities(reviewAnnotations),
             Models = models,
             Sidecar = sidecar,
             MathVerbaliser = verbaliser,

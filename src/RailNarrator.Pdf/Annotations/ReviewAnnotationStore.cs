@@ -19,7 +19,8 @@ public sealed record ReviewLoadResult(ReviewDocument Document, string? Problem);
 /// each path last had, so notes on a PDF that has since been revised can be found again: a document
 /// whose path last had another hash is given that <see cref="EarlierVersion"/>, kept in
 /// <c>earlier.json</c>. The notes brought from it that could not be placed are in
-/// <c>unplaced.json</c> (Core's format), their links in <c>unplaced-links.json</c>. The earlier
+/// <c>unplaced.json</c> (Core's format), their links in <c>unplaced-links.json</c>. <c>pdf.json</c>
+/// says whether the reader wants the notes in the PDF too, and what was written there (ADR-0024). The earlier
 /// version's own files are only ever read (<see cref="Peek"/>).
 /// </para>
 /// <para>
@@ -38,6 +39,7 @@ public sealed class ReviewAnnotationStore
     private const string EarlierFile = "earlier.json";
     private const string UnplacedFile = "unplaced.json";
     private const string UnplacedLinksFile = "unplaced-links.json";
+    private const string PdfFile = "pdf.json";
 
     private readonly string _root;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -53,6 +55,8 @@ public sealed class ReviewAnnotationStore
         ArgumentException.ThrowIfNullOrEmpty(root);
         _root = root;
     }
+
+    internal string Root => _root;
 
     /// <summary>The directory a document's annotations are kept in.</summary>
     public string DirectoryFor(string documentContentHash) => Path.Combine(_root, documentContentHash);
@@ -118,6 +122,14 @@ public sealed class ReviewAnnotationStore
             blocked |= unread;
         }
 
+        PdfState? pdf = null;
+        string pdfStatePath = Path.Combine(dir, PdfFile);
+        if (File.Exists(pdfStatePath))
+        {
+            pdf = ReadOrQuarantine(pdfStatePath, ReviewAnnotationJson.DeserializePdfState, problems, "record of what is in the PDF", readOnly, out bool unread);
+            blocked |= unread;
+        }
+
         // The same path under another hash: the PDF was revised since it was annotated. Offered only
         // to a document with nothing of its own yet; once known, the offer is kept in earlier.json.
         var found = earlier?.Earlier;
@@ -138,7 +150,7 @@ public sealed class ReviewAnnotationStore
             }
             if (blocked) problems.Add("Changes to this document's annotations will not be saved until it is opened again.");
         }
-        var document = new ReviewDocument(documentContentHash, pdfPath, file, links, found, unplaced, unplacedState, earlier?.BroughtFrom);
+        var document = new ReviewDocument(documentContentHash, pdfPath, file, links, found, unplaced, unplacedState, earlier?.BroughtFrom) { Pdf = pdf ?? PdfState.None };
         return new ReviewLoadResult(document, problems.Count == 0 ? null : string.Join(" ", problems));
     }
 
@@ -197,6 +209,30 @@ public sealed class ReviewAnnotationStore
             _lastWrite = write;
             return write;
         }
+    }
+
+    /// <summary>Keeps the reader's choice and what was written into the PDF. Blocking; any thread.</summary>
+    public void SavePdfState(string documentContentHash, PdfState state)
+    {
+        lock (_versions)
+        {
+            if (_blocked.Contains(documentContentHash))
+                throw new IOException("The annotations kept for this document could not be read, so nothing is saved over them.");
+            string dir = DirectoryFor(documentContentHash);
+            Directory.CreateDirectory(dir);
+            WriteAtomically(Path.Combine(dir, PdfFile), ReviewAnnotationJson.SerializePdfState(state));
+        }
+    }
+
+    /// <summary>What <see cref="SavePdfState"/> last kept; null when there is nothing, or it cannot be read.</summary>
+    public PdfState? LoadPdfState(string documentContentHash)
+    {
+        try
+        {
+            string path = Path.Combine(DirectoryFor(documentContentHash), PdfFile);
+            return File.Exists(path) ? ReviewAnnotationJson.DeserializePdfState(File.ReadAllText(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Completes when every save asked for so far has been written (or has failed).</summary>
@@ -280,7 +316,7 @@ public sealed class ReviewAnnotationStore
         return null;
     }
 
-    private static void WriteAtomically(string path, string contents)
+    internal static void WriteAtomically(string path, string contents)
     {
         // Unique temp: two writes must never share a temporary name.
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

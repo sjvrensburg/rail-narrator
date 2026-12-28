@@ -154,6 +154,8 @@
           <MenuItem Header="Export annotations for _RailReader2…" Command="{Binding ExportAnnotationsJson}" />
           <MenuItem Header="_Import annotations…" Command="{Binding ImportAnnotationsJson}" />
         </MenuItem>
+        <MenuItem Header="_Keep annotations in the PDF" ToggleType="CheckBox" IsChecked="{Binding KeepInPdf, Mode=OneWay}" Command="{Binding ToggleKeepInPdf}"
+                  ToolTip.Tip="Write your annotations into this PDF, where any PDF reader shows them; off, Rail Narrator keeps them and leaves the file alone" />
         <MenuItem Header="Bring notes from the _earlier version" Command="{Binding BringEarlierNotes}" />
         <MenuItem Header="Bring notes from another _version of this PDF…" Command="{Binding BringNotesFromFile}" />
         <Separator />

@@ -178,7 +178,9 @@ product's settings.
 The reader's own annotations (notes and markup made while listening, ADR-0014) are
 not narration highlights and do not go through Core's store either: they are kept in
 Rail Narrator's data directory, keyed by the PDF's content hash, in Core's JSON
-format. The PDF is changed only by exporting an annotated copy. A revised PDF has another hash;
+format. Once the reader says so for a document, they are also written into its PDF (ADR-0024,
+`AnnotationsInPdf`), which changes its bytes: everything is therefore kept under the document's id
+(`DocumentIdentities`, the hash of the bytes as first seen), not the file's present hash. A revised PDF is another document;
 `index.json` (path → last hash) finds the earlier version, and `ReviewCarryOver` brings its notes
 over by the words they quote, keeping the rest as not placed (`earlier.json`, `unplaced.json`).
 

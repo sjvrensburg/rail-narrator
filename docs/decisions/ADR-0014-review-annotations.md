@@ -1,6 +1,6 @@
 # ADR-0014: Review annotations
 
-**Status:** accepted, implemented (2026-11-24) · **Date:** 2026-11-24 · **Follows:** ADR-0001, ADR-0012
+**Status:** accepted, implemented (2026-11-24) · **Date:** 2026-11-24 · **Follows:** ADR-0001, ADR-0012 · **Amended by:** ADR-0024 (the annotations go into the reader's PDF once they say so)
 
 ## Decision
 
@@ -62,7 +62,7 @@ Not reused:
   directory is fixed to `~/.config/railreader2`, the same boundary as `AppConfig`.
   `NullAnnotationStore` stays as Core's store. Rail Narrator's annotations live in a store of its
   own.
-- **Writing into the original PDF.** `WriteReconciled` rewrites the whole file and breaks a
+- **Writing into the original PDF** (until ADR-0024). `WriteReconciled` rewrites the whole file and breaks a
   digital signature. Only the export writes a PDF, to a path the reader chose, never over the
   source.
 

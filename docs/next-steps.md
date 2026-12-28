@@ -1,5 +1,11 @@
 # Next steps and open decisions
 
+Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
+annotations are written into the reader's PDF once they say so for that document. Open: Windows,
+and a round trip through RailReader2 itself (tested only with Core's writer, which it uses); a note
+deleted in another program comes back with the next write; and Core could return a pen mark of one
+point (`RefuseHiddenInk`), which would let such a PDF be written.
+
 Not yet released (`fix/lookahead-and-upgrades`, 28 December 2026, `status.md` item 160): the
 lookahead no longer prepares passages already read, RailReaderCore is at 0.102.0 and Avalonia at
 12.2.2 (ADR-0001), and the website states the speech model's licence. Open: Windows and most of the
@@ -114,7 +120,7 @@ Since PR #10:
   leave as Markdown, an annotated copy of the PDF and RailReader2 JSON, and a PDF's own
   annotations are shown read-only; notes on an earlier version of the file are brought to a
   revised one by the words they are on, and the rest wait to be placed as before or discarded.
-  The PDF is never modified. Open question: a note in the right margin shows its text cut off
+  The PDF itself is written only since ADR-0024. Open question: a note in the right margin shows its text cut off
   at fit-width (Core draws it to the icon's right); a Core option to draw it leftwards would
   settle it.
 

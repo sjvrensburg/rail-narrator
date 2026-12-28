@@ -191,7 +191,7 @@ public sealed class RailReaderExtractionSource : IExtractionSource, IDisposable
     {
         var backend = _backend ?? ExtractionBackend.ModelFree();
 
-        string contentHash = CacheKey.Sha256HexOfFile(request.FilePath);
+        string contentHash = request.DocumentId ?? CacheKey.Sha256HexOfFile(request.FilePath);
         int revision = request.Revision > 0 ? request.Revision : 1;
         var identity = new ExtractionIdentity(contentHash, revision);
 

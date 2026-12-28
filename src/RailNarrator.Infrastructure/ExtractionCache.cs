@@ -62,6 +62,8 @@ public sealed class CachingExtractionSource : IExtractionSource
     {
         ArgumentNullException.ThrowIfNull(request);
         LastWasCacheHit = false;
+        // The snapshot is stamped with the id it is kept under, whatever the file's bytes are now.
+        if (documentHash is not null) request = request with { DocumentId = documentHash };
 
         // An encrypted document's snapshot is its decrypted text: do not write it to disk.
         if (request.Password is not null)
@@ -97,7 +99,7 @@ public sealed class CachingExtractionSource : IExtractionSource
     public string EntryKey(ExtractionRequest request, string? documentHash = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        documentHash ??= CacheKey.Sha256HexOfFile(request.FilePath);
+        documentHash ??= request.DocumentId ?? CacheKey.Sha256HexOfFile(request.FilePath);
         string pages = request.Pages is null ? "all" : string.Join(",", request.Pages);
         return CacheKey.Sha256Hex(string.Join("␟",
             CacheKey.ForExtraction(documentHash, request.Options, request.Filters),

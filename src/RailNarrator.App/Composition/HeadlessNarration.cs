@@ -63,7 +63,7 @@ public static class HeadlessNarration
 
         try
         {
-            string hash = CacheKey.Sha256HexOfFile(document);
+            string hash = ServiceRegistry.CreateDocumentIdentities().Resolve(document);
             if (command == "narrate")
             {
                 if (File.Exists(narrationPath) && !Flag("--force"))
@@ -79,7 +79,7 @@ public static class HeadlessNarration
                     maths.EndpointProblem += reason => { lock (problems) if (problems.Add(reason)) errors.WriteLine("maths is not being interpreted: " + reason); };
 
                 output.WriteLine($"Reading {Path.GetFileName(document)}");
-                var plan = await BuildPlanAsync(services, document, ct).ConfigureAwait(false);
+                var plan = await BuildPlanAsync(services, document, hash, ct).ConfigureAwait(false);
                 output.WriteLine($"{plan.SegmentCount} passages, {plan.Segments.Count(s => s.Provenance == ScriptProvenance.PendingInterpretation)} of them maths to interpret");
 
                 var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -130,10 +130,10 @@ public static class HeadlessNarration
     }
 
     /// <summary>Extraction, reading units and plan for a document, as opening it in the window does.</summary>
-    public static async Task<NarrationPlan> BuildPlanAsync(ServiceRegistry services, string path, CancellationToken ct)
+    public static async Task<NarrationPlan> BuildPlanAsync(ServiceRegistry services, string path, string documentId, CancellationToken ct)
     {
         services.Extraction.AttachDocument(path);
-        var snapshot = await services.CachedExtraction.ExtractAsync(services.CreateExtractionRequest(path), null, ct).ConfigureAwait(false);
+        var snapshot = await services.CachedExtraction.ExtractAsync(services.CreateExtractionRequest(path) with { DocumentId = documentId }, null, ct).ConfigureAwait(false);
         if (snapshot.Pages.All(p => p.Coverage.CharCount == 0))
             throw new InvalidOperationException("This document has no readable text.");
         var units = services.CreateUnitBuilder([]).Build(snapshot, out _);
