@@ -1,7 +1,8 @@
 # Next steps and open decisions
 
-After 0.1.25, not released: RailReaderCore is at 0.107.2 (`chore/core-0.107.2`, `status.md` item 164),
-which keeps the comma of a low subscript on its line in tightly set text.
+After 0.1.25, not released: RailReaderCore is at 0.108.0 (`chore/core-0.108.0`, `status.md` items 164
+and 165), which keeps accents, superscripts and a low subscript's comma on their own line in tightly set
+text, and reads the words beside a formula that the layout model boxed without them.
 
 Handover note, 28 December 2026, 0.1.25 (`docs/releases/v0.1.25.md`): annotations are written into
 the reader's PDF once they say so for that document (PR #158, ADR-0024, `status.md` item 161); the
@@ -9,7 +10,7 @@ lookahead no longer prepares passages already read, and Avalonia is at 12.2.2 (P
 RailReaderCore is at 0.107.1 with PDFium 162 (PR #161, item 162, ADR-0001). Open: Windows, and Acrobat
 with a PDF written here; a note deleted in another program comes back with the next write; most of
 the window under Avalonia 12.2; two pages of the papers measured lose a clause to the layout
-model's boxes, which text in no block would show; and the website's samples still speak with
+model's boxes (read again with Core 0.108.0); and the website's samples still speak with
 phonon-31m-en.
 
 Handover note, 16 December 2026, released as 0.1.24 (`docs/releases/v0.1.24.md`): a release

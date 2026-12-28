@@ -3182,3 +3182,9 @@ threads meeting.
      four sentences lose a comma that belonged to the line above, the stray one named there among
      them, and nothing else in the scripts changes (ADR-0001). The two pages that lose a clause still
      do. *Not verified:* as item 162.
+165. **RailReaderCore 0.108.0** (`chore/core-0.108.0`, 28 December 2026, RailReaderCore#268). On the 277
+     pages of item 162 the accents in prose on another line than their letter fell from 53 to 0 and
+     the letters in no line from 825 to 717, and the clauses lost since item 162 are read again. On 46
+     pages of open papers chosen for these faults, 20 lines of prose that were not read ("where … and"
+     around a formula) are read, and their sentences still count as maths (ADR-0001). *Not verified:*
+     as item 162.

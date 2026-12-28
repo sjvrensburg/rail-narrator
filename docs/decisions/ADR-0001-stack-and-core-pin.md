@@ -319,3 +319,33 @@ scripts differs.
 **Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); the
 aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass with the models; a page was
 played in the headless window with its words highlighted. **Not run:** as for 0.107.1.
+
+## Amendment 2026-12-28: pin moved to 0.108.0
+
+All eight packages were moved to **0.108.0**, published from upstream commit
+`38681de4db448456c9aafa98b90c705ea88aeb8e` (tag `v0.108.0`), which answers RailReaderCore#268, filed from
+here with 46 pages of open papers as examples. In tightly set text an accent goes to the line of the
+letter under it, and superscripts standing clear of their letters no longer form a line of their own.
+A line of prose of which the layout model boxed only the formula ("where Δ = … and") becomes a text
+block over the whole line, so its words are read.
+
+**Measured** with PP-DocLayoutV4 INT8 against 0.107.2, on the same 13 papers (277 pages) and on the 46
+pages of the issue:
+
+| | 0.107.2 | 0.108.0 |
+|---|---|---|
+| 13 papers: letters in no line | 825 | 717 |
+| 13 papers: accents in prose on another line than their letter | 53 | 0 |
+| 13 papers: hats standing alone in a sentence | 44 | 12 |
+| 46 pages: accents in prose, captions and footnotes on another line | 50 | 0 |
+| 46 pages: lines of prose in no block | 20 | 0 |
+
+The clauses lost with 0.107.1 are read again. The changed sentences of both sets were read through: they
+read as printed or nearer to it, but for one matrix, no better than before, and a figure's axis label
+("rift scale"), of which more is read but not all. Such a line is no longer an `InlineMath` block, so
+that its sentence is flagged as maths rests on the unit builder's own detection; every recovered line
+with a formula was flagged. With PP-DocLayoutV3 the 46 pages had 7 lines in no block and now have none.
+
+**Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); the
+aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass with the models; a page was
+played in the headless window with its words highlighted. **Not run:** as for 0.107.1.
