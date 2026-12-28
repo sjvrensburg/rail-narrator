@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.26" date="2026-12-28">
+      <description>
+        <p>Pages with maths are read more completely: a hat or bar is read with its letter instead of being dropped or put into another sentence, and short lines around a formula ("where ... and") are no longer left out.</p>
+      </description>
+    </release>
     <release version="0.1.25" date="2026-12-28">
       <description>
         <p>Your highlights, notes and drawings can be kept in the PDF itself, where other PDF programs show them: Rail Narrator asks once for each document. Less text is missed on pages with maths, and fewer hats and subscripts are read away from their letters. Maths kept from earlier versions is interpreted again once.</p>
