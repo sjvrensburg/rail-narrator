@@ -288,17 +288,47 @@ public sealed class AnnotationsInPdfTests : IDisposable
     }
 
     [Fact]
-    public void APdfWithAPenMarkCoreCannotReadIsLeftAlone()
+    public void ADotAnotherProgramDrewSurvivesAWrite()
     {
         string pdf = Path.Combine(_dir, "dot.pdf");
-        File.WriteAllBytes(pdf, PdfWithADot());
-        string before = Hash(pdf);
+        File.WriteAllBytes(pdf, PdfWithInk("[[101 101]]"));
+        var document = Open(pdf);
+        Session(document).AddNote(0, 100, 100, "Mine");
+        Write(document, pdf);
+        var dot = Assert.Single(InFile(pdf).OfType<FreehandAnnotation>());
+        Assert.Equal("dot", dot.NativeId);
+        Assert.Single(dot.Points);
+        Assert.Single(InFile(pdf).OfType<TextNoteAnnotation>());
+    }
+
+    [Fact]
+    public void APenMarkOfSeveralStrokesKeepsThem()
+    {
+        string pdf = Path.Combine(_dir, "strokes.pdf");
+        File.WriteAllBytes(pdf, PdfWithInk("[[50 50 60 60] [101 101] [70 70 80 80 90 70]]"));
+        var document = Open(pdf);
+        Session(document).AddNote(0, 100, 100, "Mine");
+        Write(document, pdf);
+        var ink = Assert.Single(InFile(pdf).OfType<FreehandAnnotation>());
+        Assert.Equal([2, 1, 3], ink.Strokes().Select(s => s.Length));
+
+        var move = AnnotationMove.Begin(ink, 0, 0)!;
+        move.To(20, 20);
+        Assert.Equal([2, 1, 3], ink.Strokes().Select(s => s.Length));
+        Assert.Equal([2, 1, 3], Assert.IsType<FreehandAnnotation>(ReviewAnnotationJson.Clone(ink)).Strokes().Select(s => s.Length));
+    }
+
+    [Fact]
+    public void APenMarkWithNoPointsIsNotRead_ButStaysInTheFile()
+    {
+        string pdf = Path.Combine(_dir, "empty.pdf");
+        File.WriteAllBytes(pdf, PdfWithInk("[]"));
         Assert.Empty(InFile(pdf));
         var document = Open(pdf);
         Session(document).AddNote(0, 100, 100, "Mine");
-        var refused = Assert.Throws<PdfNotWrittenException>(() => Write(document, pdf));
-        Assert.Contains("pen marks", refused.Message);
-        Assert.Equal(before, Hash(pdf));
+        Write(document, pdf);
+        Assert.Single(InFile(pdf));
+        Assert.Contains("(dot)", Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
     }
 
     [Fact]
@@ -354,14 +384,14 @@ public sealed class AnnotationsInPdfTests : IDisposable
     }
 
     /// <summary>One page with a named pen mark of a single point.</summary>
-    private static byte[] PdfWithADot()
+    private static byte[] PdfWithInk(string strokes)
     {
         string[] objects =
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
-            "<< /Type /Annot /Subtype /Ink /NM (dot) /Rect [100 100 102 102] /InkList [[101 101]] /C [1 0 0] >>",
+            $"<< /Type /Annot /Subtype /Ink /NM (dot) /Rect [100 100 102 102] /InkList {strokes} /C [1 0 0] >>",
         ];
         var sb = new StringBuilder("%PDF-1.4\n");
         var offsets = new List<int>();

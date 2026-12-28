@@ -1,18 +1,18 @@
 # Next steps and open decisions
 
-**0.1.25 waits for the next RailReaderCore** (the maintainer's decision, 28 December 2026): what is
-under "Not yet released" below is merged. When that Core is out: upgrade, repeat the order survey and
-the opt-in model tests (ADR-0001), write annotations into real PDFs again (ADR-0024, *Measured*) and see whether
-`RefuseHiddenInk` is still needed, then release.
+**0.1.25 waits for a RailReaderCore with #259 fixed.** The upgrade to 0.104.0 is made
+(`chore/core-0.104.0`, 28 December 2026, ADR-0001, `status.md` item 162), and it showed that spaces
+from PDFium 162 have no height, which splits subscripts off their line in Core's line detection, for
+every app that uses it. `SpaceBoxes` works round it here. When Core has the fix: upgrade, remove
+`SpaceBoxes`, compare the order survey's scripts (ADR-0001), then release.
 
 Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
 annotations are written into the reader's PDF once they say so for that document. Tried
-with RailReader2 itself. Open: Windows and Acrobat; a note
-deleted in another program comes back with the next write; and Core could return a pen mark of one
-point (`RefuseHiddenInk`), which would let such a PDF be written.
+with RailReader2 itself. Open: Windows and Acrobat; and a note
+deleted in another program comes back with the next write.
 
 Not yet released (`fix/lookahead-and-upgrades`, 28 December 2026, `status.md` item 160): the
-lookahead no longer prepares passages already read, RailReaderCore is at 0.102.0 and Avalonia at
+lookahead no longer prepares passages already read, RailReaderCore went to 0.102.0 and Avalonia to
 12.2.2 (ADR-0001), and the website states the speech model's licence. Open: Windows and most of the
 window under Avalonia 12.2, and the website's samples still speak with phonon-31m-en.
 

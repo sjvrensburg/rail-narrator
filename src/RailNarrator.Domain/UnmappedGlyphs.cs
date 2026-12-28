@@ -38,8 +38,17 @@ public static class UnmappedGlyphResolver
 
     private static readonly Lazy<HashSet<string>> Words = new(LoadWords);
 
+    /// <summary>
+    /// What PDFium 162 gives for a glyph with no Unicode value and no code of its own to give instead.
+    /// </summary>
+    /// <remarks>
+    /// Any glyph may come out as this one value, so unlike a control character it does not stand for
+    /// the same glyph each time: it is unmapped, and no ligature is ever inferred for it.
+    /// </remarks>
+    public const char NoCode = '\uFFFF';
+
     /// <summary>True for a character value no text glyph legitimately has.</summary>
-    public static bool IsUnmapped(char c) => char.IsControl(c);
+    public static bool IsUnmapped(char c) => char.IsControl(c) || c == NoCode;
 
     /// <summary>
     /// Works out which ligature each unmapped code stands for.
@@ -58,7 +67,7 @@ public static class UnmappedGlyphResolver
             if (string.IsNullOrEmpty(token)) continue;
             for (int at = 0; at < token.Length; at++)
             {
-                if (!IsUnmapped(token[at])) continue;
+                if (!IsUnmapped(token[at]) || token[at] == NoCode) continue;
 
                 // The letters on either side, up to anything that is not a letter. A second unmapped
                 // glyph in the same word ends the run, so such a word simply fails to match.

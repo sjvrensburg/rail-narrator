@@ -160,8 +160,7 @@ public static class ModelManifest
 
     /// <summary>
     /// Docling Heron, FP32: Heron on a GPU (Core routes GPU requests here; its FP16 export
-    /// under-detects on a GPU). Core's registry has no checksum for it; the digest is of the file
-    /// RailReader2 downloaded, measured on this machine.
+    /// under-detects on a GPU). The digest is the one in Core's registry since 0.103.0.
     /// </summary>
     public static ModelAsset LayoutHeron { get; } = new(
         Id: "heron",

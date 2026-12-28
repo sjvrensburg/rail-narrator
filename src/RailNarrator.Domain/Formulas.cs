@@ -138,8 +138,8 @@ public static partial class FormulaTextLayerCheck
         return letters;
     }
 
-    /// <summary>An unmapped glyph leaves a control character or U+FFFD in the text layer.</summary>
-    private static bool HasUnmappedGlyphs(string text) => text.Any(c => c == '\uFFFD' || (char.IsControl(c) && c is not ('\n' or '\r' or '\t')));
+    /// <summary>An unmapped glyph leaves a control character, U+FFFF or U+FFFD in the text layer.</summary>
+    private static bool HasUnmappedGlyphs(string text) => text.Any(c => c == '\uFFFD' || (UnmappedGlyphResolver.IsUnmapped(c) && c is not ('\n' or '\r' or '\t')));
 
     /// <summary>
     /// Reconciles a transcription with the text layer. When each names exactly one Greek letter the

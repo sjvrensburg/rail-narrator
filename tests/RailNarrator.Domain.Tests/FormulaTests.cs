@@ -89,11 +89,13 @@ public sealed class FormulaTextLayerCheckTests
         Assert.Contains(formula.Notes, n => n.Contains("delta", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void ATextLayerWithUnmappedGlyphs_CannotShowALetterIsAbsent()
+    [Theory]
+    [InlineData('\u0003')]
+    [InlineData('\uFFFF')]
+    public void ATextLayerWithUnmappedGlyphs_CannotShowALetterIsAbsent(char unmapped)
     {
-        // The control character is a glyph the font gave no mapping for: it may be the xi.
-        var formula = FormulaTextLayerCheck.Reconcile(@"\zeta_t + \xi_t", "ζt + \u0003t");
+        // The character is a glyph the font gave no mapping for: it may be the xi.
+        var formula = FormulaTextLayerCheck.Reconcile(@"\zeta_t + \xi_t", $"ζt + {unmapped}t");
         Assert.False(formula.Disagrees);
         Assert.Empty(formula.Notes);
     }

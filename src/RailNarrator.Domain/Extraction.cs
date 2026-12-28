@@ -208,8 +208,9 @@ public static class ExtractorVersions
     /// 4: a page with little text is recognised only when it has ink outside that text.
     /// 5: brackets, "=" and "+" restored on a page whose maths font hides them (LegacyMathsEncoding).
     /// 6: "ϱ" restored where a text layer gives it as U+033A (MisreadMathsLetters).
+    /// 7: lines found with a space given a height, as PDFium gave it before 162 (SpaceBoxes).
     /// </remarks>
-    public const string Current = "extraction/6";
+    public const string Current = "extraction/7";
 }
 
 /// <summary>

@@ -417,6 +417,24 @@ public sealed class WordBoundaryTests
     }
 
     [Fact]
+    public void AGlyphPdfiumHasNoCodeFor_IsNeverSpokenNorTakenForALigature()
+    {
+        // PDFium 162 gives U+FFFF for any glyph with no Unicode value, so one word's worth of
+        // evidence says nothing about the next: "speci?cation" would make every one of them "fi".
+        var page = new PageBuilder()
+            .Typeset("The speci\uFFFFcation is tested \uFFFFrst and is signi\uFFFFcant in the sample.", 100f)
+            .Typeset("The innovation \uFFFF has mean zero for every value here.", 112f)
+            .Build();
+
+        string text = Narrated(Snapshot(page));
+
+        Assert.DoesNotContain("\uFFFF", text, StringComparison.Ordinal);
+        Assert.Contains("innovation has mean zero", text);
+        Assert.DoesNotContain("specification", text);
+        Assert.Empty(UnmappedGlyphResolver.Infer(["speci\uFFFFcation", "signi\uFFFFcant", "classi\uFFFFcation"]));
+    }
+
+    [Fact]
     public void ALineEndHyphenMarker_IsAHyphen_NotTheLigatureThatSharesItsCode()
     {
         // PDFium reports a line-ending hyphen as U+0002 — the very code this paper's fonts give to

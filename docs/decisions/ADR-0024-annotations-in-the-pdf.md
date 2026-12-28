@@ -52,10 +52,10 @@ file replaces the old one, by a rename, only when:
 - every page has the same fingerprint as before;
 - the file was not changed by another program meanwhile, and is still this document.
 
-One case cannot be seen that way. Core's reader does not return a pen mark of fewer than two points,
-and its writer deletes one that has a name. PDFium writes annotation dictionaries uncompressed, so a
-save that changes nothing shows how many pen marks there are; when there are more than were read,
-the PDF is left alone. A change in Core would remove the need for this.
+Until Core 0.104.0 one case could not be seen that way: a pen mark of a single point was not read,
+and one with a name was deleted, so such a PDF was left alone. Core now reads and keeps it
+(RailReaderCore#254) and the check is gone. A pen mark with no points at all is still not read, but
+stays in the file; tests hold both.
 
 When the PDF was changed elsewhere:
 
@@ -73,6 +73,8 @@ When the PDF was changed elsewhere:
 Thirteen PDFs from the reference machine (1 to 99 pages, up to 10 MB), one highlight written: every page drew
 the same after the save; the save took 0–69 ms, reading the annotations 0–142 ms and drawing
 all pages about 6–36 ms a page. A write draws the pages twice, so it is done off the UI thread.
+Repeated on Core 0.104.0 with a note, a rectangle and a pen stroke in each of 13 papers: all three
+read back, and the other pages compared (up to the first 8 of each PDF) drew the same.
 
 ## Consequences
 
