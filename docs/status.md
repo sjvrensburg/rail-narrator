@@ -3162,8 +3162,9 @@ threads meeting.
      *Not verified:* Windows; Acrobat opening or editing such a file; the
      notices for a signed PDF and for marks made on another computer, in the window; a saved
      narration played after a write (its lookup by id is what the tests cover).
-162. **RailReaderCore 0.105.0** (`chore/core-0.104.0`, 28 December 2026, issue #159), and with it
-     PDFium 162. On 277 pages of 13 papers the letters are the same and those in no line fell from
-     1,014 to 825, but two pages lose a clause that was read before and one paper has two stray
-     subscript marks (ADR-0001). A PDF with a pen mark of one point can now be written to. *Not
+162. **RailReaderCore 0.107.0** (`chore/core-0.104.0`, 28 December 2026, issue #159), and with it
+     PDFium 162. On 277 pages of 13 papers the letters are the same, those in no line fell from
+     1,014 to 825 and the hats read apart from their letters from 84 to 44. But two pages lose a
+     clause that was read before, and a subscript's comma can still be read in the wrong line
+     (ADR-0001, RailReaderCore#264). A PDF with a pen mark of one point can now be written to. *Not
      verified:* Windows; a processor without VNNI; a real PDF that gives U+FFFF.

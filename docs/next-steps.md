@@ -1,8 +1,8 @@
 # Next steps and open decisions
 
-**0.1.25 waits for RailReaderCore 0.106.0**, which goes on with the line detection (the maintainer,
-28 December 2026). The upgrade to 0.105.0 is made (`chore/core-0.104.0`, ADR-0001, `status.md` item
-162). With the next one, compare the order survey's scripts for hats standing alone in a sentence.
+**0.1.25 waits for a RailReaderCore with #264 fixed**: a subscript's comma can be read with the line
+below it. The upgrade to 0.107.0 is made (28 December 2026, ADR-0001, `status.md` item 162). With the
+next one, compare the order survey's scripts for stray commas and hats, then ask the maintainer.
 
 Not yet released (`feat/annotations-in-the-pdf`, 28 December 2026, ADR-0024, `status.md` item 161):
 annotations are written into the reader's PDF once they say so for that document. Tried
