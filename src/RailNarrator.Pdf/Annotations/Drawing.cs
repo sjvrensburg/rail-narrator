@@ -56,12 +56,81 @@ public sealed class StrokeDrag
     }
 }
 
+/// <summary>A resize under way with the select tool, by a handle of the selected pen stroke or picture.</summary>
+/// <remarks>
+/// As with <see cref="AnnotationMove"/>, the annotation itself changes as the pointer moves, and
+/// <see cref="ReviewSession.Resized"/> records the whole of it as one undoable step.
+/// </remarks>
+public abstract class AnnotationResize
+{
+    public abstract Annotation Annotation { get; }
+
+    public bool Resized { get; protected set; }
+
+    /// <summary>Starts a resize when (x, y) is on one of the annotation's handles; null otherwise, or for one that has none.</summary>
+    public static AnnotationResize? Begin(Annotation annotation, float x, float y) => annotation switch
+    {
+        FreehandAnnotation stroke => StrokeResize.Begin(stroke, x, y),
+        ImageAnnotation picture => PictureResize.Begin(picture, x, y),
+        _ => null,
+    };
+
+    public abstract void To(float x, float y);
+
+    /// <summary>Puts it back as it was (a resize taken away mid-way).</summary>
+    public abstract void Cancel();
+
+    /// <summary>From how it was to how it is.</summary>
+    internal abstract IUndoAction Action();
+}
+
+/// <summary>A picture scaled by one of its corners with its proportions kept, the opposite corner staying where it is (Core's way).</summary>
+public sealed class PictureResize : AnnotationResize
+{
+    private readonly ImageAnnotation _picture;
+    private readonly ResizeHandle _handle;
+    private readonly RectF _before;
+    private readonly float _startX, _startY;
+
+    private PictureResize(ImageAnnotation picture, ResizeHandle handle, float x, float y)
+    {
+        _picture = picture;
+        _handle = handle;
+        _before = Box(picture);
+        _startX = x;
+        _startY = y;
+    }
+
+    public override Annotation Annotation => _picture;
+
+    public static PictureResize? Begin(ImageAnnotation picture, float x, float y)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        var handle = AnnotationGeometry.HitTestResizeHandle(picture, x, y);
+        return handle == ResizeHandle.None ? null : new PictureResize(picture, handle, x, y);
+    }
+
+    public override void To(float x, float y)
+    {
+        Resized = true;
+        Set(AnnotationGeometry.ScaleFromCorner(_before, _handle, x - _startX, y - _startY));
+    }
+
+    public override void Cancel() => Set(_before);
+
+    internal override IUndoAction Action() => new ResizeImageAction(_picture, _before, Box(_picture));
+
+    private static RectF Box(ImageAnnotation p) => new(p.X, p.Y, p.X + p.W, p.Y + p.H);
+
+    private void Set(RectF box) => (_picture.X, _picture.Y, _picture.W, _picture.H) = (box.Left, box.Top, box.Width, box.Height);
+}
+
 /// <summary>
 /// A pen stroke stretched by one of its eight handles with the select tool, as Core's own tool does
 /// it: every point scaled from the old box to the new, and a stroke never made smaller than
 /// <see cref="MinSize"/> points either way.
 /// </summary>
-public sealed class StrokeResize
+public sealed class StrokeResize : AnnotationResize
 {
     /// <summary>The smallest box a stroke is resized to, in points (Core's limit).</summary>
     public const float MinSize = 10f;
@@ -81,12 +150,12 @@ public sealed class StrokeResize
 
     public FreehandAnnotation Stroke { get; }
 
+    public override Annotation Annotation => Stroke;
+
     public ResizeHandle Handle { get; }
 
     /// <summary>The points before the resize began.</summary>
     public List<PointF> Before { get; }
-
-    public bool Resized { get; private set; }
 
     /// <summary>Starts a resize when (x, y) is on one of the stroke's handles; null otherwise.</summary>
     public static StrokeResize? Begin(FreehandAnnotation stroke, float x, float y)
@@ -98,7 +167,7 @@ public sealed class StrokeResize
         return new StrokeResize(stroke, handle, bounds, x, y);
     }
 
-    public void To(float x, float y)
+    public override void To(float x, float y)
     {
         var box = AnnotationGeometry.ComputeNewBounds(_bounds, Handle, x, y, _startX, _startY);
         if (box.Width < MinSize || box.Height < MinSize) return;
@@ -112,6 +181,7 @@ public sealed class StrokeResize
         Stroke.Points = points;
     }
 
-    /// <summary>Puts it back as it was (a resize taken away mid-way).</summary>
-    public void Cancel() => Stroke.Points = [.. Before];
+    public override void Cancel() => Stroke.Points = [.. Before];
+
+    internal override IUndoAction Action() => new ResizeFreehandAction(Stroke, Before, [.. Stroke.Points]);
 }

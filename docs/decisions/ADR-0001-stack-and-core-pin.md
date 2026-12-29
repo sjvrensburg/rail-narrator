@@ -349,3 +349,29 @@ with a formula was flagged. With PP-DocLayoutV3 the 46 pages had 7 lines in no b
 **Verified:** 0 warnings; the default suite passes (1382 by the runner's count, 21 skipped); the
 aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass with the models; a page was
 played in the headless window with its words highlighted. **Not run:** as for 0.107.1.
+
+## Amendment 2026-12-29: pin moved to 0.109.0
+
+All eight packages were moved to **0.109.0**, published from upstream commit
+`c2b21cbee4e14de4886f669b0b62e30761f23de0` (tag `v0.109.0`). It adds pictures as annotations
+(`ImageAnnotation`, a `/Stamp` with RailReader's mark) and changes nothing in extraction. Stamps of
+other programs are still neither read nor changed.
+
+Core's reader now returns such pictures, so they reach the application without its asking, and four
+things were changed for them. `ReviewAnnotationJson.Clone` shares a picture's bytes, because Core's
+renderer keeps the decoded picture by that array and the page is drawn from copies: with copied bytes
+every change on the page would decode it again. The eraser passes over a picture, as Core's does;
+before, rubbing out a pen mark on one could have deleted the picture. The select tool moves and
+resizes one, since Core draws the handles. A picture takes no colour. Rail Narrator has no tool to
+place a picture.
+
+An `annotations.json` holding a picture cannot be read by 0.1.26 or earlier, which would set the
+file aside.
+
+**Measured** with PP-DocLayoutV4 INT8 against 0.108.0 on 9 papers (269 pages, at most 40 of each): the
+scripts are the same, line for line, and so are the counts of blocks and units.
+
+**Verified:** 0 warnings; the default suite passes (1389 by the runner's count, 21 skipped); the
+aligner, formula, PP-DocLayoutV4, PP-DocLayoutV3 and Heron tests pass with the models; pictures were
+erased around, resized, moved and right-clicked in the headless window. **Not run:** as for 0.107.1,
+and playback in the window, whose code and input are unchanged.

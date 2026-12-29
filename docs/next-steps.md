@@ -1,5 +1,9 @@
 # Next steps and open decisions
 
+After 0.1.26, not released: RailReaderCore is at 0.109.0 (`chore/core-0.109.0`, `status.md` item 166),
+which reads the pictures RailReader2 puts in a PDF. They are shown, listed, moved, resized and written
+here. Open: whether Rail Narrator should have a tool to place one itself.
+
 Handover note, 28 December 2026, 0.1.26 (`docs/releases/v0.1.26.md`): RailReaderCore is at 0.108.0
 (PR #165, `status.md` items 164 and 165), which keeps accents, superscripts and a low subscript's comma on their own line in tightly set
 text, and reads the words beside a formula that the layout model boxed without them.
