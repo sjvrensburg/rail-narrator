@@ -351,12 +351,12 @@ public sealed class ReviewSession
         return box;
     }
 
-    /// <summary>Records a resize already made on the page (<see cref="StrokeResize"/>) as one undoable step.</summary>
-    public void Resized(StrokeResize resize)
+    /// <summary>Records a resize already made on the page (<see cref="AnnotationResize"/>) as one undoable step.</summary>
+    public void Resized(AnnotationResize resize)
     {
         ArgumentNullException.ThrowIfNull(resize);
         if (!resize.Resized) return;
-        Apply(new Step([new ResizeFreehandAction(resize.Stroke, resize.Before, [.. resize.Stroke.Points]), new TouchAction(resize.Stroke, _now())], [], []));
+        Apply(new Step([resize.Action(), new TouchAction(resize.Annotation, _now())], [], []));
     }
 
     /// <summary>
@@ -634,7 +634,7 @@ public sealed class ReviewSession
     }
 
     /// <summary>
-    /// A copy of a sticky note, text box, rectangle or pen stroke put on a page as a new annotation
+    /// A copy of a sticky note, text box, rectangle, pen stroke or picture put on a page as a new annotation
     /// of the reader's (<see cref="AnnotationClipboard"/>): at a point when one is given (its
     /// top-left corner), otherwise where the original is, a step aside when that is this page.
     /// Kept inside the page. One undoable step.
@@ -678,10 +678,11 @@ public sealed class ReviewSession
         Apply(new Step([new EditContentsAction(annotation, old, value), new TouchAction(annotation, _now())], [], []));
     }
 
-    /// <summary>Gives an annotation (and the others made with it) another colour, as one undoable step.</summary>
+    /// <summary>Gives an annotation (and the others made with it) another colour, as one undoable step. A picture has none.</summary>
     public void Recolour(Annotation annotation, string colour)
     {
         ArgumentNullException.ThrowIfNull(annotation);
+        if (annotation is ImageAnnotation) return;
         var group = GroupOf(annotation).Select(g => g.Annotation).ToList();
         if (group.All(a => a.Color == colour && a.ColorComponents is null)) return;
         Apply(new Step([.. group.Select(a => (IUndoAction)new RecolourAction(a, colour)), new TouchAction(group[0], _now())], [], []));
@@ -886,7 +887,7 @@ public sealed class ReviewSession
 }
 
 /// <summary>
-/// An annotation copied, to paste: a sticky note, a text box, a rectangle or a pen stroke (Core's
+/// An annotation copied, to paste: a sticky note, a text box, a rectangle, a pen stroke or a picture (Core's
 /// <see cref="Annotation.IsCopyable"/>; a text markup belongs to the text it is on, and Ctrl+C on
 /// one copies its words). Held by the application, not the document, so a copy can be pasted into
 /// another document opened after.

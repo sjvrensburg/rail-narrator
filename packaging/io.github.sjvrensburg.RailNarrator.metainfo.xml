@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.27" date="2026-12-29">
+      <description>
+        <p>Pictures placed on a page in RailReader2 are shown and listed with the other annotations, and your own can be moved, resized, copied and deleted.</p>
+      </description>
+    </release>
     <release version="0.1.26" date="2026-12-28">
       <description>
         <p>Pages with maths are read more completely: a hat or bar is read with its letter instead of being dropped or put into another sentence, and short lines around a formula ("where ... and") are no longer left out.</p>

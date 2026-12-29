@@ -1144,7 +1144,7 @@ public sealed class PdfSurface : Control
                 item.Click += (_, _) => vm.RecolourSelected(index);
                 colours.Items.Add(item);
             }
-            menu.Items.Add(colours);
+            if (vm.SelectedTakesColour) menu.Items.Add(colours);
             menu.Items.Add(Item("_Join with the marks it overlaps", vm.MergeSelectedMark, "Ctrl+J"));
             menu.Items.Add(new Separator());
             menu.Items.Add(Item("_Delete", vm.DeleteSelectedAnnotation, "Delete"));

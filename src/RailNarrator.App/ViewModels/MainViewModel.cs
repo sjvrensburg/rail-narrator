@@ -593,7 +593,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var thread = replies.Prepend(root);
         if (_noteFilterWho == 1 && thread.All(i => i.FromPdf)) return false;
         if (_noteFilterWho == 2 && thread.All(i => !i.FromPdf)) return false;
-        if (_noteFilterColour > 0 && (_noteFilterColour > ReviewPalette.Count
+        if (_noteFilterColour > 0 && (_noteFilterColour > ReviewPalette.Count || root.Annotation is ImageAnnotation
             || !string.Equals(root.Annotation.Color, ReviewPalette.Hex(_noteFilterColour - 1), StringComparison.OrdinalIgnoreCase))) return false;
         if (_noteFilterState == 1 && thread.Any(i => i.State != ReviewState.None)) return false;
         if (_noteFilterState > 1 && _noteFilterState <= FilterStates.Length && thread.All(i => i.State != FilterStates[_noteFilterState - 1])) return false;
@@ -1098,7 +1098,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         DeleteSelectedAnnotation = new RelayCommand(() => { if (_session?.Selected is { } a) _session.Delete(a); },
             () => _session?.Selected is { } a && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen, OnCommandError);
         EditSelectedNote = new RelayCommand(() => { if (_session?.Selected is { } a) OpenNoteEditorFor(a); },
-            () => _session?.Selected is { } a && a is not (FreehandAnnotation or RectAnnotation) && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen,
+            () => _session?.Selected is { } a && a is not (FreehandAnnotation or RectAnnotation or ImageAnnotation) && _review?.IsFromPdf(a) != true && !IsNoteEditorOpen,
             OnCommandError);
         CopySelectedText = new RelayCommand(() => RunObserved(CopySelectedTextAsync(), "Could not copy"),
             () => _selection is not null
@@ -1135,7 +1135,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private AnnotationMove? _move;
     private BoxDrag? _box;
     private StrokeDrag? _stroke;
-    private StrokeResize? _resize;
+    private AnnotationResize? _resize;
     private bool _erasing;
     private AnnotationTool _boxTool;
     private (int Page, float X, float Y)? _pressedAt;
@@ -1452,10 +1452,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             _stroke = new StrokeDrag(pageIndex, x, y, ReviewPalette.Hex(ColourIndexOf(_tool)), ReviewPalette.OpacityFor(_tool), WidthOf(_tool));
             return true;
         }
-        if (_tool == AnnotationTool.None && _session.Selected is FreehandAnnotation selectedStroke
-            && _session.PageOf(selectedStroke) == pageIndex && StrokeResize.Begin(selectedStroke, x, y) is { } resize)
+        if (_tool == AnnotationTool.None && _session.Selected is { } selected && _review?.IsFromPdf(selected) != true
+            && _session.PageOf(selected) == pageIndex && AnnotationResize.Begin(selected, x, y) is { } resize)
         {
-            _resize = resize;   // a handle of the selected stroke: stretch it
+            _resize = resize;   // a handle of the selected stroke or picture: stretch it
             return true;
         }
         if (_tool == AnnotationTool.None)
@@ -1857,10 +1857,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Whether the selected annotation is the reader's own, and so can be changed.</summary>
     public bool SelectedIsOwn => _session?.Selected is { } a && _review?.IsFromPdf(a) != true;
 
+    /// <summary>Whether a colour can be given to it: a picture has none.</summary>
+    public bool SelectedTakesColour => SelectedIsOwn && _session?.Selected is not ImageAnnotation;
+
     /// <summary>The selected annotation takes a colour; the tools keep theirs.</summary>
     public void RecolourSelected(int index)
     {
-        if (index < 0 || index >= ReviewPalette.Count || _session?.Selected is not { } selected || !SelectedIsOwn) return;
+        if (index < 0 || index >= ReviewPalette.Count || _session?.Selected is not { } selected || !SelectedTakesColour) return;
         _session.Recolour(selected, ReviewPalette.Hex(index));
         StatusMessage = $"{ReviewPalette.NameOf(_services.CurrentSettings, index)}. Ctrl+Z undoes it.";
     }
@@ -1886,22 +1889,16 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Removes the annotation under a page point (and the others made with it), each one undoable.</summary>
     private void EraseAt(int pageIndex, float x, float y)
     {
-        if (_session is null || AnnotationAt(pageIndex, x, y, includePdf: false) is not { } hit) return;
+        if (_session is null || AnnotationAt(pageIndex, x, y, includePdf: false, erasing: true) is not { } hit) return;
         _session.Delete(hit);
         StatusMessage = "Erased. Ctrl+Z brings it back.";
     }
 
-    /// <summary>The topmost annotation under a page point: notes over drawings over markup, as drawn.</summary>
-    private Annotation? AnnotationAt(int pageIndex, float x, float y, bool includePdf = true)
-    {
-        if (_review is null) return null;
-        var onPage = RailReader.Renderer.Skia.AnnotationRenderer.SortByZOrder(
-            [.. (includePdf ? _review.PdfAnnotations(pageIndex).Concat(_review.PageAnnotations(pageIndex)) : _review.PageAnnotations(pageIndex))
-                .Where(a => !ReviewSession.IsReply(a))]);   // a reply is not drawn (AnnotationLayer)
-        for (int i = onPage.Count - 1; i >= 0; i--)
-            if (RailReader.Core.Services.AnnotationGeometry.HitTest(onPage[i], x, y)) return onPage[i];
-        return null;
-    }
+    /// <summary>The topmost annotation under a page point (<see cref="AnnotationLayer.TopmostAt"/>).</summary>
+    private Annotation? AnnotationAt(int pageIndex, float x, float y, bool includePdf = true, bool erasing = false)
+        => _review is null ? null : AnnotationLayer.TopmostAt(
+            includePdf ? _review.PdfAnnotations(pageIndex).Concat(_review.PageAnnotations(pageIndex)) : _review.PageAnnotations(pageIndex),
+            x, y, erasing);
 
     private static string Shorten(string text) => text.Length <= 60 ? text : text[..57] + "…";
 

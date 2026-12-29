@@ -4,7 +4,7 @@ namespace RailNarrator.Pdf.Annotations;
 
 /// <summary>
 /// An annotation dragged to a new place with the select tool: a sticky note, a text box, a
-/// rectangle or a pen stroke. Text markup is not moved; it belongs to the text it is on.
+/// rectangle, a pen stroke or a picture. Text markup is not moved; it belongs to the text it is on.
 /// </summary>
 /// <remarks>
 /// The annotation itself moves as the pointer does, so the page shows it where it will land; the
@@ -33,7 +33,7 @@ public sealed class AnnotationMove
     public bool Moved { get; private set; }
 
     public static bool CanMove(Annotation annotation)
-        => annotation is TextNoteAnnotation or FreeTextAnnotation or RectAnnotation or FreehandAnnotation;
+        => annotation is TextNoteAnnotation or FreeTextAnnotation or RectAnnotation or FreehandAnnotation or ImageAnnotation;
 
     /// <returns>Null for an annotation that does not move.</returns>
     public static AnnotationMove? Begin(Annotation annotation, float x, float y)

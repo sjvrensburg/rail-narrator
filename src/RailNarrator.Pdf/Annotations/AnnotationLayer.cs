@@ -1,6 +1,7 @@
 using RailNarrator.Domain;
 using RailReader.Core;
 using RailReader.Core.Models;
+using RailReader.Core.Services;
 using RailReader.Renderer.Skia;
 using SkiaSharp;
 
@@ -101,6 +102,13 @@ public sealed class AnnotationLayer
         _pages[pageIndex] = snapshot;
         return snapshot;
     }
+
+    /// <summary>The topmost of a page's annotations under a point: notes over drawings over markup over pictures, as drawn.</summary>
+    /// <param name="erasing">For the eraser, which passes over a picture as Core's does, so that what is drawn on one can be rubbed out.</param>
+    public static Annotation? TopmostAt(IEnumerable<Annotation> onPage, float x, float y, bool erasing = false)
+        // A reply is not drawn, so it is not hit.
+        => AnnotationRenderer.SortByZOrder([.. onPage.Where(a => !ReviewSession.IsReply(a) && !(erasing && a is ImageAnnotation))])
+            .LastOrDefault(a => AnnotationGeometry.HitTest(a, x, y));
 }
 
 /// <summary>

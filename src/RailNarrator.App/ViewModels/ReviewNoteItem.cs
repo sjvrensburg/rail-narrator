@@ -56,8 +56,8 @@ public sealed record ReviewNoteItem(Annotation Annotation, int PageIndex, string
 
     public bool HasQuote => Quote.Length > 0;
 
-    /// <summary>The annotation's own colour, for the swatch beside it.</summary>
-    public IBrush Swatch => Color.TryParse(Annotation.Color, out var colour)
+    /// <summary>The annotation's own colour, for the swatch beside it; a picture has none.</summary>
+    public IBrush Swatch => Annotation is ImageAnnotation ? Brushes.Transparent : Color.TryParse(Annotation.Color, out var colour)
         ? new SolidColorBrush(colour)
         : Brushes.Gold;
 

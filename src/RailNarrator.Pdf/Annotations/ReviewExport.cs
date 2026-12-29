@@ -36,6 +36,7 @@ public static class ReviewMarkdown
         FreeTextAnnotation => "Text box",
         FreehandAnnotation => "Pen",
         RectAnnotation => "Box",
+        ImageAnnotation => "Picture",
         CaretAnnotation => "Insertion",
         _ => "Annotation",
     };

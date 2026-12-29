@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using RailReader.Core.Models;
 
 namespace RailNarrator.Pdf.Annotations;
@@ -216,6 +217,23 @@ public static class ReviewAnnotationJson
         WriteIndented = true,
     };
 
+    /// <summary>The same, but for a picture's bytes, which <see cref="Clone"/> shares.</summary>
+    private static readonly JsonSerializerOptions WithoutPictureBytes = new(CoreFormat)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static info =>
+                {
+                    if (info.Type != typeof(ImageAnnotation)) return;
+                    foreach (var property in info.Properties)
+                        if (property.PropertyType == typeof(byte[])) property.ShouldSerialize = static (_, _) => false;
+                },
+            },
+        },
+    };
+
     private static readonly JsonSerializerOptions LinkFormat = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -253,14 +271,17 @@ public static class ReviewAnnotationJson
     /// A deep copy that keeps everything, including the state Core's JSON leaves out (a note's
     /// <see cref="TextNoteAnnotation.IsExpanded"/>, <see cref="Annotation.WrittenByRailReader"/>).
     /// Unlike Core's <c>CloneForPaste</c>, the copy keeps its identity and timestamps.
+    /// A picture's bytes are shared, not copied: nothing changes them in place, and Core's renderer
+    /// keeps the decoded picture by that array, so a copy of it would be decoded again at every change.
     /// </summary>
     public static Annotation Clone(Annotation source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var clone = JsonSerializer.Deserialize<Annotation>(JsonSerializer.Serialize(source, CoreFormat), CoreFormat)
+        var clone = JsonSerializer.Deserialize<Annotation>(JsonSerializer.Serialize(source, WithoutPictureBytes), CoreFormat)
             ?? throw new InvalidOperationException("An annotation copied to nothing.");
         clone.WrittenByRailReader = source.WrittenByRailReader;
         if (source is TextNoteAnnotation note && clone is TextNoteAnnotation copy) copy.IsExpanded = note.IsExpanded;
+        if (source is ImageAnnotation picture && clone is ImageAnnotation pictureCopy) pictureCopy.Data = picture.Data;
         return clone;
     }
 
