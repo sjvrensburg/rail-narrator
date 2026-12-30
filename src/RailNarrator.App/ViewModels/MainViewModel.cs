@@ -1911,6 +1911,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             command.RaiseCanExecuteChanged();
         RefreshRevisionCommands();
         ToggleKeepInPdf.RaiseCanExecuteChanged();
+        BringBackDeleted.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(KeepInPdf));
     }
 
@@ -2261,6 +2262,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             _review.Changed -= OnReviewChanged;
             _review.ViewChanged -= OnReviewViewChanged;
+            WithdrawNotices(_review);
         }
         if (_session is not null) _session.SelectionChanged -= OnReviewSelectionChanged;
         _review = null;
@@ -2467,27 +2469,52 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private void Show(StatusNotice notice)
     {
         // A lasting notice is not replaced: the newest of the others waits behind it.
-        if (_notice is { Lasting: true }) _waitingNotice = notice;
+        if (_notice is { Lasting: true }) Wait(notice);
         else Notice = notice;
+    }
+
+    /// <summary>Lasting notices wait in the order raised, then the newest of the others.</summary>
+    private void Wait(StatusNotice notice)
+    {
+        _waitingNotices.RemoveAll(n => !n.Lasting || n.Text == notice.Text);
+        _waitingNotices.Add(notice);
     }
 
     /// <summary>
     /// A notice the reader must see, about their own work (annotations not read or not saved).
     /// Later notices wait until it is dismissed; start-up's own, such as an engine that is not
-    /// installed, would otherwise replace it before it could be read.
+    /// installed, would otherwise replace it before it could be read. One raised while another stands
+    /// waits for it.
     /// </summary>
-    public void ShowLastingNotice(string text, string? actionLabel = null, Action? action = null)
+    /// <param name="about">Withdraws the notice when these notes' document is left (<see cref="StatusNotice.About"/>).</param>
+    public void ShowLastingNotice(string text, string? actionLabel = null, Action? action = null, object? about = null)
     {
-        if (_notice is { Lasting: false } current) _waitingNotice = current;
-        Notice = new StatusNotice(text, actionLabel, action, Lasting: true);
+        var notice = new StatusNotice(text, actionLabel, action, Lasting: true, About: about);
+        if (_notice is { Lasting: true } standing)
+        {
+            if (standing.Text == text) { Notice = notice; return; }
+            var other = _waitingNotices.Find(n => !n.Lasting);
+            Wait(notice);
+            if (other is not null) _waitingNotices.Add(other);
+            return;
+        }
+        if (_notice is { } current) Wait(current);
+        Notice = notice;
     }
 
-    private StatusNotice? _waitingNotice;
+    private readonly List<StatusNotice> _waitingNotices = [];
 
     private void CloseNotice()
     {
-        Notice = _waitingNotice;
-        _waitingNotice = null;
+        var next = _waitingNotices.FirstOrDefault();
+        if (next is not null) _waitingNotices.RemoveAt(0);
+        Notice = next;
+    }
+
+    private void WithdrawNotices(object about)
+    {
+        _waitingNotices.RemoveAll(n => ReferenceEquals(n.About, about));
+        if (ReferenceEquals(_notice?.About, about)) CloseNotice();
     }
 
     public RelayCommand NoticeAction { get; }
@@ -3139,12 +3166,14 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             }
             var review = await Task.Run(() => _services.ReviewAnnotations.Load(hash, path));
             // The PDF's own annotations (a co-reviewer's), read-only. Core's reader never throws.
-            var inPdf = _services.CurrentSettings.ShowPdfAnnotations || review.Document.Pdf.Place == AnnotationPlace.InPdf
-                ? await Task.Run(() => AnnotatedPdfExport.ReadExisting(path))
-                : null;
             string? author = Author;
-            bool tookFromPdf = inPdf is not null
-                && await Task.Run(() => AnnotationsInPdf.TakeFrom(review.Document, inPdf, CacheKey.Sha256HexOfFile(path), author));
+            var (inPdf, fromPdf) = _services.CurrentSettings.ShowPdfAnnotations || review.Document.Pdf.Place == AnnotationPlace.InPdf
+                ? await Task.Run(() =>
+                {
+                    var read = AnnotationsInPdf.Read(path, review.Document.Pdf);
+                    return ((AnnotationFile?)read.Annotations, AnnotationsInPdf.TakeFrom(review.Document, read, author));
+                })
+                : (null, PdfNews.None);
             (string? ProviderId, IReadOnlyList<TtsVoice> Voices, IReadOnlyList<string> Devices) available = (null, [], []);
             try { available = await voices; }
             catch (Exception ex)
@@ -3169,7 +3198,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             SavedNarrationChanged();
             AttachReview(review);
             if (inPdf is not null && _showPdfAnnotations) ShowPdfAnnotationsOf(inPdf);
-            if (tookFromPdf) _ = SaveTakenAsync(review.Document);
+            ReportFromPdf(review.Document, fromPdf, path);
+            _askedMissing.Clear();
+            _askedMissing.UnionWith(fromPdf.Missing);
+            if (fromPdf.Changed) _ = SaveTakenAsync(review.Document);
             OnReviewOpened(review.Document, inPdf, path);
 
             RebuildTranscript();

@@ -44,7 +44,8 @@ public sealed class OutlineItem
 
 /// <summary>A notice in the status bar with an optional action, as RailReader2's status toasts.</summary>
 /// <param name="Lasting">Stays until the reader dismisses it; notices raised meanwhile wait behind it.</param>
-public sealed record StatusNotice(string Text, string? ActionLabel = null, Action? Action = null, bool Lasting = false, bool Done = false)
+/// <param name="About">The notes it is about, when it goes with them: withdrawn when their document is left.</param>
+public sealed record StatusNotice(string Text, string? ActionLabel = null, Action? Action = null, bool Lasting = false, bool Done = false, object? About = null)
 {
     public bool HasAction => ActionLabel is not null && Action is not null;
 }

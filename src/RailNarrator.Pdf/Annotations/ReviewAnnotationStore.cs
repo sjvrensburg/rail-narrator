@@ -20,7 +20,8 @@ public sealed record ReviewLoadResult(ReviewDocument Document, string? Problem);
 /// whose path last had another hash is given that <see cref="EarlierVersion"/>, kept in
 /// <c>earlier.json</c>. The notes brought from it that could not be placed are in
 /// <c>unplaced.json</c> (Core's format), their links in <c>unplaced-links.json</c>. <c>pdf.json</c>
-/// says whether the reader wants the notes in the PDF too, and what was written there (ADR-0024). The earlier
+/// says whether the reader wants the notes in the PDF too, and what was written there (ADR-0024);
+/// <c>deleted-elsewhere.json</c> keeps the notes taken out because another program deleted them. The earlier
 /// version's own files are only ever read (<see cref="Peek"/>).
 /// </para>
 /// <para>
@@ -40,6 +41,7 @@ public sealed class ReviewAnnotationStore
     private const string UnplacedFile = "unplaced.json";
     private const string UnplacedLinksFile = "unplaced-links.json";
     private const string PdfFile = "pdf.json";
+    private const string DeletedElsewhereFile = "deleted-elsewhere.json";
 
     private readonly string _root;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -130,6 +132,14 @@ public sealed class ReviewAnnotationStore
             blocked |= unread;
         }
 
+        List<DeletedElsewhere>? deletedElsewhere = null;
+        string deletedPath = Path.Combine(dir, DeletedElsewhereFile);
+        if (File.Exists(deletedPath))
+        {
+            deletedElsewhere = ReadOrQuarantine(deletedPath, ReviewAnnotationJson.DeserializeDeletedElsewhere, problems, "notes deleted in another program", readOnly, out bool unread);
+            blocked |= unread;
+        }
+
         // The same path under another hash: the PDF was revised since it was annotated. Offered only
         // to a document with nothing of its own yet; once known, the offer is kept in earlier.json.
         var found = earlier?.Earlier;
@@ -150,7 +160,7 @@ public sealed class ReviewAnnotationStore
             }
             if (blocked) problems.Add("Changes to this document's annotations will not be saved until it is opened again.");
         }
-        var document = new ReviewDocument(documentContentHash, pdfPath, file, links, found, unplaced, unplacedState, earlier?.BroughtFrom) { Pdf = pdf ?? PdfState.None };
+        var document = new ReviewDocument(documentContentHash, pdfPath, file, links, found, unplaced, unplacedState, earlier?.BroughtFrom) { Pdf = pdf ?? PdfState.None, DeletedElsewhere = deletedElsewhere ?? [] };
         return new ReviewLoadResult(document, problems.Count == 0 ? null : string.Join(" ", problems));
     }
 
@@ -170,6 +180,7 @@ public sealed class ReviewAnnotationStore
         }
         string annotations = ReviewAnnotationJson.Serialize(document.File);
         string links = ReviewAnnotationJson.SerializeLinks(document.Links.Values.OrderBy(l => l.CreatedUtc));
+        string? deletedElsewhere = document.DeletedElsewhere.Count > 0 ? ReviewAnnotationJson.SerializeDeletedElsewhere(document.DeletedElsewhere) : null;
         string? sourcePath = document.SourcePath;
         string? earlier = document.Earlier is not null || document.BroughtFrom.Count > 0
             ? ReviewAnnotationJson.SerializeEarlier(document.Earlier, document.BroughtFrom)
@@ -195,12 +206,15 @@ public sealed class ReviewAnnotationStore
                         if (_written.TryGetValue(hash, out var done) && ReferenceEquals(done.Document, document) && done.Version >= version) return;
                     string dir = DirectoryFor(hash);
                     Directory.CreateDirectory(dir);
+                    // First: stopped after it, a note taken out is in both rather than in neither.
+                    if (deletedElsewhere is not null) WriteAtomically(Path.Combine(dir, DeletedElsewhereFile), deletedElsewhere);
                     WriteAtomically(Path.Combine(dir, AnnotationsFile), annotations);
                     WriteAtomically(Path.Combine(dir, LinksFile), links);
                     WriteOrRemove(Path.Combine(dir, UnplacedFile), unplaced);
                     WriteOrRemove(Path.Combine(dir, UnplacedLinksFile), unplacedLinks);
                     // None when bringing the earlier version's notes over was undone.
                     WriteOrRemove(Path.Combine(dir, EarlierFile), earlier);
+                    if (deletedElsewhere is null) WriteOrRemove(Path.Combine(dir, DeletedElsewhereFile), null);
                     if (sourcePath is not null) Remember(sourcePath, hash);
                     lock (_versions) _written[hash] = (document, version);
                 }

@@ -180,8 +180,9 @@ needs [ffmpeg](https://ffmpeg.org/), which you install yourself (`sudo apt insta
 
 A PDF is changed only if you say so. With your first highlight or note on it you are asked whether
 to write your annotations into the file; *Review* ▸ *Keep annotations in the PDF* changes the answer.
-Its pages and other people's annotations stay as they are, and a signed PDF is never written. Either
-way Rail Narrator keeps its own copy of your notes, and *Review* ▸ *Export* ▸ *Save an annotated copy
+Its pages and other people's annotations stay as they are, and a signed PDF is never written. An
+annotation you delete in another program is removed here too, or you are asked when that program may only
+have saved an older copy; *Review* ▸ *Bring back notes deleted elsewhere* undoes it. Either way Rail Narrator keeps its own copy of your notes, and *Review* ▸ *Export* ▸ *Save an annotated copy
 of the PDF…* makes a separate file. The highlight that follows the voice is never saved. An API key
 typed into Settings is stored in the settings file, which only your user can read.
 

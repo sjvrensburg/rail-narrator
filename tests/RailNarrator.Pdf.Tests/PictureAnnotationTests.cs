@@ -58,8 +58,9 @@ public sealed class PictureAnnotationTests : IDisposable
     {
         var document = _store.Load(_ids.Resolve(pdf), pdf).Document;
         document.Pdf = document.Pdf with { Place = AnnotationPlace.InPdf };
-        var inPdf = AnnotatedPdfExport.ReadExisting(pdf);
-        AnnotationsInPdf.TakeFrom(document, inPdf, CacheKey.Sha256HexOfFile(pdf), "Me");
+        var read = AnnotationsInPdf.Read(pdf, document.Pdf);
+        var inPdf = read.Annotations;
+        AnnotationsInPdf.TakeFrom(document, read, "Me");
         document.SetPdfAnnotations(inPdf);
         return document;
     }

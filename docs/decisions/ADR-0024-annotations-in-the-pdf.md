@@ -63,10 +63,54 @@ When the PDF was changed elsewhere:
   one last written here, because Core stamps an edit in place with the time of the write);
 - marks signed with the reader's name and made by Core's writer (RailReader2, or Rail Narrator on
   another computer) become the reader's own to change;
-- a note of the reader's that is missing there is **kept**, and goes back in with the next write. A
-  note deleted in another program therefore returns; losing one was judged worse.
-  The trial with RailReader2 showed why the two cannot be told apart: open on the same file, it saved
-  without a highlight written since it had read the file, which nobody had deleted.
+- a note of the reader's that is missing there is taken out here only when it was certainly deleted
+  there; otherwise it is kept, goes back in with the next write, and the reader is asked (next section).
+
+## A note missing from the PDF (amended 30 December 2026)
+
+At first every missing note was kept, so one deleted in another program came back; losing one was
+judged worse. The trial with RailReader2 had shown the difficulty: open on the same file, it saved
+without a highlight written since it had read the file, which nobody had deleted. It reads the
+annotations once and saves from that copy, making each page it holds annotations on what the copy says.
+
+A note is **certainly deleted** only when the program must have read it (`NotesElsewhere`):
+
+1. another note of ours, *first* written with it or later, is still on **its page**: the program held
+   that note, so it read the file after that write, and the missing one was there by then; or
+2. the file begins with the very bytes last written here, so the program only added to them. Poppler
+   (Okular, Evince, Papers) saves so.
+
+`pdf.json` keeps two numbers for each note: the write that first put it into the PDF, which is
+evidence, and the write since which it has been there without a break, which is what it is judged by.
+They must not be one number: a note put back has a new second one, but a program may have known it
+since the first. A note made or imported elsewhere has no first number, because the program it came
+from never needed to read it here; nor has one written before this was recorded. A note on another
+page proves nothing, because a page the program holds nothing on is not touched.
+
+- Certainly deleted: taken out here too, said in a notice with *Bring back*, and kept in
+  `deleted-elsewhere.json` (Review ▸ *Bring back notes deleted elsewhere*, the latest removed first).
+  Ctrl+Z puts it back as well.
+- Not certain, or with a reply still standing, or one page of a sentence marked across a page
+  break: kept, and a notice offers to remove it.
+- Changed here since it was written, or its card open: kept without asking.
+- Deleted *here* and brought back by an older copy: the reader's again, and a notice offers to remove
+  it. `pdf.json` keeps the ids of deleted notes for this. Before, it came back without a word.
+
+A write that finds the file changed judges in the same way, so it does not put back what was deleted.
+
+*Measured:* the first three forms of the rule were wrong (one number for each note; notes made elsewhere
+counted as evidence; a number surviving its note's absence), each found by random histories of
+the reader and two RailReader2 windows left open. As it is, 1,200 such histories (25 steps each, through
+the application's writer and Core's store) had about 10,700 notes missing though nobody deleted them,
+counted each time one was looked at, and none was judged deleted; 787 deletions were recognised. 40 others
+are a test, which fails with any of three such mistakes put back. In an earlier run about a fifth of the
+real deletions met were certain and the rest asked about; the histories are harsher than use, with
+old windows open most of the time. Real saves by Poppler 26.01 were judged rightly, fresh and from
+an older copy.
+
+*Not covered:* the deletion of a page's only or newest note by a program that saves the whole file is
+asked about, never certain. A note taken out by the write made on closing is said nowhere; the Review
+menu brings it back. RailReader2 itself, Acrobat and Windows have not been tried with this.
 
 ## Measured
 

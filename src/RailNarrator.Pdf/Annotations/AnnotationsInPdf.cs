@@ -15,6 +15,10 @@ public enum AnnotationPlace { NotAsked, InPdf, Beside }
 /// </param>
 public sealed record PdfState(AnnotationPlace Place, IReadOnlyList<string> Written)
 {
+    // Before None, which is made with them.
+    internal static readonly IReadOnlyDictionary<string, PdfMark> NoMarks = new Dictionary<string, PdfMark>();
+    internal static readonly IReadOnlyList<string> NoneDeleted = [];
+
     public static PdfState None { get; } = new(AnnotationPlace.NotAsked, []);
 
     /// <summary>SHA-256 of the file last written.</summary>
@@ -28,19 +32,45 @@ public sealed record PdfState(AnnotationPlace Place, IReadOnlyList<string> Writt
 
     /// <summary><see cref="DocumentIdentities.Fingerprint"/> of the document's pages.</summary>
     public string? Fingerprint { get; init; }
+
+    /// <summary>The length of the file last written: another program may have added to its end.</summary>
+    public long FileLength { get; init; }
+
+    /// <summary>How many writes there have been, which <see cref="Marks"/> count in.</summary>
+    public int Writes { get; init; }
+
+    /// <summary>What is known of each note that is or was in the PDF, by id. One without a mark was written before they were kept.</summary>
+    public IReadOnlyDictionary<string, PdfMark> Marks { get; init; } = NoMarks;
+
+    /// <summary>
+    /// Ids of notes that were in the PDF and are deleted: one that is there again was brought back by a
+    /// program that saved an older copy.
+    /// </summary>
+    public IReadOnlyList<string> Deleted { get; init; } = NoneDeleted;
 }
 
 /// <summary>The PDF cannot take annotations, or was left as it was because writing them was not safe.</summary>
 public sealed class PdfNotWrittenException(string message) : IOException(message);
 
 /// <summary>One write of the notes as they were when it was asked for, for the thread pool.</summary>
-public sealed record PdfWriteJob(string PdfPath, string DocumentId, AnnotationFile Notes, string NotesHash, PdfState State);
+public sealed record PdfWriteJob(string PdfPath, string DocumentId, AnnotationFile Notes, string NotesHash, PdfState State)
+{
+    /// <summary>The group of each note made with others, by id.</summary>
+    public IReadOnlyDictionary<string, string> Groups { get; init; } = new Dictionary<string, string>();
+}
 
 /// <param name="State">What is in the PDF now.</param>
 /// <param name="Changed">False when the PDF already held these notes and was not touched.</param>
 /// <param name="Count">The reader's annotations now in it.</param>
 /// <param name="Left">Those that could not be drawn into a PDF; they are kept beside it.</param>
-public sealed record PdfWriteResult(PdfState State, bool Changed, int Count, int Left);
+public sealed record PdfWriteResult(PdfState State, bool Changed, int Count, int Left)
+{
+    /// <summary>Notes deleted in the PDF by another program since the last write, and so not written: <see cref="PdfNews.DeletedThere"/>.</summary>
+    public IReadOnlyList<Annotation> DeletedThere { get; init; } = [];
+
+    /// <summary>Ids of notes that were missing, for a reason that cannot be told, and were put back.</summary>
+    public IReadOnlyList<string> PutBack { get; init; } = [];
+}
 
 /// <summary>
 /// The reader's annotations in their own PDF, as native annotations (ADR-0024), once they chose that
@@ -75,34 +105,58 @@ public static class AnnotationsInPdf
         => document.Pdf is { Place: AnnotationPlace.InPdf } state
             && state.Path == Path.GetFullPath(pdfPath) && state.NotesHash != NotesHash(document.File);
 
+    /// <summary>True when the notes are those the PDF was last known to hold.</summary>
+    public static bool HoldsNotes(ReviewDocument document) => document.Pdf.NotesHash == NotesHash(document.File);
+
     // ---- from the PDF ---------------------------------------------------------------------------
+
+    /// <summary>Reads a PDF's annotations. Blocking; off the UI thread.</summary>
+    public static PdfAsRead Read(string pdfPath, PdfState state)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pdfPath);
+        ArgumentNullException.ThrowIfNull(state);
+        byte[] bytes = File.ReadAllBytes(pdfPath);
+        return new PdfAsRead(new PdfAnnotationReader().Read(bytes), CacheKey.Sha256Hex(bytes), IsAddedToLast(bytes, state));
+    }
+
+    private static bool IsAddedToLast(byte[] bytes, PdfState state)
+        => state.FileHash is { } last && state.FileLength > 0 && bytes.Length > state.FileLength
+            && CacheKey.Sha256Hex(bytes.AsSpan(0, (int)state.FileLength)) == last;
 
     /// <summary>
     /// Annotations in the PDF that are the reader's though not kept here: made in RailReader2 or in
-    /// Rail Narrator on another computer, and signed with the reader's name (or, like the reader, with none).
+    /// Rail Narrator on another computer, and signed with the reader's name (or, like the reader, with none);
+    /// or deleted here and brought back by another program.
     /// </summary>
     public static IReadOnlyList<(int Page, Annotation Annotation)> ReadersOwn(ReviewDocument document, AnnotationFile inPdf, string? author)
     {
         var known = Ids(document.File);
         known.UnionWith(document.Pdf.Written);
+        var deleted = document.Pdf.Deleted.ToHashSet(StringComparer.Ordinal);
         return [.. inPdf.Pages.SelectMany(p => p.Value.Select(a => (p.Key, a)))
-            .Where(x => x.a.WrittenByRailReader && x.a.NativeId is { Length: > 0 } id && !known.Contains(id)
-                && string.Equals(x.a.Author ?? "", author ?? "", StringComparison.Ordinal))];
+            .Where(x => x.a.NativeId is { Length: > 0 } id && !known.Contains(id)
+                && (deleted.Contains(id) || x.a.WrittenByRailReader && string.Equals(x.a.Author ?? "", author ?? "", StringComparison.Ordinal)))];
     }
 
     /// <summary>
     /// Takes into the notes what the PDF knows better: a note changed there since, and the reader's
-    /// own notes made elsewhere. A note missing from the PDF is kept. Nothing is done unless the
-    /// reader chose the PDF. The caller saves, and says the document changed, when this is true.
+    /// own notes made elsewhere. Nothing is done unless the reader chose the PDF. A note missing from
+    /// the PDF stays among the notes; the answer says which were deleted there and which may have been.
+    /// The caller saves the notes and <see cref="ReviewDocument.Pdf"/> when <see cref="PdfNews.Changed"/>.
     /// </summary>
-    public static bool TakeFrom(ReviewDocument document, AnnotationFile inPdf, string fileHash, string? author)
+    public static PdfNews TakeFrom(ReviewDocument document, PdfAsRead pdf, string? author)
     {
-        if (document.Pdf.Place != AnnotationPlace.InPdf) return false;
-        bool upToDate = document.Pdf.NotesHash == NotesHash(document.File);
-        // The file last written here has nothing newer, and its dates are those of the write.
-        bool changed = fileHash != document.Pdf.FileHash && TakeNewer(document.File, inPdf);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(pdf);
+        if (document.Pdf.Place != AnnotationPlace.InPdf) return PdfNews.None;
+        bool upToDate = HoldsNotes(document);
+        // The file last written here has nothing newer and lacks nothing, and its dates are those of the write.
+        bool elsewhere = pdf.FileHash != document.Pdf.FileHash;
+        var (deleted, missing) = elsewhere
+            ? NotesElsewhere.Classify(document.File, GroupsOf(document), document.Pdf, pdf.Annotations, pdf.Appended) : ([], []);
+        List<Annotation> newer = elsewhere ? TakeNewer(document.File, pdf.Annotations) : [];
 
-        var own = ReadersOwn(document, inPdf, author);
+        var own = ReadersOwn(document, pdf.Annotations, author);
         foreach (var (page, annotation) in own)
         {
             var copy = ReviewAnnotationJson.Clone(annotation);
@@ -110,20 +164,39 @@ public static class AnnotationsInPdf
             if (!document.File.Pages.TryGetValue(page, out var list)) document.File.Pages[page] = list = [];
             list.Add(copy);
         }
-        if (own.Count > 0)
-            document.Pdf = document.Pdf with { Written = [.. document.Pdf.Written, .. own.Select(o => o.Annotation.NativeId!)] };
-        changed |= own.Count > 0;
-        // What was taken is in the PDF already: it is no reason to write it.
-        if (changed && upToDate) document.Pdf = document.Pdf with { NotesHash = NotesHash(document.File) };
-        return changed;
+        if (deleted.Count + newer.Count + own.Count == 0) return PdfNews.None with { Missing = missing };
+
+        var gone = deleted.Select(a => a.NativeId!).ToHashSet(StringComparer.Ordinal);
+        var taken = own.Select(o => o.Annotation.NativeId!).ToHashSet(StringComparer.Ordinal);
+        var returned = document.Pdf.Deleted.Where(taken.Contains).ToList();
+        var marks = document.Pdf.Marks.ToDictionary(StringComparer.Ordinal);
+        foreach (string id in gone) marks[id] = new PdfMark(marks[id].First, 0, null);
+        foreach (var note in newer)
+            if (marks.TryGetValue(note.NativeId!, out var mark)) marks[note.NativeId!] = mark with { Digest = NotesElsewhere.Digest(note) };
+        document.Pdf = document.Pdf with
+        {
+            Written = [.. document.Pdf.Written.Where(id => !gone.Contains(id)), .. taken],
+            Deleted = [.. document.Pdf.Deleted.Where(id => !taken.Contains(id)), .. gone],
+            Marks = marks,
+            // What was taken is in the PDF already, and what is to go is not: neither is a reason to write it.
+            NotesHash = upToDate ? NotesHash(Without(document.File, gone)) : document.Pdf.NotesHash,
+        };
+        return new PdfNews(true, deleted, missing, returned);
     }
+
+    private static AnnotationFile Without(AnnotationFile file, HashSet<string> ids)
+        => new() { Pages = file.Pages.ToDictionary(p => p.Key, p => p.Value.Where(a => a.NativeId is not { } id || !ids.Contains(id)).ToList()) };
+
+    private static Dictionary<string, string> GroupsOf(ReviewDocument document)
+        => document.Links.Values.Where(l => l.GroupId is not null).ToDictionary(l => l.NativeId, l => l.GroupId!, StringComparer.Ordinal);
 
     /// <summary>A PDF's dates are in whole seconds.</summary>
     private static readonly TimeSpan DateSlack = TimeSpan.FromSeconds(2);
 
-    private static bool TakeNewer(AnnotationFile notes, AnnotationFile inPdf)
+    /// <returns>The notes taken, as they now are.</returns>
+    private static List<Annotation> TakeNewer(AnnotationFile notes, AnnotationFile inPdf)
     {
-        bool changed = false;
+        var taken = new List<Annotation>();
         var there = new Dictionary<string, Annotation>(StringComparer.Ordinal);
         foreach (var a in inPdf.Pages.Values.SelectMany(p => p))
             if (a.NativeId is { Length: > 0 } id) there.TryAdd(id, a);
@@ -135,9 +208,9 @@ public static class AnnotationsInPdf
                 var copy = ReviewAnnotationJson.Clone(other);
                 copy.Source = AnnotationSource.RailReader;
                 list[i] = copy;
-                changed = true;
+                taken.Add(copy);
             }
-        return changed;
+        return taken;
     }
 
     // ---- into the PDF ---------------------------------------------------------------------------
@@ -149,7 +222,7 @@ public static class AnnotationsInPdf
         // Imported from a file that had none: an annotation without an id cannot be found again.
         foreach (var annotation in document.File.Pages.Values.SelectMany(p => p))
             if (string.IsNullOrEmpty(annotation.NativeId)) annotation.NativeId = Guid.NewGuid().ToString();
-        return new PdfWriteJob(pdfPath, document.DocumentContentHash, Copy(document.File), NotesHash(document.File), document.Pdf);
+        return new PdfWriteJob(pdfPath, document.DocumentContentHash, Copy(document.File), NotesHash(document.File), document.Pdf) { Groups = GroupsOf(document) };
     }
 
     /// <summary>
@@ -174,9 +247,20 @@ public static class AnnotationsInPdf
         var reader = new PdfAnnotationReader();
         var before = reader.Read(original);
         var notes = job.Notes;
-        // Saved by another program since: what was changed there is not undone. The notes kept here
-        // learn of it when the document is next opened.
-        bool newerThere = originalHash != job.State.FileHash && TakeNewer(notes, before);
+        string notesHash = job.NotesHash;
+        // Saved by another program since: what was deleted or changed there is not undone. The caller
+        // is told of the deletions; the notes kept here learn of the changes when the document is next opened.
+        bool elsewhere = originalHash != job.State.FileHash;
+        var (deleted, missing) = elsewhere
+            ? NotesElsewhere.Classify(notes, job.Groups, job.State, before, IsAddedToLast(original, job.State)) : ([], []);
+        if (deleted.Count > 0)
+        {
+            notes = Without(notes, deleted.Select(a => a.NativeId!).ToHashSet(StringComparer.Ordinal));
+            notesHash = NotesHash(notes);
+        }
+        bool newerThere = elsewhere && TakeNewer(notes, before).Count > 0;
+        var digests = notes.Pages.Values.SelectMany(p => p).DistinctBy(a => a.NativeId)
+            .ToDictionary(a => a.NativeId!, NotesElsewhere.Digest, StringComparer.Ordinal);
 
         byte[] annotated = DocumentIdentities.Stamp(Compose(original, before, notes, job.State.Written), job.DocumentId);
 
@@ -197,7 +281,11 @@ public static class AnnotationsInPdf
         {
             Written = [.. inside.Order(StringComparer.Ordinal)],
             // Not recorded as this file when it holds something the notes kept here do not know yet.
-            FileHash = newerThere ? null : hash, NotesHash = job.NotesHash, Path = Path.GetFullPath(job.PdfPath), Fingerprint = pages,
+            FileHash = newerThere ? null : hash, NotesHash = notesHash, Path = Path.GetFullPath(job.PdfPath), Fingerprint = pages,
+            FileLength = annotated.Length,
+            Writes = job.State.Writes + 1,
+            Marks = MarksAfter(job.State, Ids(before), inside, digests),
+            Deleted = [.. job.State.Deleted.Union(job.State.Written.Where(id => !ids.Contains(id)), StringComparer.Ordinal).Where(id => !inside.Contains(id))],
         };
         // Known before it exists: stopped between here and the end, the new file is still this
         // document, and whatever of ours it holds is still known to be ours.
@@ -208,7 +296,26 @@ public static class AnnotationsInPdf
         });
         Replace(path, annotated, originalHash);
         store.SavePdfState(job.DocumentId, written);
-        return new PdfWriteResult(written, true, inside.Count, ids.Count - inside.Count);
+        return new PdfWriteResult(written, true, inside.Count, ids.Count - inside.Count)
+        {
+            DeletedThere = deleted, PutBack = [.. missing.Where(inside.Contains)],
+        };
+    }
+
+    private static Dictionary<string, PdfMark> MarksAfter(PdfState state, HashSet<string> before, HashSet<string> inside, Dictionary<string, string> digests)
+    {
+        int now = state.Writes + 1;
+        var known = state.Written.Concat(state.Deleted).Concat(before).ToHashSet(StringComparer.Ordinal);
+        // One that left the PDF keeps the write that first put it there: a program may still hold it from then.
+        var marks = state.Marks.Where(m => m.Value.First > 0 && !inside.Contains(m.Key))
+            .ToDictionary(m => m.Key, m => new PdfMark(m.Value.First, 0, null), StringComparer.Ordinal);
+        foreach (string id in inside)
+        {
+            var mark = state.Marks.GetValueOrDefault(id);
+            int first = mark?.First ?? (known.Contains(id) ? 0 : now);
+            marks[id] = new PdfMark(first, before.Contains(id) ? mark?.Since ?? 0 : now, digests[id]);
+        }
+        return marks;
     }
 
     /// <summary>

@@ -16,6 +16,9 @@ public sealed partial class MainViewModel
 
     public RelayCommand ToggleKeepInPdf { get; private set; } = null!;
 
+    /// <summary>Puts back the notes last taken out because another program had deleted them.</summary>
+    public RelayCommand BringBackDeleted { get; private set; } = null!;
+
     /// <summary>True when the open document's annotations are written into the PDF.</summary>
     public bool KeepInPdf => _review?.Pdf.Place == AnnotationPlace.InPdf;
 
@@ -25,10 +28,17 @@ public sealed partial class MainViewModel
     private ReviewDocument? _askedAbout;
     private string? _lastPdfWriteError;
 
+    /// <summary>Notes missing from the PDF that the reader was asked about, until a write has put them back.</summary>
+    private readonly HashSet<string> _askedMissing = new(StringComparer.Ordinal);
+
     private void SetUpAnnotationsInPdf()
-        => ToggleKeepInPdf = new RelayCommand(
+    {
+        ToggleKeepInPdf = new RelayCommand(
             () => ChooseAnnotationPlaceAsync(KeepInPdf ? AnnotationPlace.Beside : AnnotationPlace.InPdf),
             () => _review is not null && !Busy, OnCommandError);
+        BringBackDeleted = new RelayCommand(() => _session?.BringBackDeletedElsewhere(),
+            () => _review?.DeletedElsewhere.Count > 0 && !IsNoteEditorOpen, OnCommandError);
+    }
 
     /// <summary>After every change of the notes: writes them soon, or asks where they go when that is not known.</summary>
     private void OnNotesChangedForPdf(ReviewDocument review)
@@ -80,13 +90,16 @@ public sealed partial class MainViewModel
         if (!ReferenceEquals(_review, review)) return;
 
         // The reader's own marks already in the PDF (RailReader2's, another computer's) become theirs to change.
-        var (inPdf, hash) = await Task.Run(() => (AnnotatedPdfExport.ReadExisting(path), CacheKey.Sha256HexOfFile(path)));
+        var read = await Task.Run(() => AnnotationsInPdf.Read(path, review.Pdf));
         if (!ReferenceEquals(_review, review)) return;
-        if (AnnotationsInPdf.TakeFrom(review, inPdf, hash, Author))
+        var news = AnnotationsInPdf.TakeFrom(review, read, Author);
+        if (news.Changed)
         {
-            if (ShowPdfAnnotations) review.SetPdfAnnotations(inPdf);
+            if (ShowPdfAnnotations) review.SetPdfAnnotations(read.Annotations);
             review.MarkChanged();
         }
+        ReportFromPdf(review, news, path);
+        _askedMissing.UnionWith(news.Missing);
         if (review.File.Pages.Values.Any(p => p.Count > 0)) SchedulePdfWrite(review);
     }
 
@@ -142,6 +155,15 @@ public sealed partial class MainViewModel
             var result = await Task.Run(() => AnnotationsInPdf.Write(job, _services.ReviewAnnotations, _services.Identities));
             review.Pdf = result.State;
             _lastPdfWriteError = null;
+            // Those asked about when the document was opened are only now put back: that is no news.
+            string[] putBack = [.. result.PutBack.Where(id => !_askedMissing.Contains(id))];
+            if (result.Changed) _askedMissing.Clear();
+            if (result.DeletedThere.Count > 0 || putBack.Length > 0)
+            {
+                ReportFromPdf(review, new PdfNews(true, result.DeletedThere, putBack, []), path);
+                // The document may be on its way out: what was taken out is kept before it goes.
+                if (result.DeletedThere.Count > 0) await SaveReviewAsync(review);
+            }
             if (!result.Changed || !ReferenceEquals(_review, review)) return;
             string name = Path.GetFileName(path);
             if (result.Left > 0)
@@ -159,6 +181,58 @@ public sealed partial class MainViewModel
         }
         finally { _pdfGate.Release(); }
     }
+
+    /// <summary>
+    /// What another program did to the reader's notes (ADR-0024): takes out those it deleted, which can
+    /// be brought back, and asks about those that may have been deleted or were brought back by an
+    /// older copy. Those are kept unless the reader says otherwise.
+    /// </summary>
+    private void ReportFromPdf(ReviewDocument review, PdfNews news, string path)
+    {
+        bool open = ReferenceEquals(_review, review);
+        string name = Path.GetFileName(path);
+        if (news.DeletedThere.Count > 0)
+        {
+            var session = open && _session is { } current ? current : new ReviewSession(review);
+            // The note whose card is open is being written on, or answered: it stays.
+            string? inHand = open ? (_draft?.Existing ?? _draft?.ReplyTo)?.NativeId : null;
+            bool due = ReferenceEquals(_pdfDue, review);
+            int count = session.TakeOutDeletedElsewhere(news.DeletedThere, a => inHand is not null && a.NativeId == inHand);
+            if (AnnotationsInPdf.HoldsNotes(review))
+            {
+                // The PDF lacks them already: taking them out here is no reason to write it.
+                if (!due && ReferenceEquals(_pdfDue, review)) StopPdfTimer();
+            }
+            else if (open) SchedulePdfWrite(review);
+            if (open && count > 0)
+                // Lasting, as the question below: about the reader's own work, and start-up has notices of its own.
+                ShowLastingNotice(count == 1 ? $"An annotation deleted from {name} in another program was removed here too."
+                        : $"{count} annotations deleted from {name} in another program were removed here too.",
+                    "Bring back", () => { if (ReferenceEquals(_review, review)) _session?.BringBackDeletedElsewhere(); }, about: review);
+        }
+        if (!open || news.Missing.Count + news.Returned.Count == 0) return;
+        int missing = CountTogether(review, news.Missing), returned = CountTogether(review, news.Returned);
+        string text = (missing, returned) switch
+        {
+            (1, 0) => $"An annotation was missing from {name}: deleted in another program, or lost when it saved an older copy. Rail Narrator kept it.",
+            (_, 0) => $"{missing} annotations were missing from {name}: deleted in another program, or lost when it saved an older copy. Rail Narrator kept them.",
+            (0, 1) => $"An annotation you deleted is back in {name}: another program saved an older copy.",
+            (0, _) => $"{returned} annotations you deleted are back in {name}: another program saved an older copy.",
+            _ => $"Another program changed {name}: {missing} of your annotations were missing, and {returned} you had deleted came back. Rail Narrator kept them all.",
+        };
+        string[] ids = [.. news.Missing, .. news.Returned];
+        ShowLastingNotice(text, missing + returned == 1 ? "Remove it" : "Remove them", () =>
+        {
+            if (!ReferenceEquals(_review, review) || _session is not { } session) return;
+            foreach (string id in ids)
+                if (review.File.Pages.Values.SelectMany(p => p).FirstOrDefault(a => a.NativeId == id) is { } annotation)
+                    session.Delete(annotation);
+        }, about: review);
+    }
+
+    /// <summary>How many annotations the reader would count: a sentence marked across a page break is one.</summary>
+    private static int CountTogether(ReviewDocument review, IEnumerable<string> ids)
+        => ids.Select(id => review.Links.GetValueOrDefault(id)?.GroupId ?? id).Distinct().Count();
 
     /// <summary>Keeps what opening the document took from the PDF.</summary>
     private async Task SaveTakenAsync(ReviewDocument review)

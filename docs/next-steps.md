@@ -1,5 +1,10 @@
 # Next steps and open decisions
 
+Not released yet, 30 December 2026: a note deleted in another program no longer comes back when that is
+certain, and is asked about when it is not (`feat/notes-deleted-elsewhere`, ADR-0024, `status.md` item 167).
+Open: trying it with RailReader2 itself, Acrobat and Windows; and whether a page's only or newest
+note, which is always asked about, should be told apart too, which would need the other program's help.
+
 Handover note, 29 December 2026, 0.1.27 (`docs/releases/v0.1.27.md`): RailReaderCore is at 0.109.0 (PR #166, `status.md` item 166),
 which reads the pictures RailReader2 puts in a PDF. They are shown, listed, moved, resized and written
 here. Open: whether Rail Narrator should have a tool to place one itself.
@@ -12,7 +17,7 @@ Handover note, 28 December 2026, 0.1.25 (`docs/releases/v0.1.25.md`): annotation
 the reader's PDF once they say so for that document (PR #158, ADR-0024, `status.md` item 161); the
 lookahead no longer prepares passages already read, and Avalonia is at 12.2.2 (PR #157, item 160);
 RailReaderCore is at 0.107.1 with PDFium 162 (PR #161, item 162, ADR-0001). Open: Windows, and Acrobat
-with a PDF written here; a note deleted in another program comes back with the next write; most of
+with a PDF written here; most of
 the window under Avalonia 12.2; two pages of the papers measured lose a clause to the layout
 model's boxes (read again with Core 0.108.0); and the website's samples still speak with
 phonon-31m-en.

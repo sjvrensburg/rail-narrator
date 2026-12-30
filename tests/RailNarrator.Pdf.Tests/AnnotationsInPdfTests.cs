@@ -32,7 +32,7 @@ public sealed class AnnotationsInPdfTests : IDisposable
     private ReviewDocument Open(string pdf, string? author = "Me", ReviewAnnotationStore? store = null, DocumentIdentities? ids = null)
     {
         var document = (store ?? _store).Load((ids ?? _ids).Resolve(pdf), pdf).Document;
-        AnnotationsInPdf.TakeFrom(document, AnnotatedPdfExport.ReadExisting(pdf), Hash(pdf), author);
+        AnnotationsInPdf.TakeFrom(document, AnnotationsInPdf.Read(pdf, document.Pdf), author);
         return document;
     }
 
@@ -243,7 +243,7 @@ public sealed class AnnotationsInPdfTests : IDisposable
         Assert.Single(AnnotationsInPdf.ReadersOwn(there, AnnotatedPdfExport.ReadExisting(pdf), "Me"));
 
         there.Pdf = there.Pdf with { Place = AnnotationPlace.InPdf };
-        Assert.True(AnnotationsInPdf.TakeFrom(there, AnnotatedPdfExport.ReadExisting(pdf), Hash(pdf), "Me"));
+        Assert.True(AnnotationsInPdf.TakeFrom(there, AnnotationsInPdf.Read(pdf, there.Pdf), "Me").Changed);
         var mine = Assert.Single(there.File.Pages[0]);
         Session(there).SetNote(mine, "Mine, changed there");
         var result = AnnotationsInPdf.Write(AnnotationsInPdf.Prepare(there, pdf), store, ids);
@@ -376,10 +376,16 @@ public sealed class AnnotationsInPdfTests : IDisposable
     [Fact]
     public void WhatIsInThePdfIsKeptAndReadBack()
     {
-        var state = new PdfState(AnnotationPlace.Beside, ["a", "b"]) { FileHash = "f", Path = "/p", NotesHash = "n", Fingerprint = "1:0:x" };
+        var state = new PdfState(AnnotationPlace.Beside, ["a", "b"])
+        {
+            FileHash = "f", Path = "/p", NotesHash = "n", Fingerprint = "1:0:x", FileLength = 12, Writes = 3,
+            Marks = new Dictionary<string, PdfMark> { ["a"] = new(1, 2, "d"), ["c"] = new(1, 0, null) }, Deleted = ["c"],
+        };
         _store.SavePdfState("0123", state);
         var read = _store.Load("0123", null).Document.Pdf;
-        Assert.Equal(state with { Written = read.Written }, read);
+        Assert.Equal(state with { Written = read.Written, Marks = read.Marks, Deleted = read.Deleted }, read);
+        Assert.Equal(state.Marks, read.Marks);
+        Assert.Equal(state.Deleted, read.Deleted);
         Assert.Equal(state.Written, read.Written);
     }
 
