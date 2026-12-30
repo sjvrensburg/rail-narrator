@@ -119,6 +119,9 @@ public sealed class ReviewDocument
     /// <summary>Whether the reader wants these annotations in the PDF, and what is there (ADR-0024).</summary>
     public PdfState Pdf { get; set; } = PdfState.None;
 
+    /// <summary>Notes taken out because they were deleted in another program, the latest last: kept until the reader brings them back.</summary>
+    public List<DeletedElsewhere> DeletedElsewhere { get; init; } = [];
+
     /// <summary>
     /// The document's id (<see cref="DocumentIdentities"/>): SHA-256 of the PDF's bytes as first seen,
     /// and the key the annotations are stored under.
@@ -321,8 +324,26 @@ public static class ReviewAnnotationJson
         catch (NotSupportedException) { return null; }
     }
 
+    public static string SerializeDeletedElsewhere(IEnumerable<DeletedElsewhere> deleted)
+        => JsonSerializer.Serialize(new DeletedElsewhereFile(1, [.. deleted]), CoreFormat);
+
+    /// <summary>Null when <paramref name="json"/> is not a file of notes deleted in another program.</summary>
+    public static List<DeletedElsewhere>? DeserializeDeletedElsewhere(string json)
+    {
+        try
+        {
+            var file = JsonSerializer.Deserialize<DeletedElsewhereFile>(json, CoreFormat);
+            return file?.Deleted is { } deleted && deleted.All(d => d is { Notes.Pages: not null, Links: not null }) ? deleted : null;
+        }
+        catch (JsonException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
     public static string SerializePdfState(PdfState state)
-        => JsonSerializer.Serialize(new PdfStateFile(1, state.Place.ToString(), [.. state.Written], state.FileHash, state.Path, state.NotesHash, state.Fingerprint), LinkFormat);
+        => JsonSerializer.Serialize(new PdfStateFile(1, state.Place.ToString(), [.. state.Written], state.FileHash, state.Path, state.NotesHash, state.Fingerprint)
+        {
+            FileLength = state.FileLength, Writes = state.Writes, Marks = state.Marks.ToDictionary(), Deleted = [.. state.Deleted],
+        }, LinkFormat);
 
     /// <summary>Null when <paramref name="json"/> is not a record of what is in the PDF.</summary>
     public static PdfState? DeserializePdfState(string json)
@@ -331,13 +352,28 @@ public static class ReviewAnnotationJson
         {
             var file = JsonSerializer.Deserialize<PdfStateFile>(json, LinkFormat);
             if (file?.Written is null || !Enum.TryParse<AnnotationPlace>(file.Place, out var place)) return null;
-            return new PdfState(place, file.Written) { FileHash = file.FileHash, Path = file.Path, NotesHash = file.NotesHash, Fingerprint = file.Fingerprint };
+            return new PdfState(place, file.Written)
+            {
+                FileHash = file.FileHash, Path = file.Path, NotesHash = file.NotesHash, Fingerprint = file.Fingerprint,
+                FileLength = file.FileLength, Writes = file.Writes,
+                Marks = file.Marks is { Count: > 0 } marks ? marks : PdfState.NoMarks,
+                Deleted = file.Deleted is { Count: > 0 } deleted ? deleted : PdfState.NoneDeleted,
+            };
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; }
     }
 
-    private sealed record PdfStateFile(int Version, string Place, List<string> Written, string? FileHash, string? Path, string? NotesHash, string? Fingerprint);
+    private sealed record PdfStateFile(int Version, string Place, List<string> Written, string? FileHash, string? Path, string? NotesHash, string? Fingerprint)
+    {
+        // Absent from a file written before these were kept.
+        public long FileLength { get; init; }
+        public int Writes { get; init; }
+        public Dictionary<string, PdfMark>? Marks { get; init; }
+        public List<string>? Deleted { get; init; }
+    }
+
+    private sealed record DeletedElsewhereFile(int Version, List<DeletedElsewhere> Deleted);
 
     private sealed record LinkFile(int Version, List<ReviewLink> Links);
 

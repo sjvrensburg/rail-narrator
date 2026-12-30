@@ -156,6 +156,8 @@
         </MenuItem>
         <MenuItem Header="_Keep annotations in the PDF" ToggleType="CheckBox" IsChecked="{Binding KeepInPdf, Mode=OneWay}" Command="{Binding ToggleKeepInPdf}"
                   ToolTip.Tip="Write your annotations into this PDF, where any PDF reader shows them; off, Rail Narrator keeps them and leaves the file alone" />
+        <MenuItem Header="_Bring back notes deleted elsewhere" Command="{Binding BringBackDeleted}"
+                  ToolTip.Tip="Puts back the annotations last removed here because another program had deleted them from the PDF" />
         <MenuItem Header="Bring notes from the _earlier version" Command="{Binding BringEarlierNotes}" />
         <MenuItem Header="Bring notes from another _version of this PDF…" Command="{Binding BringNotesFromFile}" />
         <Separator />

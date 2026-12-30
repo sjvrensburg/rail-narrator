@@ -382,15 +382,23 @@ public sealed class ReviewSession
         AnnotationService.MergeInto(scratch, imported, skipEquivalent: true);
 
         var added = new List<IUndoAction>();
+        var known = Document.Pdf.Marks.ToDictionary(StringComparer.Ordinal);
         foreach (var (page, list) in scratch.Pages.OrderBy(p => p.Key))
             foreach (var annotation in list.Where(a => !copies.Contains(a)))
             {
+                // An id it came with may be known to the program it came from, which then need not have
+                // read it in the PDF: it is no evidence there (PdfMark.First).
+                if (annotation.NativeId is { } id) known.TryAdd(id, new PdfMark(0, 0, null));
                 annotation.NativeId ??= Guid.NewGuid().ToString();
                 // Ours now: written into an exported copy like any annotation made here.
                 annotation.Source = AnnotationSource.RailReader;
                 added.Add(new AddAnnotationAction(page, annotation));
             }
-        if (added.Count > 0) Apply(new Step(added, [], []));
+        if (added.Count > 0)
+        {
+            Document.Pdf = Document.Pdf with { Marks = known };
+            Apply(new Step(added, [], []));
+        }
         return (added.Count, offered - added.Count);
     }
 
@@ -697,6 +705,52 @@ public sealed class ReviewSession
             .OfType<ReviewLink>().ToList();
         Apply(new Step(group.Select(g => (IUndoAction)new RemoveAnnotationAction(g.Page, g.Annotation)).ToList(), [], removed));
         if (group.Any(g => ReferenceEquals(g.Annotation, Selected))) Selected = null;
+    }
+
+    /// <summary>
+    /// Takes out notes that another program deleted from the PDF (<see cref="PdfNews.DeletedThere"/>), as
+    /// one undoable step, and keeps them in <see cref="ReviewDocument.DeletedElsewhere"/>. One changed
+    /// here since it was judged, or that <paramref name="keep"/> holds, stays with those made with it.
+    /// </summary>
+    /// <returns>How many were taken out; those made together count as one.</returns>
+    public int TakeOutDeletedElsewhere(IReadOnlyCollection<Annotation> deleted, Func<Annotation, bool>? keep = null)
+    {
+        ArgumentNullException.ThrowIfNull(deleted);
+        var asJudged = deleted.ToDictionary(a => a.NativeId!, NotesElsewhere.Digest, StringComparer.Ordinal);
+        bool Goes(Annotation a) => a.NativeId is { } id && asJudged.TryGetValue(id, out var digest)
+            && digest == NotesElsewhere.Digest(a) && keep?.Invoke(a) != true;
+        var going = Document.File.Pages.OrderBy(p => p.Key).SelectMany(p => p.Value.Select(a => (Page: p.Key, Annotation: a)))
+            .Where(x => GroupOf(x.Annotation).All(g => Goes(g.Annotation))).ToList();
+        if (going.Count == 0) return 0;
+
+        var links = going.Select(g => LinkOf(g.Annotation)).OfType<ReviewLink>().ToList();
+        var kept = new DeletedElsewhere(_now(), new AnnotationFile
+        {
+            Pages = going.GroupBy(g => g.Page).ToDictionary(g => g.Key, g => g.Select(x => ReviewAnnotationJson.Clone(x.Annotation)).ToList()),
+        }, links);
+        // Not Core's RemoveAnnotationAction: it takes replies too, and one standing was not deleted.
+        var actions = going.Select(g => (IUndoAction)new TakeOut(Document.File, g.Page, g.Annotation)).ToList();
+        actions.Add(new HostAction(() => Document.DeletedElsewhere.Add(kept), () => Document.DeletedElsewhere.Remove(kept)));
+        Apply(new Step(actions, [], links));
+        if (Selected is not null && !Contains(Selected)) Selected = null;
+        return going.Select(g => links.Find(l => l.NativeId == g.Annotation.NativeId)?.GroupId ?? g.Annotation.NativeId).Distinct().Count();
+    }
+
+    /// <summary>
+    /// Puts back the notes last taken out by <see cref="TakeOutDeletedElsewhere"/>, as one undoable step;
+    /// the next write puts them into the PDF again.
+    /// </summary>
+    /// <returns>False when none are kept.</returns>
+    public bool BringBackDeletedElsewhere()
+    {
+        if (Document.DeletedElsewhere.LastOrDefault() is not { } kept) return false;
+        var here = AnnotationsInPdf.Ids(Document.File);
+        var actions = kept.Notes.Pages.OrderBy(p => p.Key)
+            .SelectMany(p => p.Value.Where(a => a.NativeId is not { } id || !here.Contains(id))
+                .Select(a => (IUndoAction)new AddAnnotationAction(p.Key, ReviewAnnotationJson.Clone(a)))).ToList();
+        actions.Add(new HostAction(() => Document.DeletedElsewhere.Remove(kept), () => Document.DeletedElsewhere.Add(kept)));
+        Apply(new Step(actions, [.. kept.Links.Where(l => !Document.Links.ContainsKey(l.NativeId))], []));
+        return true;
     }
 
     public void Undo()
