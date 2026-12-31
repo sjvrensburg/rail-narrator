@@ -1,13 +1,16 @@
 # Next steps and open decisions
 
+Handover note, 31 December 2026, not released yet: messages are cards over the page, as RailReader2's
+(`feat/message-cards`, `status.md` item 170). Open: a screen reader, and Windows.
+
 Handover note, 31 December 2026, 0.1.28 (`docs/releases/v0.1.28.md`):
 
 - The larger voice model can be chosen and downloaded in *Settings* ▸ *Speech* (PR #169, ADR-0023,
   `status.md` item 169). Open: Windows; a download that is stopped starts its unfinished file again,
   which is nearly all of this one.
 - A note deleted in another program no longer comes back when that is certain, and is asked about when
-  it is not (PR #167, ADR-0024, `status.md` item 167). Open: trying it with RailReader2 itself, Acrobat
-  and Windows; and whether a page's only or newest note, which is always asked about, should be told
+  it is not (PR #167, ADR-0024, `status.md` item 167). The maintainer tried it with
+  RailReader2 itself. Open: Acrobat and Windows; and whether a page's only or newest note, which is always asked about, should be told
   apart too, which would need the other program's help.
 - The website's samples speak with the voices a release carries (PR #168, item 168). Open: its film is
   still 0.1.20's, with the earlier voice model.
@@ -324,9 +327,8 @@ Since PR #10:
 In rough priority order:
 
 - **What the performance review left** (item 137; item 141 did the rest): Avalonia's GPU
-  texture budget at a high zoom is unmeasured. Larger UX items from the same review: a progress area for long jobs in place of a
-  notice that hides the status line, Cancel on opening and Stop on a model download, open and
-  download failures as notices with an action.
+  texture budget at a high zoom is unmeasured. Larger UX items from the same review: Cancel on opening a document (the
+  rest of that list, progress for long jobs, Stop on a download and failures with an action, is item 170).
 - **Listen** (`status.md` items 97, 98, 144). What has been built since has been seen in the
   window and measured at a silent audio sink; little of it has been heard. The one question that
   needs ears: is the highlighted word the one sounding, now that the aligner times every voice?

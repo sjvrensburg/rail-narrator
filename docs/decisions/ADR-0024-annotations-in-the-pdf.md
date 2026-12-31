@@ -110,7 +110,9 @@ an older copy.
 
 *Not covered:* the deletion of a page's only or newest note by a program that saves the whole file is
 asked about, never certain. A note taken out by the write made on closing is said nowhere; the Review
-menu brings it back. RailReader2 itself, Acrobat and Windows have not been tried with this.
+menu brings it back. The maintainer tried
+it with RailReader2 itself on 31 December 2026: the first of two highlights on a page, deleted there,
+was removed here with *Bring back*. Acrobat and Windows have not been tried.
 
 ## Measured
 

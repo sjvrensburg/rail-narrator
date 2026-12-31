@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RailNarrator.App.ViewModels"
+             xmlns:infra="using:RailNarrator.Infrastructure"
+             xmlns:c="using:RailNarrator.App.Controls"
+             x:Class="RailNarrator.App.Views.NoticesView"
+             x:DataType="vm:MainViewModel">
+  <!-- Message cards (Infrastructure's NoticeBoard decides which are shown), as RailReader2's: newest at
+       the bottom, at the bottom left of the reading area. Only the cards take input; the page around
+       them stays usable. -->
+  <UserControl.Styles>
+    <Style Selector="Border.notice">
+      <Setter Property="Background" Value="{DynamicResource NoticeCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BoxShadow" Value="0 3 12 0 #50000000" />
+      <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+    </Style>
+    <Style Selector="Border.notice.error">
+      <Setter Property="AutomationProperties.LiveSetting" Value="Assertive" />
+    </Style>
+    <!-- A job's card would be read out again at every step. -->
+    <Style Selector="Border.notice.job">
+      <Setter Property="AutomationProperties.LiveSetting" Value="Off" />
+    </Style>
+    <!-- The kind: the stripe for the eye, Notice.SpokenName for a screen reader. -->
+    <Style Selector="Border.stripe">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="CornerRadius" Value="5,0,0,5" />
+      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+    <Style Selector="Border.stripe.done">
+      <Setter Property="Background" Value="{DynamicResource SuccessTextBrush}" />
+    </Style>
+    <Style Selector="Border.stripe.attention">
+      <Setter Property="Background" Value="{DynamicResource NoticeAttentionBrush}" />
+    </Style>
+    <Style Selector="Border.stripe.error">
+      <Setter Property="Background" Value="{DynamicResource ErrorTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <!-- Hidden while empty (code-behind), or its margins would take clicks meant for the page. -->
+  <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                HorizontalAlignment="Left" VerticalAlignment="Bottom" IsVisible="False">
+    <ItemsControl Name="Cards" ItemsSource="{Binding Notices.Shown}" Margin="14">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="infra:Notice">
+          <Border Classes="notice" Classes.error="{Binding IsError}" Classes.job="{Binding IsProgress}"
+                  PointerEntered="OnCardEntered" PointerExited="OnCardExited"
+                  AutomationProperties.Name="{Binding SpokenName}">
+            <DockPanel>
+              <Border DockPanel.Dock="Left" Classes="stripe" Classes.done="{Binding IsDone}"
+                      Classes.attention="{Binding IsAttention}" Classes.error="{Binding IsError}" />
+              <Button DockPanel.Dock="Right" Classes="toolBtn borderless" Padding="6" Margin="0,5,5,0" VerticalAlignment="Top"
+                      Click="OnCloseClicked" ToolTip.Tip="Close" AutomationProperties.Name="Close message">
+                <c:Icon Data="{StaticResource IconClose}" SizeFactor="0.9" />
+              </Button>
+              <StackPanel Spacing="8" Margin="12,10">
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                <ProgressBar IsVisible="{Binding IsProgress}" Minimum="0" Maximum="1" Value="{Binding Fraction}" Height="6"
+                             AutomationProperties.Name="Progress" />
+                <Button IsVisible="{Binding HasAction}" Classes="toolBtn" Padding="10,4" Click="OnActionClicked"
+                        Content="{Binding ActionLabel}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </ScrollViewer>
+</UserControl>

@@ -92,6 +92,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         foreach (string note in services.StartupNotes) Notes.Add(note);
 
         _services.Coordinator.SnapshotChanged += OnSnapshotChanged;
+        Notices = CreateNotices();
         _services.Settings.BackgroundWriteFailed += OnPreferenceWriteFailed;
         _services.Coordinator.SegmentResolved += OnSegmentResolved;
         if (_services.MathResolver is { } maths) maths.EndpointProblem += OnMathsEndpointProblem;
@@ -144,8 +145,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         MarkAsMaths = new RelayCommand(() => RegionOverrideRequested?.Invoke(true), () => HasDocument && Playback.ActiveCue is not null);
         RestoreAsProse = new RelayCommand(() => RegionOverrideRequested?.Invoke(false), () => HasDocument && Playback.ActiveCue is not null);
         RefreshRecent();
-        NoticeAction = new RelayCommand(() => { var action = Notice?.Action; CloseNotice(); action?.Invoke(); });
-        DismissNotice = new RelayCommand(CloseNotice);
         TestMathEndpoint = new RelayCommand(() => TestMathEndpointAsync(), () => !Busy, OnCommandError);
         TestVisionEndpoint = new RelayCommand(() => TestVisionEndpointAsync(), () => !Busy, OnCommandError);
         DownloadLayoutModel = new RelayCommand(() => ConfirmDownload(ModelManifest.Layout), () => !Busy && !LayoutModelInstalled, OnCommandError);
@@ -156,7 +155,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         RegenerateMaths = new RelayCommand(() => RegenerateMathsAsync(), () => MathsReview is { CanRegenerate: true }, OnCommandError);
         ApplyMathsEdit = new RelayCommand(() => ApplyMathsEditAsync(), () => !Busy, OnCommandError);
         if (services.UnsavedPreferences.Take() is { } unsaved)
-            ShowLastingNotice($"A preference could not be saved when Rail Narrator last closed: {unsaved}");
+            ShowLastingError($"A preference could not be saved when Rail Narrator last closed: {unsaved}");
         if (services.VoiceModelProblem is { } voiceModel)
             ShowLastingNotice(voiceModel, "Speech settings…", () => SettingsRequested?.Invoke("Speech"));
     }
@@ -205,7 +204,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private void ReportFailure(string what, Exception ex)
         => Dispatcher.UIThread.Post(() =>
         {
-            StatusMessage = $"{what}: {ex.Message}";
+            // The line said what was being done, which is over.
+            StatusMessage = $"{what}.";
+            ShowError($"{what}: {ex.Message}");
             Notes.Add($"{what}: {ex.GetType().Name}: {ex.Message}");
         });
 
@@ -379,6 +380,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Play: from the heading chosen in the outline if there is one, else from where reading stands.</summary>
     private Task StartReadingAsync()
     {
+        _lastNoticedError = null;   // the reader tries again: the same failure is said again
         var stepBack = Interlocked.Exchange(ref _stepBackFrom, null);
         if (Interlocked.Exchange(ref _pendingStartSegmentId, null) is { } segmentId)
             return _services.Coordinator.GoToSegmentAsync(segmentId);
@@ -777,7 +779,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            ShowNotice($"The annotated copy was not saved: {ex.Message}");
+            ShowError($"The annotated copy was not saved: {ex.Message}");
         }
         finally { Busy = false; }
     }
@@ -804,7 +806,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         string text = await Task.Run(() => File.ReadAllText(path));
         if (ReviewAnnotationJson.Deserialize(text) is not { } imported)
         {
-            ShowNotice($"{Path.GetFileName(path)} is not an annotation file.");
+            ShowError($"{Path.GetFileName(path)} is not an annotation file.");
             return;
         }
         var (added, skipped) = session.Import(imported);
@@ -833,7 +835,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (!session.PlaceAsBefore(item.Annotation, snapshot.Pages.Count))
             {
                 var missing = session.PlacesAsBefore(item.Annotation).Where(p => p >= snapshot.Pages.Count).Select(p => (p + 1).ToString());
-                ShowNotice($"This version has no page {string.Join(" or ", missing)}; the note can only be discarded.");
+                ShowInfo($"This version has no page {string.Join(" or ", missing)}; the note can only be discarded.");
                 return;
             }
             GoToReviewNote(ReviewNotes.FirstOrDefault(n => ReferenceEquals(n.Annotation, item.Annotation)) ?? item);
@@ -859,14 +861,13 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (loaded.Problem is { } problem)
         {
             Notes.Add($"Annotations of the earlier version: {problem}");
-            ShowLastingNotice($"This PDF changed since you annotated it, and the notes on the earlier version could not be read. {problem}");
+            ShowLastingNotice($"This PDF changed since you annotated it, and the notes on the earlier version could not be read. {problem}", about: review);
             return;
         }
         int count = ReviewCarryOver.CountNotes(loaded.Document);
         if (count == 0) return;
-        // The notice may outlive the document: the action is for this one only.
         ShowLastingNotice($"This PDF changed since you annotated it: {NoteCount(count)} on the earlier version can be brought over.",
-            "Bring them over", () => RunObserved(BringNotesAsync(loaded.Document, earlier.DocumentContentHash, review), "Could not bring the notes over"));
+            "Bring them over", () => RunObserved(BringNotesAsync(loaded.Document, earlier.DocumentContentHash, review), "Could not bring the notes over"), about: review);
     }
 
     private static string NoteCount(int count) => count == 1 ? "1 note" : $"{count} notes";
@@ -886,7 +887,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!ReferenceEquals(_review, review)) return;
         if (hash == review.DocumentContentHash)
         {
-            ShowNotice($"{Path.GetFileName(path)} is this same PDF.");
+            ShowInfo($"{Path.GetFileName(path)} is this same PDF.");
             return;
         }
         await BringNotesFromAsync(hash, Path.GetFileName(path));
@@ -897,19 +898,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_review is not { } review) return;
         if (review.BroughtFrom.Contains(hash))
         {
-            ShowNotice("The notes on that version were brought over already. Ctrl+Z undoes it, if it was the last change.");
+            ShowInfo("The notes on that version were brought over already. Ctrl+Z undoes it, if it was the last change.");
             return;
         }
         var loaded = await Task.Run(() => _services.ReviewAnnotations.Peek(hash));
         if (!ReferenceEquals(_review, review)) return;
         if (loaded.Problem is { } problem)
         {
-            ShowNotice($"The notes on {(name ?? "the earlier version")} could not be read. {problem}");
+            ShowError($"The notes on {(name ?? "the earlier version")} could not be read. {problem}");
             return;
         }
         if (ReviewCarryOver.CountNotes(loaded.Document) == 0)
         {
-            ShowNotice(name is null
+            ShowInfo(name is null
                 ? "The earlier version has no notes to bring over."
                 : $"No notes are kept for {name}. Notes are kept for the versions you annotated here; an annotated copy exported "
                   + "from one is another file (open it to see its annotations, read-only).");
@@ -926,10 +927,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (!ReferenceEquals(_review, forReview))
         {
-            ShowNotice("That offer was for another document.");
+            ShowInfo("That offer was for another document.");
             return;
         }
-        if (PagesStillBeingRead) { ShowNotice(PagesStillBeingReadMessage); return; }
+        if (PagesStillBeingRead) { ShowInfo(PagesStillBeingReadMessage); return; }
         if (_session is not { } session || _review is not { } review || _snapshot is not { } snapshot || _carrying) return;
         if (review.BroughtFrom.Contains(hash)) return;
         _carrying = true;
@@ -948,7 +949,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 (var p, 0) => $"Brought over {NoteCount(p)} by their text.",
                 var (p, n) => $"Brought over {NoteCount(p)} by their text; {n} not placed {(n == 1 ? "is" : "are")} {where}.",
             };
-            ShowLastingNotice(text + " Ctrl+Z undoes this.");
+            ShowLastingNotice(text + " Ctrl+Z undoes this.", about: review);
             Notes.Add($"Annotations: brought over {carried.NotesPlaced} of {carried.NotesPlaced + carried.NotesUnplaced} notes from version {hash[..12]}.");
         }
         finally
@@ -973,7 +974,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (target is not null && DocumentPath is { } source
             && string.Equals(Path.GetFullPath(target), Path.GetFullPath(source), StringComparison.Ordinal))
         {
-            ShowNotice("That is the PDF itself; it is never written. Choose another name.");
+            ShowInfo("That is the PDF itself; it is never written. Choose another name.");
             return null;
         }
         return target;
@@ -1023,7 +1024,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             var units = SentenceSteps.Step(plan, target.UnitIds(plan, snapshot.Identity), direction, extend);
             if (units is null || ReviewTarget.ForUnits(plan, snapshot, _pageText, units) is not { } moved)
             {
-                StatusMessage = direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.";
+                ShowInfo(direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.");
                 return true;
             }
             _draft = draft with { Target = moved, Quote = moved.QuotedText, LookedBack = false };
@@ -1041,19 +1042,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (head is null) return false;
         if (head.ExtractionRevision != snapshot.Identity.ExtractionRevision)
         {
-            StatusMessage = "This mark was made on another reading of the pages; it can be moved by hand only.";
+            ShowInfo("This mark was made on another reading of the pages; it can be moved by hand only.");
             return true;
         }
         var current = ReviewTarget.UnitIdsOf(plan, snapshot.Identity, head.SegmentId, head.UnitId, head.ByHand, links.SelectMany(l => l.Ranges).ToList());
         if (current.Count == 0)
         {
-            StatusMessage = "The narration reads none of the text under this mark.";
+            ShowInfo("The narration reads none of the text under this mark.");
             return true;
         }
         var next = SentenceSteps.Step(plan, current, direction, extend);
         if (next is null || ReviewTarget.ForUnits(plan, snapshot, _pageText, next, head.ByHand) is not { } onto)
         {
-            StatusMessage = direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.";
+            ShowInfo(direction < 0 ? "There is no sentence before this one." : "There is no sentence after this one.");
             return true;
         }
         _session.Retarget(selected, onto);
@@ -1362,7 +1363,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (session.ThreadRoot(to) is not { } thread) return;
         if (string.IsNullOrEmpty(thread.Root.NativeId) && _review?.IsFromPdf(thread.Root) == true)
         {
-            StatusMessage = "This note in the PDF carries no name a reply could point to, so it cannot be answered here.";
+            ShowInfo("This note in the PDF carries no name a reply could point to, so it cannot be answered here.");
             return;
         }
         string about = thread.Root.EffectiveContents is { Length: > 0 } words ? words : session.LinkOf(thread.Root)?.QuotedText ?? "";
@@ -1375,7 +1376,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_session is not { } session) return;
         if (_review?.IsFromPdf(annotation) == true)
         {
-            StatusMessage = "This annotation is part of the PDF: answer it with a reply, and set the reply's status.";
+            ShowInfo("This annotation is part of the PDF: answer it with a reply, and set the reply's status.");
             return;
         }
         var head = session.Head(annotation);
@@ -1487,9 +1488,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 var (selecting, none) = MarkupDrag.Begin(text, AnnotationTool.Highlight, SelectionColour, SelectionOpacity, x, y);
                 _drag = selecting;
                 _selecting = selecting is not null;
-                if (none is not null) StatusMessage = none;
+                if (none is not null) ShowInfo(none);
             }
-            else if (PagesStillBeingRead) StatusMessage = PagesStillBeingReadMessage;
+            else if (PagesStillBeingRead) ShowInfo(PagesStillBeingReadMessage);
             return true;
         }
         if (_pageText?.For(pageIndex) is { } page)
@@ -1497,9 +1498,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             var (drag, refusal) = MarkupDrag.Begin(page, _tool, ReviewPalette.Hex(ColourIndexOf(_tool)), ReviewPalette.OpacityFor(_tool), x, y,
                 SnapFor(page, exact));
             _drag = drag;
-            if (refusal is not null) StatusMessage = refusal;
+            if (refusal is not null) ShowInfo(refusal);
         }
-        else if (PagesStillBeingRead) StatusMessage = PagesStillBeingReadMessage;
+        else if (PagesStillBeingRead) ShowInfo(PagesStillBeingReadMessage);
         return true;
     }
 
@@ -1785,21 +1786,21 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_session is not { } session || session.Selected is not { } selected) return;
         int? page = session.PageOf(selected);
         var joined = session.MergeOverlapping(selected, out var refusal, page is { } p ? _pageText?.For(p) : null, _pageText?.Ligatures);
-        StatusMessage = joined is not null ? "Joined into one mark. Ctrl+Z undoes it." : refusal switch
+        if (joined is not null) StatusMessage = "Joined into one mark. Ctrl+Z undoes it.";
+        else ShowInfo(refusal switch
         {
             ReviewSession.MergeRefusal.DifferentNotes => "Not joined: the marks carry different notes. Make the notes the same, or remove one, and join again.",
             ReviewSession.MergeRefusal.Reply => "Not joined: one of the marks is a reply to another note.",
             _ => "No other mark of the same kind and colour overlaps this one.",
-        };
+        });
     }
 
     private void MergeOnPage()
     {
         if (_session is not { } session) return;
         int joined = session.MergeOverlappingOnPage(_shownPage, _pageText?.For(_shownPage), _pageText?.Ligatures);
-        StatusMessage = joined == 0
-            ? "No marks of the same kind and colour overlap on this page (marks whose notes differ are never joined)."
-            : $"Joined the overlapping marks on this page: {joined} went into others. Ctrl+Z undoes each set.";
+        if (joined == 0) ShowInfo("No marks of the same kind and colour overlap on this page (marks whose notes differ are never joined).");
+        else StatusMessage = $"Joined the overlapping marks on this page: {joined} went into others. Ctrl+Z undoes each set.";
     }
 
     /// <summary>The words the selected annotation is on (a mark's text) or holds (a note's, a text box's); null when it has none.</summary>
@@ -1827,7 +1828,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (clipboard is null) return;
             await clipboard.SetTextAsync(selection.Text);
-            ShowDone($"Copied: “{Shorten(selection.Text)}”.");
+            ShowDone($"Copied: “{Shorten(selection.Text)}”.", key: "copied");
             return;
         }
         // A sticky note, a text box, a box or a pen stroke is copied as itself, to paste (Ctrl+V);
@@ -1837,10 +1838,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (copied) PasteAnnotation.RaiseCanExecuteChanged();
         string? text = SelectedText();
         if (text is { Length: > 0 } && clipboard is not null) await clipboard.SetTextAsync(text);
-        // Said in the status line, not as a notice, which would stay over what the paste says next.
+        // Said in the status line: the paste says there what comes next.
         if (copied) StatusMessage = $"Copied the {ReviewMarkdown.KindOf(_session!.Selected!).ToLowerInvariant()}. Ctrl+V pastes a copy on the page shown.";
         else if (text is { Length: > 0 })
-            ShowDone(_session?.Selected is TextMarkupAnnotation ? $"Copied the marked text: “{Shorten(text)}”." : "Copied the note's text.");
+            ShowDone(_session?.Selected is TextMarkupAnnotation ? $"Copied the marked text: “{Shorten(text)}”." : "Copied the note's text.", key: "copied");
     }
 
     /// <summary>The reader's own text markup under a page point (the topmost), or the PDF's; null when none.</summary>
@@ -1972,7 +1973,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var (found, lookedBack) = JustRead(wholePassage);
         if (found is not { } target)
         {
-            StatusMessage = PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to put a note on.";
+            ShowInfo(PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to put a note on.");
             return;
         }
         if (_playback.IsAudible)
@@ -1994,7 +1995,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var (found, lookedBack) = JustRead(wholePassage);
         if (found is not { } target)
         {
-            StatusMessage = PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to highlight.";
+            ShowInfo(PagesStillBeingRead ? PagesStillBeingReadMessage : "Nothing has been read yet to highlight.");
             return;
         }
         if (_session.MadeOn(target) is { } existing)
@@ -2030,7 +2031,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_session is null || IsNoteEditorOpen) return;
         if (_review?.IsFromPdf(annotation) == true)
         {
-            StatusMessage = "This annotation is part of the PDF: it is shown here, not changed.";
+            ShowInfo("This annotation is part of the PDF: it is shown here, not changed.");
             return;
         }
         var head = _session.Head(annotation);
@@ -2062,7 +2063,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         OnPropertyChanged(nameof(NoteTarget));
         RefreshReviewCommands();
         InvalidateSurface?.Invoke();
-        if (reason is not null) StatusMessage = reason;
+        if (reason is not null) ShowNotice(reason);
     }
 
     /// <summary>
@@ -2252,7 +2253,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (loaded.Problem is { } problem)
         {
             Notes.Add($"Annotations: {problem}");
-            ShowLastingNotice(problem);
+            ShowLastingError(problem, about: loaded.Document);
         }
         else RunObserved(OfferEarlierNotesAsync(loaded.Document), "Could not look for notes on the earlier version");
     }
@@ -2264,7 +2265,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             _review.Changed -= OnReviewChanged;
             _review.ViewChanged -= OnReviewViewChanged;
-            WithdrawNotices(_review);
+            Notices.Withdraw(_review);
         }
         if (_session is not null) _session.SelectionChanged -= OnReviewSelectionChanged;
         _review = null;
@@ -2324,7 +2325,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (_lastAnnotationSaveError == ex.Message) return;
             _lastAnnotationSaveError = ex.Message;
             Notes.Add($"Annotations were not saved: {ex.Message}");
-            ShowLastingNotice($"Your annotations could not be saved: {ex.Message}");
+            ShowLastingError($"Your annotations could not be saved: {ex.Message}");
         }
     }
 
@@ -2369,7 +2370,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// </summary>
     public void OpenOutlineItem(OutlineItem item)
     {
-        if (item.Page is not { } page) { StatusMessage = $"“{item.Title}” does not say which page it is on."; return; }
+        if (item.Page is not { } page) { ShowInfo($"“{item.Title}” does not say which page it is on."); return; }
         PageRequested?.Invoke(page);
         if (FirstPassageFrom(page) is not { } segmentId) return;
         if (_playback.IsAudible)
@@ -2401,7 +2402,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// The heading the page shown falls under, for the status bar: the heading and its parent, as
     /// RailReader2's breadcrumb. A single top-level heading is the paper's own title and is left out.
     /// </summary>
-    public string? CurrentSection { get => _currentSection; private set { if (Set(ref _currentSection, value)) { OnPropertyChanged(nameof(HasCurrentSection)); OnPropertyChanged(nameof(ShowsCurrentSection)); } } }
+    public string? CurrentSection { get => _currentSection; private set { if (Set(ref _currentSection, value)) { OnPropertyChanged(nameof(HasCurrentSection)); } } }
 
     /// <summary>The full path of the current heading, for the breadcrumb's tooltip.</summary>
     public string? CurrentSectionPath { get => _currentSectionPath; private set => Set(ref _currentSectionPath, value); }
@@ -2409,9 +2410,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private string? _currentSectionPath;
 
     public bool HasCurrentSection => _currentSection is not null;
-
-    /// <summary>The section is named in the status bar unless a notice needs its room.</summary>
-    public bool ShowsCurrentSection => HasCurrentSection && !HasNotice;
 
     /// <summary>The view now shows <paramref name="page"/>: the status bar names its section.</summary>
     public void ShowingPage(int page)
@@ -2433,7 +2431,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     // ---- notices --------------------------------------------------------------------------------
 
-    private StatusNotice? _notice;
     private string? _lastNoticedError;
 
     private bool _wordTimingNoted;
@@ -2456,72 +2453,57 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         catch (Exception) { /* a notice, not worth an error of its own */ }
     }
 
-    /// <summary>A notice that takes over the status bar until dismissed or acted on, as RailReader2's toasts.</summary>
-    public StatusNotice? Notice { get => _notice; private set { if (Set(ref _notice, value)) { OnPropertyChanged(nameof(HasNotice)); OnPropertyChanged(nameof(ShowsCurrentSection)); } } }
-
-    public bool HasNotice => _notice is not null;
-
-    public void ShowNotice(string text, string? actionLabel = null, Action? action = null)
-        => Show(new StatusNotice(text, actionLabel, action));
-
-    /// <summary>A notice that something the reader asked for is done: shown in the success colour, not the warning amber.</summary>
-    public void ShowDone(string text, string? actionLabel = null, Action? action = null)
-        => Show(new StatusNotice(text, actionLabel, action, Done: true));
-
-    private void Show(StatusNotice notice)
-    {
-        // A lasting notice is not replaced: the newest of the others waits behind it.
-        if (_notice is { Lasting: true }) Wait(notice);
-        else Notice = notice;
-    }
-
-    /// <summary>Lasting notices wait in the order raised, then the newest of the others.</summary>
-    private void Wait(StatusNotice notice)
-    {
-        _waitingNotices.RemoveAll(n => !n.Lasting || n.Text == notice.Text);
-        _waitingNotices.Add(notice);
-    }
-
     /// <summary>
-    /// A notice the reader must see, about their own work (annotations not read or not saved).
-    /// Later notices wait until it is dismissed; start-up's own, such as an engine that is not
-    /// installed, would otherwise replace it before it could be read. One raised while another stands
-    /// waits for it.
+    /// The message cards over the corner of the reading area. The status line below is for what is
+    /// happening; whatever the reader would be worse off for missing is a card.
     /// </summary>
-    /// <param name="about">Withdraws the notice when these notes' document is left (<see cref="StatusNotice.About"/>).</param>
+    public NoticeBoard Notices { get; }
+
+    private NoticeBoard CreateNotices() => new(
+        // A thread-pool timer, not a DispatcherTimer: RailReader2 found those costly on X11.
+        (time, then) => new Timer(_ => Dispatcher.UIThread.Post(then), null, time, Timeout.InfiniteTimeSpan),
+        // Under the veil of a document being opened, or with the reader in another program, a card waits.
+        () => !IsLoading && (Avalonia.Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime app
+            || app.Windows.Any(w => w.IsActive)));
+
+    private void Show(Notice notice)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) Notices.Show(notice);
+        else Dispatcher.UIThread.Post(() => Notices.Show(notice));
+    }
+
+    /// <summary>Why what the reader just asked for did not happen. One at a time, and it goes by itself.</summary>
+    public void ShowInfo(string text, string key = "info") => Show(new Notice(text, NoticeKind.Info) { Key = key });
+
+    /// <summary>Something that the reader asked for is done. It goes by itself.</summary>
+    /// <param name="kept">Stays until it is closed: the outcome of a job the reader may have walked away from.</param>
+    public void ShowDone(string text, string? actionLabel = null, Action? action = null, string? key = null, bool kept = false, object? about = null)
+        => Show(new Notice(text, NoticeKind.Done, actionLabel, action) { Key = key, Kept = kept, About = about });
+
+    /// <summary>A question, or something to know about. It stays until it is answered or closed.</summary>
+    /// <param name="about">Withdraws the card when these notes' document is left (<see cref="Notice.About"/>).</param>
+    public void ShowNotice(string text, string? actionLabel = null, Action? action = null, string? key = null, object? about = null)
+        => Show(new Notice(text, NoticeKind.Attention, actionLabel, action) { Key = key, About = about });
+
+    /// <summary>Something failed. It stays until it is closed.</summary>
+    public void ShowError(string text, string? actionLabel = null, Action? action = null, string? key = null)
+        => Show(new Notice(text, NoticeKind.Error, actionLabel, action) { Key = key });
+
+    /// <summary>A notice about the reader's own work, which never makes room for another.</summary>
+    /// <param name="about">Withdraws the card when these notes' document is left (<see cref="Notice.About"/>).</param>
     public void ShowLastingNotice(string text, string? actionLabel = null, Action? action = null, object? about = null)
-    {
-        var notice = new StatusNotice(text, actionLabel, action, Lasting: true, About: about);
-        if (_notice is { Lasting: true } standing)
-        {
-            if (standing.Text == text) { Notice = notice; return; }
-            var other = _waitingNotices.Find(n => !n.Lasting);
-            Wait(notice);
-            if (other is not null) _waitingNotices.Add(other);
-            return;
-        }
-        if (_notice is { } current) Wait(current);
-        Notice = notice;
-    }
+        => Show(new Notice(text, NoticeKind.Attention, actionLabel, action) { Kept = true, About = about });
 
-    private readonly List<StatusNotice> _waitingNotices = [];
+    /// <summary>A failure about the reader's own work (annotations not read or not saved), which never makes room for another.</summary>
+    private void ShowLastingError(string text, object? about = null)
+        => Show(new Notice(text, NoticeKind.Error) { Kept = true, About = about });
 
-    private void CloseNotice()
-    {
-        var next = _waitingNotices.FirstOrDefault();
-        if (next is not null) _waitingNotices.RemoveAt(0);
-        Notice = next;
-    }
+    /// <summary>How far a long job has got: one card for the whole of it, which its outcome (with the same key) replaces.</summary>
+    private void ShowProgress(string key, string text, double fraction, Action stop)
+        => Show(new Notice(text, NoticeKind.Progress, "Stop", stop) { Key = key, Fraction = fraction });
 
-    private void WithdrawNotices(object about)
-    {
-        _waitingNotices.RemoveAll(n => ReferenceEquals(n.About, about));
-        if (ReferenceEquals(_notice?.About, about)) CloseNotice();
-    }
-
-    public RelayCommand NoticeAction { get; }
-
-    public RelayCommand DismissNotice { get; }
+    private const string NarrationJobKey = "narration", AudiobookJobKey = "audiobook", DownloadJobKey = "download", OpenFailedKey = "open",
+        PlaybackErrorKey = "playback", AskToNarrateKey = "ask-narrate";
 
     /// <summary>The application should restart, keeping the open document (the window does it).</summary>
     public event Action? RestartRequested;
@@ -2658,12 +2640,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!File.Exists(recent.Path))
         {
             RefreshRecent();   // it may have gone since the list was drawn
-            ShowNotice($"{recent.Name} was not found at {recent.Path}.", "Remove from list", () => RemoveRecent.Execute(recent));
+            ShowNotice($"{recent.Name} was not found at {recent.Path}.", "Remove from list", () => RemoveRecent.Execute(recent), key: recent.Path);
             return;
         }
         if (_documentPath is { } open && string.Equals(Path.GetFullPath(open), recent.Path, StringComparison.Ordinal))
         {
-            StatusMessage = $"{recent.Name} is already open (File ▸ Reload opens it again).";
+            ShowInfo($"{recent.Name} is already open (File ▸ Reload opens it again).");
             return;
         }
         RunObserved(LoadDocumentAsync(recent.Path), "Could not open that document");
@@ -2972,7 +2954,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>Opens a file picker and loads the chosen PDF.</summary>
     public async Task OpenDocumentAsync(TopLevel? topLevel = null)
     {
-        if (topLevel is null) { StatusMessage = "Use File > Open to choose a document."; return; }
+        if (topLevel is null) { ShowInfo("Use File > Open to choose a document."); return; }
         var files = await InPicker(topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open a PDF to narrate",
@@ -3005,11 +2987,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     /// </param>
     public async Task LoadDocumentAsync(string path, bool fromPages = false)
     {
-        if (!File.Exists(path)) { StatusMessage = $"No such file: {path}"; return; }
+        if (!File.Exists(path)) { ShowError($"There is no file at {path}.", key: OpenFailedKey); return; }
         fromPages = fromPages || SamePath(_readFromPagesPath, path);
         // Re-entrancy: argv/menu/keyboard/drop can all call this directly. Said, not swallowed: a
         // dropped file or a recent document that silently does nothing looks broken.
-        if (Busy) { StatusMessage = $"Wait for the current task to finish, then open {Path.GetFileName(path)} again."; return; }
+        if (Busy) { ShowInfo($"Wait for the current task to finish, then open {Path.GetFileName(path)} again."); return; }
         _pendingStartSegmentId = null;
         StopExtractingBehind();
 
@@ -3094,7 +3076,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
                 if (snapshot.Pages.All(p => p.Coverage.CharCount == 0))
                 {
-                    StatusMessage = "This document has no readable text. Enable OCR in settings and try again.";
+                    StatusMessage = "The document was not opened.";
+                    ShowNotice($"{Path.GetFileName(path)} has no readable text. Enable OCR in the settings and open it again.",
+                        "Document settings…", () => SettingsRequested?.Invoke("Document"), OpenFailedKey);
                     return;
                 }
             }
@@ -3114,9 +3098,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             {
                 // Text on the pages and no blocks at all is the layout analysis failing, not the
                 // filters: sending the reader to the filters hid a broken GPU driver.
-                StatusMessage = snapshot is not null && snapshot.Pages.All(p => p.Blocks.Count == 0)
-                    ? "The layout analysis found nothing on pages that have text. Set Settings ▸ Document ▸ Run layout on to Processor only and reload, or see the sidebar's Diagnostics."
-                    : "Nothing narratable was found. Check the content filters in settings.";
+                StatusMessage = "The document was not opened.";
+                ShowNotice(snapshot is not null && snapshot.Pages.All(p => p.Blocks.Count == 0)
+                        ? "The layout analysis found nothing on pages that have text. Set Settings ▸ Document ▸ Run layout on to Processor only and open the document again, or see the sidebar's Diagnostics."
+                        : $"Nothing to read aloud was found in {Path.GetFileName(path)}. Check the content filters in the settings.",
+                    "Document settings…", () => SettingsRequested?.Invoke("Document"), OpenFailedKey);
                 return;
             }
 
@@ -3250,11 +3236,14 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
                 _extractingBehind = new CancellationTokenSource();
                 RunObserved(ExtractBehindAsync(path, hash, request, _extractingBehind.Token), "Could not read the pages");
             }
+            Notices.Close(OpenFailedKey);   // about a document that did not open: this one did
             DocumentLoaded?.Invoke(path);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Could not open the document: {ex.Message}";
+            StatusMessage = "The document was not opened.";
+            ShowError($"{Path.GetFileName(path)} could not be opened: {ex.Message}",
+                "Try again", () => RunObserved(LoadDocumentAsync(path, fromPages), "Could not open the document"), OpenFailedKey);
             Notes.Add($"Open failed for '{path}': {ex.GetType().Name}: {ex.Message}");
         }
         finally
@@ -3359,20 +3348,20 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             HasSavedNarrationFile = false;
             SavedNarrationChanged();
-            ShowNotice("There is no narration saved beside this document.");
+            ShowInfo("There is no narration saved beside this document.");
             return;
         }
         ShowNotice($"Delete {Path.GetFileName(target)} ({HeadlessNarration.Megabytes(target)})? It cannot be brought back; " +
                    "the document is then read from its pages, and narrating it again takes as long as it did.",
-            "Delete", () => RunObserved(DeleteSavedNarrationAsync(documentPath), "The saved narration could not be deleted"));
+            "Delete", () => RunObserved(DeleteSavedNarrationAsync(documentPath), "The saved narration could not be deleted"), about: _review);
     }
 
     private async Task DeleteSavedNarrationAsync(string documentPath)
     {
         // The notice may be answered later: never while a narration is being written to that file,
         // and not while a load is under way, which could not then be followed by the reload below.
-        if (_narration is not null) { ShowNotice("A narration is being saved; stop it first (File ▸ Stop narrating)."); return; }
-        if (Busy) { ShowNotice("Wait for the current task to finish, then delete the saved narration again."); return; }
+        if (_narration is not null) { ShowInfo("A narration is being saved; stop it first (File ▸ Stop narrating)."); return; }
+        if (Busy) { ShowInfo("Wait for the current task to finish, then delete the saved narration again."); return; }
         string target = SavedNarration.PathFor(documentPath);
         try
         {
@@ -3382,7 +3371,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowNotice($"The saved narration could not be deleted: {ex.Message}");
+            ShowError($"The saved narration could not be deleted: {ex.Message}");
             return;
         }
         Notes.Add($"Deleted the saved narration {target}.");
@@ -3395,10 +3384,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         HasSavedNarrationFile = false;
         SavedNarrationChanged();
         if (PlaysSavedNarration) await LoadDocumentAsync(documentPath);
-        // Still the recording: the reload did not go through (its reason is in the status line and in Notes).
-        ShowNotice(PlaysSavedNarration
-            ? "The saved narration was deleted, but the document could not be read again; close it and open it again."
-            : "The saved narration was deleted. The document is read from its pages.");
+        // Still the recording: the reload did not go through (its reason is on a card and in Notes).
+        if (PlaysSavedNarration) ShowError("The saved narration was deleted, but the document could not be read again; close it and open it again.");
+        else ShowDone("The saved narration was deleted. The document is read from its pages.");
     }
 
     /// <summary>
@@ -3433,7 +3421,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             ShowNotice("This document is read from its saved narration. To narrate it again it is first read from its pages; " +
                        "the saved narration stays until the new one is complete.",
-                "Read the pages", () => RunObserved(ReloadThenAskToNarrateAsync(documentPath), "Could not read the document again"));
+                "Read the pages", () => RunObserved(ReloadThenAskToNarrateAsync(documentPath), "Could not read the document again"), key: AskToNarrateKey, about: _review);
             return;
         }
         int maths = plan.Segments.Count(s => s.Provenance == ScriptProvenance.PendingInterpretation);
@@ -3444,12 +3432,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var mathsUnits = plan.Units.Where(u => u.IsMaths || u.ContainsMaths).Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         int fellBack = plan.Segments.Count(s => s.Provenance is ScriptProvenance.SourceVerbatim or ScriptProvenance.LocalRule or ScriptProvenance.FailureAnnouncement
             && s.ReadingUnitIds.Any(mathsUnits.Contains));
-        // First, where a narrow status bar still shows it: it is the part the reader can act on.
+        // First: it is the part the reader can act on.
         if (fellBack > 0 && _services.MathInterpreter is not null)
             mathsNote = $" {fellBack} maths passages were not interpreted in this reading and will be saved as they are (reload first to try again)." + mathsNote;
         string replaces = HasSavedNarrationFile ? " It replaces the narration already saved." : "";
         ShowNotice($"Save a narration of all {plan.SegmentCount} passages?{replaces}{mathsNote}",
-            "Narrate", () => _ = NarrateDocumentAsync(plan, documentPath));
+            "Narrate", () => _ = NarrateDocumentAsync(plan, documentPath), key: AskToNarrateKey, about: _review);
     }
 
     private async Task NarrateDocumentAsync(NarrationPlan plan, string documentPath, bool allowUninterpreted = false)
@@ -3463,16 +3451,19 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         StopNarration.RaiseCanExecuteChanged();
         DeleteSavedNarration.RaiseCanExecuteChanged();
         long lastShown = 0;
-        ShowNotice($"Narrating the document: starting ({plan.SegmentCount} passages).", "Stop", () => cts.Cancel());
+        string name = Path.GetFileName(documentPath);
+        Notices.Close(AskToNarrateKey);
+        if (!_exporting) Notices.Close(AudiobookJobKey);   // "there is no narration yet"
+        ShowProgress(NarrationJobKey, $"Narrating {name}: starting ({plan.SegmentCount} passages).", 0, cts.Cancel);
         try
         {
             var progress = new Progress<NarrationProgress>(p =>
             {
-                // Once a second at most: a notice for every passage would flicker.
-                if (cts.IsCancellationRequested || (p.Done != p.Total && Environment.TickCount64 - lastShown < 1000)) return;
+                // Once a second at most: words changing with every passage would flicker.
+                if (_narration != cts || cts.IsCancellationRequested || (p.Done != p.Total && Environment.TickCount64 - lastShown < 1000)) return;
                 lastShown = Environment.TickCount64;
-                ShowNotice($"Narrating the document: {p.Done} of {p.Total} passages, {HeadlessNarration.Minutes(p.AudioSeconds)} of audio.",
-                    "Stop", () => cts.Cancel());
+                ShowProgress(NarrationJobKey, $"Narrating {name}: {p.Done} of {p.Total} passages, {HeadlessNarration.Minutes(p.AudioSeconds)} of audio.",
+                    p.Total > 0 ? (double)p.Done / p.Total : 0, cts.Cancel);
             });
             var engines = _services.NarrationEngines(Coordinator.Options.VoiceId);
             var manifest = await Task.Run(() => NarrationJob.RunAsync(plan, Path.GetFileName(documentPath), target, engines, progress, cts.Token, allowUninterpreted));
@@ -3489,28 +3480,29 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             }
             if (DocumentPath == documentPath)
                 ShowDone($"Narration saved beside the document ({HeadlessNarration.Minutes(manifest.Seconds)}, {HeadlessNarration.Megabytes(target)}).{maths}",
-                    "Reload to play from it", () => ReloadDocument.Execute(null));
+                    "Reload to play from it", () => ReloadDocument.Execute(null), NarrationJobKey, kept: true, about: _review);
             else
-                ShowDone($"Narration saved beside {Path.GetFileName(documentPath)}.{maths}");
+                ShowDone($"Narration saved beside {name}.{maths}", key: NarrationJobKey, kept: true);
         }
         catch (OperationCanceledException)
         {
-            ShowNotice("Narration stopped. Nothing was saved; what was spoken so far is cached and will not be spoken again.");
+            ShowInfo("Narration stopped. Nothing was saved; what was spoken so far is cached and will not be spoken again.", NarrationJobKey);
         }
         catch (MathsNotInterpretedException ex)
         {
             // The reader decides: a narration with its maths as notation is still a narration.
             Notes.Add($"Narrating '{documentPath}' stopped: {ex.Message}");
-            ShowNotice(ex.Message, "Narrate anyway", () => _ = NarrateDocumentAsync(plan, documentPath, allowUninterpreted: true));
+            ShowNotice($"{name}: {ex.Message}", "Narrate anyway", () => _ = NarrateDocumentAsync(plan, documentPath, allowUninterpreted: true), NarrationJobKey);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Notes.Add($"Narrating '{documentPath}' failed: {ex.Message}");
-            ShowNotice($"The document could not be narrated: {ex.Message}");
+            ShowError($"{name} could not be narrated: {ex.Message}", key: NarrationJobKey);
         }
         finally
         {
             _narration = null;
+            Notices.EndProgress(NarrationJobKey);
             NarrateDocument.RaiseCanExecuteChanged();
             StopNarration.RaiseCanExecuteChanged();
             DeleteSavedNarration.RaiseCanExecuteChanged();
@@ -3538,36 +3530,43 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             ShowNotice(problem is null
                     ? "An audiobook is made from a narration saved with the document, and there is none yet."
                     : $"The saved narration cannot be used: {problem}.",
-                "Narrate the document…", AskToNarrateDocument);
+                "Narrate the document…", AskToNarrateDocument, AudiobookJobKey, _review);
             return;
         }
         _exporting = true;
         ExportAudiobook.RaiseCanExecuteChanged();
+        using var cts = new CancellationTokenSource();
         try
         {
             using (saved)
             {
                 long lastShown = 0;
-                ShowNotice("Exporting the audiobook…");
+                ShowProgress(AudiobookJobKey, "Exporting the audiobook…", 0, cts.Cancel);
                 var progress = new Progress<(int Done, int Total)>(p =>
                 {
-                    if (p.Done != p.Total && Environment.TickCount64 - lastShown < 1000) return;
+                    // One that arrives after the end must not put the card back.
+                    if (!_exporting || cts.IsCancellationRequested || (p.Done != p.Total && Environment.TickCount64 - lastShown < 1000)) return;
                     lastShown = Environment.TickCount64;
-                    ShowNotice($"Exporting the audiobook: {p.Done} of {p.Total} passages.");
+                    ShowProgress(AudiobookJobKey, $"Exporting the audiobook: {p.Done} of {p.Total} passages.", p.Total > 0 ? (double)p.Done / p.Total : 0, cts.Cancel);
                 });
-                var chapters = await Task.Run(() => AudiobookExporter.ExportAsync(saved, Path.GetFileNameWithoutExtension(documentPath), null, book, progress));
+                var chapters = await Task.Run(() => AudiobookExporter.ExportAsync(saved, Path.GetFileNameWithoutExtension(documentPath), null, book, progress, cts.Token));
                 Notes.Add($"Audiobook written to {book} ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).");
-                ShowDone($"Audiobook saved as {Path.GetFileName(book)} beside the document ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).");
+                ShowDone($"Audiobook saved as {Path.GetFileName(book)} beside the document ({HeadlessNarration.Megabytes(book)}, {chapters.Count} chapters).", key: AudiobookJobKey, kept: true);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            ShowInfo("The export was stopped. No audiobook was written.", AudiobookJobKey);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Notes.Add($"Exporting an audiobook of '{documentPath}' failed: {ex.Message}");
-            ShowNotice(ex.Message);
+            ShowError($"The audiobook was not exported: {ex.Message}", key: AudiobookJobKey);
         }
         finally
         {
             _exporting = false;
+            Notices.EndProgress(AudiobookJobKey);
             ExportAudiobook.RaiseCanExecuteChanged();
         }
     }
@@ -3660,7 +3659,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         => _services.Settings.UpdateLater(update);
 
     private void OnPreferenceWriteFailed(Exception ex)
-        => Dispatcher.UIThread.Post(() => Notes.Add($"Could not save the preference: {ex.Message}"));
+        => Dispatcher.UIThread.Post(() =>
+        {
+            Notes.Add($"Could not save the preference: {ex.Message}");
+            ShowError($"A preference could not be saved: {ex.Message}", key: "preference");
+        });
 
     /// <summary>
     /// Applies a zoom the reader chose (toolbar, keyboard, Ctrl+wheel). It replaces fit-width and
@@ -3780,16 +3783,18 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (snapshot.Error is { } error)
             {
                 StatusMessage = error.Message;
-                // Once per error: the error stays in every snapshot until it is resolved, and a notice
-                // the reader dismissed must not come back with the next one.
-                if (error.Code == NarrationErrorCode.SpeechProviderUnavailable && error.Message != _lastNoticedError)
+                // Once per error: the error stays in every snapshot until it is resolved, and a card
+                // the reader closed must not come back with the next one. Play asks again.
+                if (error.Code != NarrationErrorCode.Cancelled && error.Message != _lastNoticedError)
                 {
                     _lastNoticedError = error.Message;
+                    if (error.Code != NarrationErrorCode.SpeechProviderUnavailable)
+                        ShowError(error.Message, key: PlaybackErrorKey);
                     // With no engine installed the Speech tab only chooses among none: set-up installs one.
-                    if (_services.SpeechProviders.RegisteredIds.Count == 0)
-                        ShowNotice(error.Message, "Set up Rail Narrator…", () => SetupRequested?.Invoke());
+                    else if (_services.SpeechProviders.RegisteredIds.Count == 0)
+                        ShowError(error.Message, "Set up Rail Narrator…", () => SetupRequested?.Invoke(), PlaybackErrorKey);
                     else
-                        ShowNotice(error.Message, "Speech settings…", () => SettingsRequested?.Invoke("Speech"));
+                        ShowError(error.Message, "Speech settings…", () => SettingsRequested?.Invoke("Speech"), PlaybackErrorKey);
                 }
             }
             else if (snapshot.Message is { } message) StatusMessage = message;
@@ -3871,7 +3876,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             if (!_noticedMathsProblems.Add(reason)) return;
             Notes.Add($"Maths is not being interpreted, and equations are read as notation meanwhile: {reason}");
-            // The cause first and nothing after it: the status bar cuts a long line short.
             ShowNotice($"Maths not interpreted: {reason}",
                 "Maths settings…", () => SettingsRequested?.Invoke("Maths"));
         });
@@ -3978,10 +3982,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             {
                 StatusMessage = "Asking the maths interpreter again…";
                 var fresh = await Coordinator.RegenerateSegmentAsync(MathsReview.SegmentId);
-                StatusMessage = fresh is null ? "Nothing to regenerate."
-                    : fresh.Warnings.Any(w => w.StartsWith("Regenerating did not", StringComparison.Ordinal))
-                        ? "The interpreter gave no usable answer; the previous wording is kept."
-                        : "Regenerated.";
+                bool kept = fresh is not null && fresh.Warnings.Any(w => w.StartsWith("Regenerating did not", StringComparison.Ordinal));
+                StatusMessage = fresh is null || kept ? "The wording is as it was." : "Regenerated.";
+                if (fresh is null) ShowInfo("There is nothing to interpret again in this passage.");
+                else if (kept) ShowInfo("The interpreter gave no usable answer; the previous wording is kept.");
             }
             finally { Busy = false; }
             return;
@@ -4020,7 +4024,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Your correction is in use for this session but could not be saved: {ex.Message}";
+                ShowError($"Your correction is in use for this session but could not be saved: {ex.Message}");
                 Notes.Add($"Saving the corrected plan failed: {ex.GetType().Name}: {ex.Message}");
                 RebuildTranscript();
                 return;
@@ -4043,12 +4047,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             ShowNotice((treatAsMaths ? "Passage marked as maths." : "Passage restored to prose.") +
                        " The saved narration does not change; the correction applies when the document is read from its pages.",
-                "Reload without the saved narration", () => ReloadFromPages.Execute(null));
+                "Reload without the saved narration", () => ReloadFromPages.Execute(null), "correction", _review);
             return;
         }
         ShowNotice(treatAsMaths ? "Passage marked as maths. It applies when the document is reloaded (File ▸ Reload)."
                                 : "Passage restored to prose. It applies when the document is reloaded (File ▸ Reload).",
-            "Reload now", () => ReloadDocument.Execute(null));
+            "Reload now", () => ReloadDocument.Execute(null), "correction", _review);
     }
 
     private async Task TestMathEndpointAsync()
@@ -4061,16 +4065,22 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (_services.MathInterpreter is { } interpreter)
             {
                 bool asked = await interpreter.IsAvailableAsync();
-                if (asked) StatusMessage = "The text LLM endpoint in use responded.";
+                if (asked) ShowDone("The text LLM endpoint in use responded.", key: "endpoint");
                 else ShowNotice($"The text LLM endpoint in use (as set at start-up) cannot be asked: {interpreter.UnavailableReason ?? "no answer."}",
-                    "Maths settings…", () => SettingsRequested?.Invoke("Maths"));
+                    "Maths settings…", () => SettingsRequested?.Invoke("Maths"), "endpoint");
                 return;
             }
-            if (_services.MathVerbaliser is null) { StatusMessage = "No text LLM was configured at start-up (Settings ▸ Test checks a new one)."; return; }
+            if (_services.MathVerbaliser is null) { ShowInfo("No text LLM was configured at start-up (Settings ▸ Test checks a new one).", "endpoint"); return; }
             bool ok = await _services.MathVerbaliser.IsAvailableAsync();
-            StatusMessage = ok ? "The text LLM endpoint in use responded." : "The text LLM endpoint in use (as set at start-up) is not reachable.";
+            SayEndpoint(ok, "The text LLM endpoint in use responded.", "The text LLM endpoint in use (as set at start-up) is not reachable.");
         }
         finally { Busy = false; }
+    }
+
+    private void SayEndpoint(bool answered, string yes, string no)
+    {
+        if (answered) ShowDone(yes, key: "endpoint");
+        else ShowNotice(no, "Maths settings…", () => SettingsRequested?.Invoke("Maths"), "endpoint");
     }
 
     private async Task TestVisionEndpointAsync()
@@ -4078,11 +4088,11 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Busy = true;
         try
         {
-            if (_services.MathTranscriber is null) { StatusMessage = "No vision model was configured at start-up (Settings ▸ Test checks a new one)."; return; }
+            if (_services.MathTranscriber is null) { ShowInfo("No vision model was configured at start-up (Settings ▸ Test checks a new one).", "endpoint"); return; }
             bool ok = await _services.MathTranscriber.IsAvailableAsync();
             // A text-only endpoint must not be reported as vision-capable; the probe is the only
             // honest answer.
-            StatusMessage = ok ? "The vision endpoint in use responded." : "The vision endpoint in use (as set at start-up) is not reachable or is text-only.";
+            SayEndpoint(ok, "The vision endpoint in use responded.", "The vision endpoint in use (as set at start-up) is not reachable or is text-only.");
         }
         finally { Busy = false; }
     }
@@ -4097,8 +4107,9 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         long bytes = assets.Sum(a => a.Bytes);
         string size = bytes >= 1_000_000 ? $"{bytes / 1_000_000.0:F0} MB" : asset.HumanSize;
         string host = Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) ? uri.Host : asset.Url;
+        var download = new SetupDownload(asset.Id, bytes, asset.Licence, host, assets);
         ShowNotice($"Download {asset.Id}: {size}, {asset.Licence}, from {host}?", "Download",
-            () => RunObserved(DownloadModelAsync(assets), "The download failed"));
+            () => RunObserved(DownloadAsync(download, asset.Id), "The download failed"), DownloadJobKey);
         return Task.CompletedTask;
     }
 
@@ -4107,66 +4118,54 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         long mb = (long)Math.Round(PhononModel.TotalBytes / 1_000_000.0);
         ShowNotice($"Download Phonon's speech model and 25 English voices from huggingface.co ({mb} MB, {PhononModel.LicenceName})?", "Download",
-            () => RunObserved(DownloadPhononAsync(), "The download failed"));
+            () => RunObserved(DownloadAsync(FirstRunSetup.Phonon(PhononModel.Carried, "Phonon"), "Phonon"), "The download failed"), DownloadJobKey);
     }
 
-    private async Task DownloadPhononAsync()
+    /// <summary>Downloads what the reader agreed to, on a card with how far it has got and a way to stop it.</summary>
+    private async Task DownloadAsync(SetupDownload download, string name)
     {
+        // The question may be answered while another task has begun: one download at a time.
+        if (Busy) { ShowInfo("Wait for the current task to finish, then download again."); return; }
         Busy = true;
+        using var cts = new CancellationTokenSource();
+        bool running = true;
         try
         {
-            // Always this model's own folder: one named in the settings may be another model's.
-            string directory = PhononModel.DefaultDirectory;
-            StatusMessage = $"Downloading Phonon ({PhononModel.TotalBytes / 1_000_000.0:F0} MB, {PhononModel.Licence})…";
-            await PhononModel.Carried.InstallAsync(directory, progress: new Progress<(int Done, int Total, DownloadProgress File)>(p =>
-                Dispatcher.UIThread.Post(() => StatusMessage =
-                    $"Phonon: file {p.Done + 1} of {p.Total}, {p.File.Phase}"
-                    + (p.File.BytesTotal > 0 ? $" {p.File.BytesReceived / 1_000_000.0:F1} / {p.File.BytesTotal / 1_000_000.0:F1} MB" : ""))));
-            StatusMessage = "Phonon downloaded and verified.";
-            Notes.Add($"Phonon is installed at {directory}. Restart to enable it.");
-            ShowDone("Phonon is installed. Rail Narrator uses it after a restart (Settings ▸ Speech ▸ Engine chooses between voices).",
-                "Restart now", () => RestartRequested?.Invoke());
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Download failed: {ex.Message}";
-        }
-        finally
-        {
-            Busy = false;
-            RefreshModelMenu();
-        }
-    }
-
-    /// <summary>Downloads a model's files in the order given; the last one names the model in the messages.</summary>
-    private async Task DownloadModelAsync(params ModelAsset[] assets)
-    {
-        var asset = assets[^1];
-        Busy = true;
-        try
-        {
-            foreach (var file in assets)
+            ShowProgress(DownloadJobKey, $"Downloading {name} ({download.HumanSize})…", 0, cts.Cancel);
+            StatusMessage = $"Downloading {name}…";
+            var progress = new Progress<SetupProgress>(p =>
             {
-                // The size and licence are shown before anything is fetched; a surprise multi-hundred-MB
-                // download is not acceptable behaviour for a local-first app.
-                StatusMessage = $"Downloading {file.Id} ({file.HumanSize}, {file.Licence})…";
-                await _services.Models.DownloadAsync(file, new Progress<DownloadProgress>(p =>
-                    Dispatcher.UIThread.Post(() => StatusMessage =
-                        p.BytesTotal > 0
-                            ? $"{p.Phase}: {p.BytesReceived / 1_000_000.0:F1} / {p.BytesTotal / 1_000_000.0:F1} MB"
-                            : $"{p.Phase}…")));
-            }
-            StatusMessage = $"{asset.Id} downloaded and verified.";
-            Notes.Add($"{asset.Id} is installed at {_services.Models.PathFor(asset)}. Restart to enable it.");
-            ShowDone($"{asset.Id} is installed. Rail Narrator uses it after a restart.", "Restart now", () => RestartRequested?.Invoke());
+                // Reports arrive through the window's queue, some after the download has ended.
+                if (!running || cts.IsCancellationRequested || p.BytesTotal <= 0) return;
+                ShowProgress(DownloadJobKey, p.Phase == "verifying" ? $"Checking {name}…"
+                    : $"Downloading {name}: {p.BytesDone / 1_000_000.0:F0} of {p.BytesTotal / 1_000_000.0:F0} MB.",
+                    (double)p.BytesDone / p.BytesTotal, cts.Cancel);
+            });
+            // Phonon goes to this model's own folder: one named in the settings may be another model's.
+            string phonon = PhononModel.DefaultDirectory;
+            await Task.Run(() => FirstRunSetup.InstallAsync([download], _services.Models, phonon, progress, cts.Token));
+            StatusMessage = $"{name} is downloaded and verified.";
+            Notes.Add($"{name} is installed at {(download.Phonon is not null ? phonon : _services.Models.PathFor(download.Assets[^1]))}. Restart to enable it.");
+            ShowDone($"{name} is installed. Rail Narrator uses it after a restart.", "Restart now", () => RestartRequested?.Invoke(),
+                DownloadJobKey, kept: true);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            StatusMessage = $"The download of {name} was stopped.";
+            ShowInfo($"The download of {name} was stopped.", DownloadJobKey);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Download failed: {ex.Message}";
+            StatusMessage = $"{name} was not downloaded.";
+            Notes.Add($"Downloading {name} failed: {ex.GetType().Name}: {ex.Message}");
+            ShowError($"{name} was not downloaded: {ex.Message}", "Try again",
+                () => RunObserved(DownloadAsync(download, name), "The download failed"), DownloadJobKey);
         }
         finally
         {
+            running = false;
             Busy = false;
+            Notices.EndProgress(DownloadJobKey);
             RefreshModelMenu();
         }
     }

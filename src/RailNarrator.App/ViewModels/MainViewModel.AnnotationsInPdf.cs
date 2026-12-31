@@ -77,7 +77,7 @@ public sealed partial class MainViewModel
             if (ReferenceEquals(_pdfDue, review)) StopPdfTimer();
             bool wasIn = review.Pdf.Written.Count > 0;
             await KeepPlaceAsync(review, place);
-            if (wasIn) ShowNotice($"{name} is left as it is from now on. The annotations already in it stay there.");
+            if (wasIn) ShowDone($"{name} is left as it is from now on. The annotations already in it stay there.");
             return;
         }
         if (await Task.Run(() => AnnotationsInPdf.WhyNot(path)) is { } why)
@@ -167,7 +167,7 @@ public sealed partial class MainViewModel
             if (!result.Changed || !ReferenceEquals(_review, review)) return;
             string name = Path.GetFileName(path);
             if (result.Left > 0)
-                ShowNotice($"{result.Left} of your annotations cannot be drawn into {name}; Rail Narrator keeps them.");
+                ShowNotice($"{result.Left} of your annotations cannot be drawn into {name}; Rail Narrator keeps them.", about: review);
             else if (first && result.Count > 0)
                 ShowDone($"Your annotation{(result.Count == 1 ? " is" : "s are")} now in {name}, and changes will follow.");
         }
@@ -177,7 +177,7 @@ public sealed partial class MainViewModel
             _lastPdfWriteError = ex.Message;
             string text = $"Your annotations are kept by Rail Narrator, but {Path.GetFileName(path)} was not changed: {ex.Message.TrimEnd('.')}.";
             Notes.Add(text);
-            ShowLastingNotice(text);
+            ShowLastingError(text);
         }
         finally { _pdfGate.Release(); }
     }
@@ -251,6 +251,6 @@ public sealed partial class MainViewModel
         else if (inPdf is not null && Author is not null && review.Pdf.Place == AnnotationPlace.NotAsked
             && AnnotationsInPdf.ReadersOwn(review, inPdf, Author).Count is > 0 and var count)
             ShowNotice($"{(count == 1 ? "1 annotation" : $"{count} annotations")} in this PDF {(count == 1 ? "is" : "are")} signed with your name. To change {(count == 1 ? "it" : "them")} here, keep your annotations in the PDF.",
-                "Keep in the PDF", () => RunObserved(ReferenceEquals(_review, review) ? ChooseAnnotationPlaceAsync(AnnotationPlace.InPdf) : Task.CompletedTask, "Could not keep the annotations in the PDF"));
+                "Keep in the PDF", () => RunObserved(ReferenceEquals(_review, review) ? ChooseAnnotationPlaceAsync(AnnotationPlace.InPdf) : Task.CompletedTask, "Could not keep the annotations in the PDF"), about: review);
     }
 }
