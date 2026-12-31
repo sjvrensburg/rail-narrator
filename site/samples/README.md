@@ -14,15 +14,12 @@ by hand except `source/smoothing-note.tex`.
 
 Recordings (made with a published Rail Narrator Linux archive, checked against the release's
 `SHA256SUMS.txt`, as installed: Phonon, the layout model (PP-DocLayoutV4 INT8, on the CPU) and the
-word aligner from the folders it carries; each recording in a fresh profile with `SkipSetup`). The
-Claude recordings and `eq1-claude.mp3` were made on 2026-12-09 with 0.1.18, whose maths prompt
-(`math-interpret/8`) is the one change to what they say. The others were made on 2026-12-08 with
-0.1.17; 0.1.18 reads them the same. All of them speak with `phonon-31m-en`, the model carried up to
-0.1.23; since 0.1.24 a release carries `phonon-6.8m-en` (ADR-0023), with the same voices:
+word aligner from the folders it carries; each recording in a fresh profile with `SkipSetup`). All of
+them were made on 2026-12-30 with 0.1.27, whose voices speak through `phonon-6.8m-en` (ADR-0023):
 
 | Recording | Voice | Maths |
 |---|---|---|
-| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude` | Phonon: Maeve, Hugh, Harper, Easton | Claude (`claude-opus-5-5`, the default, prompt `math-interpret/8`, 0.1.18), with the formula model's LaTeX; asked afresh for each voice (7 passages each, none refused), so their wording differs |
+| `maeve-claude`, `phonon-hugh-claude`, `phonon-harper-claude`, `phonon-easton-claude` | Phonon: Maeve, Hugh, Harper, Easton | Claude (`claude-opus-5-5`, the default, prompt `math-interpret/8`), with the formula model's LaTeX; asked afresh for each voice (7 passages each, none refused), so their wording differs |
 | `maeve-formula`, `phonon-hugh`, `phonon-harper`, `phonon-easton` | the same four | formula model (PP-FormulaNet_plus-M), read by rule; `MathLlmProvider` `None` |
 | `maeve-nothing` | Phonon, Maeve | none (`UseFormulaModel` off, `MathLlmProvider` `None`) |
 
@@ -31,9 +28,11 @@ Every passage of the formula and Claude recordings is word-timed (22 of 22), and
 on the page (ADR-0021): the exporter writes its kept words as word cues and what it says between
 them as phrase cues (`"g": "p"`), joined as `NarrationCoordinator.ShownTimings` joins them; each
 interpreted passage keeps 7 to 22 words of the page and lights 0 to 2 regions. Levelled as below
-with `TP=-1.5`: −16.4 to −16.9 LUFS, peaks −1.2 to −1.8 dBTP as measured from the MP3, except
-`maeve-claude` at −0.2 dBTP (`loudnorm` leaves it at −1.5 dBTP; the overshoot is the MP3 encoder's). Kokoro's recordings were removed:
-since 0.1.17 Kokoro is a speech server, not part of the application.
+with `TP=-1.5`: −16.4 to −16.8 LUFS, peaks −0.8 to −1.5 dBTP as measured from the MP3 (what is over
+−1.5 is the MP3 encoder's). Whisper large-v3, given the recordings in pieces of up to 26 s, matched
+97 to 99 % of each script's words; most of the rest are spellings ("minimise", "Holt's", "y n").
+Given a whole recording at once it can fall into repeating a sentence, which says nothing about the
+speech. Kokoro has no recordings: since 0.1.17 it is a speech server, not part of the application.
 
 ## Making them again
 

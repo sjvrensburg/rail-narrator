@@ -40,14 +40,22 @@ requested), and passed when the job was run again. It did not fail in 20 local r
 pinned to one busy core, or with a slow fake engine and Play overtaking the load's first
 synthesis; the cause is still not known. The test now waits for passages 0-2 to have been asked
 for and for the requests to settle, checks that the advance asks for passage 3 alone, and says
-on a timeout how many times Play ran, the coordinator's state and which passages were asked for. One Audio test failed once in a full-solution run while the local LLM was busy on
-the same machine and passed in three reruns; it was not identified. On 23 November 2026
-`EngineLockingTests.SeeksRacingClipTransitions_DoNotDeadlock` failed once in a full-solution run
-after 1 min 1 s, which is its 60 s deadline, with a load average of 11 on the machine; it then
-passed three isolated runs. The message was not captured, but running to the deadline means the
-simulated UI thread kept ticking (a 5 s silence fails sooner) and fewer than 119 transitions
-completed: the UI thread was not deadlocked, and either the reading stopped advancing or the load
-slowed it more than eightfold (the suite takes 7 s). This may be that Audio test.
+on a timeout how many times Play ran, the coordinator's state and which passages were asked for.
+
+Two tests that had each failed once in November were explained on 30 December 2026 by looping the
+test itself on the code of its day and on today's:
+
+- `EngineLockingTests.SeeksRacingClipTransitions_DoNotDeadlock` reached its 60 s deadline on
+  23 November under load. On the code from just before the fix of 24 November (`43d361a`), sixteen at a
+  time on eight cores with eight busy threads, it failed 16 times out of 16; the one failure read had
+  the engine idle under a reading that said Playing, which is the fault that fix describes (an
+  earlier stop emptied the clip loaded after it). Today's code passed 128 of 128 under the same load,
+  and 325 of 325 over all the loads tried. The Audio test that failed once, unnamed, while the local
+  LLM was busy may have been this one; that cannot be shown.
+- `NarrationCoordinatorTests.APassageLongerThanTheProviderAccepts_IsSpokenInPieces_AsOneClip`: the
+  load and the Play could each synthesise the passage, so the fake engine recorded a piece twice. On
+  the code from just before a preparation under way was shared (`640f134`, 2 December) it failed 30
+  times in 13,604 runs, with a piece repeated; today's code failed 0 times in 14,144.
 
 ## Verified by running the real thing
 
@@ -3207,3 +3215,16 @@ threads meeting.
      file; a deletion made while the document was open; a restored older copy. Found there: a
      start-up notice replaced the one about the removed note, so such notices now wait for one
      another. *Not verified:* RailReader2 itself, Acrobat, Windows.
+168. **The website's samples made again with 0.1.27** (`docs/website-samples-phonon-6.8m`, 30 December 2026):
+     all nine recordings and the three equation clips, with the published archive (its SHA-256
+     checked), so the page speaks with the voices a release carries (phonon-6.8m-en). The five without
+     a language model say word for word what they said; the four with Claude were asked afresh (7
+     passages each, none refused, `claude-opus-5-5`, `math-interpret/8`). Word timing as before: 22 of 22
+     passages, and 22 of 25 with nothing set up. Whisper large-v3 matched 97 to 99 % of each script's
+     words. In Chrome, from a local copy: every recording plays at the length its timings give, seven
+     seeks in each show the right passage with a highlight, the clips play, and axe finds nothing.
+     The page, the README and `docs/voice-model.md` say how to switch to the larger phonon-31m-en: the Linux
+     steps were run as written (AppImage and archive) and the published 0.1.27 then narrated the
+     sample with it, 22 of 25 passages word-timed as with the smaller. *Not verified:* the Windows steps.
+     *Not done:* a button for that in the application; the film is still the one made with 0.1.20 and the earlier model, which its caption
+     says. The maintainer listened to them and approved. *Not verified:* the published page.
