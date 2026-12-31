@@ -33,13 +33,6 @@
   </Window.KeyBindings>
 
   <Window.Styles>
-    <!-- The status bar's notice: amber unless it reports something done. -->
-    <Style Selector="TextBlock.notice">
-      <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
-    </Style>
-    <Style Selector="TextBlock.notice.done">
-      <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
-    </Style>
     <!-- RailReader2's accordion: full-width headers, the open section's content fills its row. -->
     <!-- A recent document whose file is not there now. -->
     <Style Selector="Button.missing">
@@ -378,39 +371,21 @@
       </Grid>
     </Border>
 
-    <!-- Status bar, as RailReader2's: what is happening on the left; how far through, the page and
+    <!-- Status bar, as RailReader2's (what the reader must see is a message card instead): what is happening on the left; how far through, the page and
          the zoom on the right. -->
     <Border DockPanel.Dock="Bottom" Padding="8,3" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis"
                    VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
-                   IsVisible="{Binding !HasNotice}" ToolTip.Tip="{Binding StatusMessage}" />
-        <!-- A notice takes the place of the status, as RailReader2's toasts, with its action. -->
-        <!-- Docked, not stacked: the buttons stay put and a long notice is trimmed, not spilled
-             over the page and zoom controls. -->
-        <DockPanel Grid.Column="0" IsVisible="{Binding HasNotice}" ClipToBounds="True"
-                   AutomationProperties.LiveSetting="Polite">
-          <Button DockPanel.Dock="Right" Classes="toolBtn borderless" Padding="4" Margin="4,0,0,0" Command="{Binding DismissNotice}"
-                  ToolTip.Tip="Dismiss" AutomationProperties.Name="Dismiss notice">
-            <c:Icon Data="{StaticResource IconClose}" SizeFactor="0.9" />
-          </Button>
-          <Button DockPanel.Dock="Right" Classes="toolBtn" Padding="8,2" Margin="10,0,0,0" Command="{Binding NoticeAction}"
-                  IsVisible="{Binding Notice.HasAction}" Content="{Binding Notice.ActionLabel}" />
-          <!-- Two lines before it is trimmed: a question cut off before its end ("…from huggingface.co?")
-               cannot be answered. -->
-          <!-- Amber for a warning or a question, green for something done (Notice.Done). -->
-          <TextBlock Text="{Binding Notice.Text}" Classes="notice" Classes.done="{Binding Notice.Done}" FontWeight="SemiBold"
-                     VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                     ToolTip.Tip="{Binding Notice.Text}" />
-        </DockPanel>
+                   ToolTip.Tip="{Binding StatusMessage}" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0">
           <!-- Trimmed from the start: the heading being read is the end of the trail, and a long
                parent trimmed at the end left 4.2 and 4.3 looking the same. -->
-          <TextBlock Text="{Binding CurrentSection}" IsVisible="{Binding ShowsCurrentSection}" VerticalAlignment="Center"
+          <TextBlock Text="{Binding CurrentSection}" IsVisible="{Binding HasCurrentSection}" VerticalAlignment="Center"
                      MaxWidth="320" TextTrimming="PrefixCharacterEllipsis" Classes="secondary"
                      ToolTip.Tip="{Binding CurrentSectionPath}" />
-          <Border Classes="toolSep" IsVisible="{Binding ShowsCurrentSection}" />
+          <Border Classes="toolSep" IsVisible="{Binding HasCurrentSection}" />
           <!-- Shown only with a document: the welcome screen has no progress, page or zoom of its own,
                and the last document's were left there. -->
           <ProgressBar Width="120" Minimum="0" Maximum="1" Value="{Binding Playback.PlanProgress}" VerticalAlignment="Center"
@@ -678,6 +653,10 @@
           </Grid>
         </StackPanel>
       </ScrollViewer>
+      <!-- Message cards (ShowNotice and the rest): over the page or the welcome screen, under a note
+           being written and under the veil of a document being opened. -->
+      <views:NoticesView Name="NoticesHost" />
+
       <!-- The note card: written while paused, beside the text it is on (outlined on the page). Enter
            saves and stays paused, Ctrl+Enter saves and reads on, Shift+Enter starts a new line,
            Escape gives up. Placed in code-behind. -->

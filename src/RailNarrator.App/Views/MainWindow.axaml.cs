@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.Q, KeyModifiers.Control), Command = new RelayCommand(Close) });
         _viewModel.RestartRequested += Restart;
         _viewModel.PageRequested += page => Surface.ShowPageFromTop(page);
+        NoticesHost.FocusLeft += () => Surface.Focus();
         SetUpSidebar();
         SetUpNoteCard();
         SetUpFileDrop();
@@ -251,7 +252,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         if (DraggedFile(e) is not { } path)
         {
-            _viewModel.Status("Only a PDF, or a voice made in Gradium Studio, can be dropped here.");
+            _viewModel.ShowInfo("Only a PDF, or a voice made in Gradium Studio, can be dropped here.");
             return;
         }
         Activate();
@@ -628,7 +629,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _viewModel.Status($"Narration is ready, but the page could not be displayed: {ex.Message}");
+            _viewModel.ShowError($"Narration is ready, but the page could not be displayed: {ex.Message}");
         }
     }
 
@@ -697,7 +698,7 @@ public partial class MainWindow : Window
     {
         var cue = _viewModel.Playback.ActiveCue;
         var map = _viewModel.Coordinator.Scheduler?.SourceMap;
-        if (cue is null || map is null) { _viewModel.Status("Play or click a passage first: the passage being read is the one corrected."); return; }
+        if (cue is null || map is null) { _viewModel.ShowInfo("Play or click a passage first: the passage being read is the one corrected."); return; }
         var pages = map.HighlightRectsByPage(cue.AnchorIds);
         foreach (var (page, rects) in pages)
             foreach (var rect in rects)

@@ -20,7 +20,7 @@ Maths appears in two places: as **an equation on a line of its own**, and **insi
 | A language model on your own computer | said in plain words | said in plain words | the model is yours to install | nothing | free |
 
 Claude is chosen from the start: give it an API key and maths is read in plain words. Until a key
-is given, the first passage with maths says in the status bar that Claude needs one, and maths is
+is given, at the first passage with maths a message says that Claude needs one, and maths is
 read as in the first two rows. To use none, choose *None* as the service.
 
 The formula model and a language model work together: with both, the language model is given
@@ -117,7 +117,7 @@ a document read with Claude is paid for once.
 ## When something is wrong
 
 - **The service cannot be asked** (a refused key, a used-up quota, a server that is not running):
-  the status bar says so once, with a button to *Settings* ▸ *Maths*, and equations fall back to
+  a message at the bottom left of the page says so once, with a button to *Settings* ▸ *Maths*, and equations fall back to
   the formula model's reading or to an announcement until it is put right.
 - **A reading is wrong:** open the sidebar (F6) ▸ *Maths review* to correct the words, or choose
   *Maths* ▸ *Regenerate narration* to ask the model again.

@@ -19,6 +19,9 @@
           <SolidColorBrush x:Key="WarningTextBrush" Color="#8A5600" />
           <SolidColorBrush x:Key="SuccessTextBrush" Color="#0E700E" />
           <SolidColorBrush x:Key="ErrorTextBrush" Color="#C42B1C" />
+          <!-- The stripe of a message card that asks or warns: a colour, not text. -->
+          <SolidColorBrush x:Key="NoticeAttentionBrush" Color="#E69600" />
+          <SolidColorBrush x:Key="NoticeCardBrush" Color="#FFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <Color x:Key="ReadingCanvasColor">#2B2B2B</Color>
@@ -27,6 +30,10 @@
           <SolidColorBrush x:Key="WarningTextBrush" Color="#FFB74D" />
           <SolidColorBrush x:Key="SuccessTextBrush" Color="#7BD88F" />
           <SolidColorBrush x:Key="ErrorTextBrush" Color="#FF8A80" />
+          <!-- The stripe of a message card that asks or warns: a colour, not text. -->
+          <SolidColorBrush x:Key="NoticeAttentionBrush" Color="#FFB74D" />
+          <!-- Raised: the welcome screen behind is black. -->
+          <SolidColorBrush x:Key="NoticeCardBrush" Color="#2A2F37" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
