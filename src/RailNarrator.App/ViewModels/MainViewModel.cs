@@ -157,6 +157,8 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         ApplyMathsEdit = new RelayCommand(() => ApplyMathsEditAsync(), () => !Busy, OnCommandError);
         if (services.UnsavedPreferences.Take() is { } unsaved)
             ShowLastingNotice($"A preference could not be saved when Rail Narrator last closed: {unsaved}");
+        if (services.VoiceModelProblem is { } voiceModel)
+            ShowLastingNotice(voiceModel, "Speech settings…", () => SettingsRequested?.Invoke("Speech"));
     }
 
     /// <summary>
@@ -2883,7 +2885,7 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Formula: File.Exists(_services.CurrentSettings.FormulaModelPath ?? _services.Models.PathFor(ModelManifest.FormulaModel))
             && File.Exists(_services.CurrentSettings.FormulaModelConfigPath ?? _services.Models.PathFor(ModelManifest.FormulaModelConfig)),
         PhononRuntime: File.Exists(ServiceRegistry.PhononPaths(_services.CurrentSettings).Library),
-        Phonon: PhononModel.IsInstalled(PhononModelDirectory));
+        Phonon: PhononModel.IsInstalled(PhononModel.Locate()));
 
     private bool LayoutModelInstalled => InstalledModels.Layout;
 
@@ -2896,8 +2898,6 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private bool FormulaModelInstalled => InstalledModels.Formula;
 
     private bool PhononRuntimePresent => InstalledModels.PhononRuntime;
-
-    private string PhononModelDirectory => ServiceRegistry.PhononPaths(_services.CurrentSettings).Model;
 
     private bool PhononModelInstalled => InstalledModels.Phonon;
 
@@ -4115,9 +4115,10 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Busy = true;
         try
         {
-            string directory = PhononModelDirectory;
+            // Always this model's own folder: one named in the settings may be another model's.
+            string directory = PhononModel.DefaultDirectory;
             StatusMessage = $"Downloading Phonon ({PhononModel.TotalBytes / 1_000_000.0:F0} MB, {PhononModel.Licence})…";
-            await PhononModel.InstallAsync(directory, progress: new Progress<(int Done, int Total, DownloadProgress File)>(p =>
+            await PhononModel.Carried.InstallAsync(directory, progress: new Progress<(int Done, int Total, DownloadProgress File)>(p =>
                 Dispatcher.UIThread.Post(() => StatusMessage =
                     $"Phonon: file {p.Done + 1} of {p.Total}, {p.File.Phase}"
                     + (p.File.BytesTotal > 0 ? $" {p.File.BytesReceived / 1_000_000.0:F1} / {p.File.BytesTotal / 1_000_000.0:F1} MB" : ""))));

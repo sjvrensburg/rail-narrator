@@ -238,6 +238,29 @@
               <ComboBox Grid.Column="1" ItemsSource="{Binding SpeechProviders}" SelectedItem="{Binding SpeechProvider}" MinWidth="260" />
               <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="{Binding SpeechProvider.Description}" />
             </Grid>
+            <StackPanel Spacing="6" IsVisible="{Binding ChoosesVoiceModel}">
+              <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto" RowSpacing="6">
+                <TextBlock Classes="label" Text="Voice model" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding VoiceModels}" SelectedItem="{Binding VoiceModel}" MinWidth="260"
+                          IsEnabled="{Binding CanChooseVoiceModel}" AutomationProperties.Name="Voice model" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="{Binding VoiceModel.Description}" />
+              </Grid>
+              <StackPanel Margin="180,0,0,0" Spacing="6" IsVisible="{Binding OffersModelDownload}">
+                <TextBlock Classes="hint" Text="{Binding ModelDownloadText}" />
+                <Button Classes="primary" Content="{Binding ModelDownloadLabel}" Command="{Binding DownloadModel}"
+                        AutomationProperties.Name="Download the larger voice model" />
+              </StackPanel>
+              <StackPanel Margin="180,0,0,0" Spacing="6" IsVisible="{Binding DownloadingModel}">
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding ModelProgress}" Height="6" MinHeight="6"
+                             AutomationProperties.Name="Download of the larger voice model" />
+                <TextBlock Classes="hint" Text="{Binding ModelProgressText}" />
+                <TextBlock Classes="hint" Text="Closing this window stops the download." />
+                <Button Content="Stop" Command="{Binding StopModelDownload}" AutomationProperties.Name="Stop the download" />
+              </StackPanel>
+              <TextBlock Margin="180,0,0,0" Text="{Binding ModelMessage}" TextWrapping="Wrap"
+                         Classes.fail="{Binding ModelMessageIsProblem}"
+                         IsVisible="{Binding ModelMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </StackPanel>
             <TextBlock Classes="hint" Text="The voice and the speed are chosen in the toolbar." />
 
             <TextBlock Classes="section" Text="Voices you added to Phonon" />

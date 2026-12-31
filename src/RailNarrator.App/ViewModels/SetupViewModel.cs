@@ -334,7 +334,7 @@ public sealed class SetupViewModel : ViewModelBase
                     Progress = fraction;
                     ProgressText = $"{p.Name} ({p.Index + 1} of {p.Count}): {p.BytesDone / 1_000_000.0:F0} of {p.BytesTotal / 1_000_000.0:F0} MB";
                 });
-                await Task.Run(() => FirstRunSetup.InstallAsync(downloads, models, _phononModelDirectory, progress, cts.Token));
+                await Task.Run(() => FirstRunSetup.InstallAsync(downloads, models, PhononModel.DefaultDirectory, progress, cts.Token));
                 Progress = 1;
                 ProgressText = "Downloaded and checked.";
             }

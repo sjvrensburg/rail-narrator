@@ -539,7 +539,11 @@ public partial class MainWindow : Window
             window.Close();
             Restart();
         };
-        window.Closed += (_, _) => _settingsWindow = null;
+        window.Closed += (_, _) =>
+        {
+            _settingsWindow = null;
+            settings.Closed();
+        };
         _settingsWindow = window;
         window.Show(this);
         then?.Invoke(settings);

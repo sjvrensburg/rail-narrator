@@ -30,8 +30,20 @@ machine was busy.
 - **A reader's own copy of the 31m** (`phonon/phonon-31m-en` in the data directory, from an
   earlier download or `tools/setup-phonon.sh`) is no longer looked for; `PhononModelDirectory`
   in settings still names any model folder, the 31m among them (the reader's steps:
-  `docs/voice-model.md`). Every cached clip is spoken
+  `docs/voice-model.md`). Changed on 31 December 2026: see *The larger model, for a reader who wants
+  it*. Every cached clip is spoken
   again once, since the model is in the audio's revision.
+
+## The larger model, for a reader who wants it
+
+31 December 2026, asked for by the operator, who holds the 31m to be the higher-quality of the two.
+*Settings* ▸ *Speech* ▸ *Voice model* offers it beside the small one, which stays the default. It is
+downloaded only from there (71 MB with the voices; Apache-2.0 and not gated), can be stopped, and is
+saved as the choice once every file is checked, so choosing it and going no further changes nothing.
+`PhononModel.Choose` decides which folder is used: one named by hand while it holds a model, else the
+larger when chosen and whole, else the small one; what was asked for and is missing is said, and the
+small model speaks meanwhile. Not offered: Gradium's 40m models (gated, no commercial use) and the
+4.5m and 13m.
 
 ## Measured
 

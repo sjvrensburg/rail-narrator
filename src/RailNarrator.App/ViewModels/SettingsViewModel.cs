@@ -305,10 +305,14 @@ public sealed class SettingsViewModel : ViewModelBase
         _services.Settings.Flush();   // a preference the window is still saving
         _s = _services.Settings.Load();
         _startupEngine = EngineSignature(_services.CurrentSettings);
-        _restartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
+        _restartPending = NeedsRestart();
         ShowAddedVoices();
         NewVoiceAccent = VoiceAccents[0];
         NewVoiceGender = VoiceGenders[0];
+        _namedModelFolder = PhononModel.Named(_s) is null ? _s.PhononModelDirectory : null;
+        VoiceModels = VoiceModelOptions(_namedModelFolder);
+        DownloadModel = new RelayCommand(DownloadModelAsync, null, ex => SetModelMessage($"The download failed: {ex.Message}", problem: true));
+        StopModelDownload = new RelayCommand(() => _modelDownload?.Cancel());
         AddVoice = new RelayCommand(AddVoiceAsync, () => NewVoiceFile is not null && !AddingVoice,
             ex => SetVoiceMessage($"The voice could not be added: {ex.Message}", problem: true));
 
@@ -561,7 +565,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public IReadOnlyList<SettingOption<string>> SpeechProviders { get; } =
     [
         new(SpeechProviderIds.Auto, "Automatic", "Phonon, the voice on this computer."),
-        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's phonon-6.8m-en (CC BY-NC 4.0: not for commercial use), run in Rail Narrator itself on the processor, faster than real time, British and American voices. Needs the Phonon speech model (Models and endpoints menu)."),
+        new(SpeechProviderIds.Phonon, "Phonon (on this computer)", "Gradium's speech model, run in Rail Narrator itself on the processor, faster than real time, British and American voices. Which model, and its licence, is chosen below."),
         new(SpeechProviderIds.Zonos, "ZONOS3 (local server)", "A ZONOS3 sidecar on this computer, reached over HTTP. Set its address and speaker below (advanced)."),
         new(SpeechProviderIds.OpenAiSpeech, "Speech server (OpenAI's speech route)", "Any server that answers OpenAI's /v1/audio/speech: OpenAI itself, or one on this computer or your network. Each passage's text is sent to it. Set its address, model and voices below (advanced). Words are highlighted only with the aligner installed."),
     ];
@@ -578,8 +582,152 @@ public sealed class SettingsViewModel : ViewModelBase
             // Until the reader chooses, these follow the engine.
             OnPropertyChanged(nameof(EvenLoudness));
             OnPropertyChanged(nameof(SmoothJoins));
+            OnPropertyChanged(nameof(ChoosesVoiceModel));
         }
     }
+
+    // ---- Which of Phonon's models speaks: after a restart ------------------------------------
+
+    private const string SmallModel = "small", LargerModel = "larger", NamedFolder = "folder";
+
+    private readonly string? _namedModelFolder;
+    private bool _wantsLargerModel;
+    private CancellationTokenSource? _modelDownload;
+    private double _modelProgress;
+    private string? _modelProgressText;
+    private string? _modelMessage;
+    private bool _modelMessageIsProblem;
+
+    /// <summary>Phonon is the engine, so there is a model to choose.</summary>
+    public bool ChoosesVoiceModel => SpeechProviderIds.Resolve(_s.SpeechProviderId) == PhononTtsProvider.Id;
+
+    /// <summary>The small model, the larger one, and a folder named by hand in the settings file when there is one.</summary>
+    public IReadOnlyList<SettingOption<string>> VoiceModels { get; }
+
+    private static IReadOnlyList<SettingOption<string>> VoiceModelOptions(string? namedFolder)
+    {
+        List<SettingOption<string>> options =
+        [
+            new(SmallModel, "Small: comes with Rail Narrator", $"Gradium's {PhononModel.Carried.Name}, which answers fastest. CC BY-NC 4.0: not for commercial use."),
+            new(LargerModel, "Larger: higher quality", $"Gradium's {PhononModel.Larger.Name}, the higher-quality of the two, in the same voices. It is about two and a half times the work for the processor, so a slow or busy computer may keep you waiting after a click. Apache 2.0: commercial use is allowed."),
+        ];
+        if (namedFolder is not null)
+            options.Add(new(NamedFolder, "The folder named in the settings file", namedFolder));
+        return options;
+    }
+
+    /// <summary>
+    /// The model chosen. The larger one is saved once its files are here, so choosing it and not
+    /// downloading it changes nothing.
+    /// </summary>
+    public SettingOption<string>? VoiceModel
+    {
+        get
+        {
+            string value = _wantsLargerModel || PhononModel.Named(_s) == PhononModel.Larger ? LargerModel
+                : PhononModel.Named(_s) is null ? NamedFolder : SmallModel;
+            return VoiceModels.FirstOrDefault(o => o.Value == value) ?? VoiceModels[0];
+        }
+        set
+        {
+            if (value is null || value == VoiceModel) return;
+            SetModelMessage(null, problem: false);
+            _wantsLargerModel = value.Value == LargerModel && !LargerModelInstalled;
+            if (!_wantsLargerModel) SaveVoiceModel(value.Value);
+            VoiceModelChanged();
+        }
+    }
+
+    private void SaveVoiceModel(string model) => Save(s => s with
+    {
+        PhononModelId = model == LargerModel ? PhononModel.Larger.Name : null,
+        PhononModelDirectory = model == NamedFolder ? _namedModelFolder : null,
+    });
+
+    private static bool LargerModelInstalled => PhononModel.Larger.IsInstalled(PhononModel.Larger.DefaultDirectory);
+
+    /// <summary>The larger model is chosen and its files are not here: the line and the button that fetch them.</summary>
+    public bool OffersModelDownload => VoiceModel?.Value == LargerModel && !LargerModelInstalled && !DownloadingModel;
+
+    public string ModelDownloadText => $"To download: {PhononModel.Larger.HumanSize} with its 25 voices, {PhononModel.Larger.LicenceName}, from huggingface.co. Until then the model in use stays.";
+
+    public string ModelDownloadLabel => $"Download ({PhononModel.Larger.HumanSize})";
+
+    public bool DownloadingModel => _modelDownload is not null;
+
+    public bool CanChooseVoiceModel => !DownloadingModel;
+
+    public double ModelProgress { get => _modelProgress; private set => Set(ref _modelProgress, value); }
+
+    public string? ModelProgressText { get => _modelProgressText; private set => Set(ref _modelProgressText, value); }
+
+    /// <summary>What the last download came to.</summary>
+    public string? ModelMessage { get => _modelMessage; private set => Set(ref _modelMessage, value); }
+
+    public bool ModelMessageIsProblem { get => _modelMessageIsProblem; private set => Set(ref _modelMessageIsProblem, value); }
+
+    public RelayCommand DownloadModel { get; }
+
+    public RelayCommand StopModelDownload { get; }
+
+    private void SetModelMessage(string? message, bool problem)
+    {
+        ModelMessage = message;
+        ModelMessageIsProblem = problem && message is not null;
+    }
+
+    private void VoiceModelChanged()
+    {
+        OnPropertyChanged(nameof(VoiceModel));
+        OnPropertyChanged(nameof(OffersModelDownload));
+        OnPropertyChanged(nameof(DownloadingModel));
+        OnPropertyChanged(nameof(CanChooseVoiceModel));
+    }
+
+    private async Task DownloadModelAsync()
+    {
+        if (DownloadingModel) return;
+        using var cts = new CancellationTokenSource();
+        _modelDownload = cts;
+        SetModelMessage(null, problem: false);
+        ModelProgress = 0;
+        ModelProgressText = "Connecting…";
+        VoiceModelChanged();
+        var download = FirstRunSetup.Phonon(PhononModel.Larger, "Larger voice model");
+        var models = new ModelDownloader();
+        try
+        {
+            var progress = new Progress<SetupProgress>(p =>
+            {
+                // Reports arrive through the window's queue, some after the download has ended.
+                if (_modelDownload != cts || p.BytesTotal <= 0 || (double)p.BytesDone / p.BytesTotal < ModelProgress) return;
+                ModelProgress = (double)p.BytesDone / p.BytesTotal;
+                ModelProgressText = $"{p.BytesDone / 1_000_000.0:F0} of {p.BytesTotal / 1_000_000.0:F0} MB";
+            });
+            await Task.Run(() => FirstRunSetup.InstallAsync([download], models, PhononModel.Larger.DefaultDirectory, progress, cts.Token));
+            _wantsLargerModel = false;
+            SaveVoiceModel(LargerModel);
+            SetModelMessage("Downloaded and checked. Restart to hear it.", problem: false);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            SetModelMessage("The download was stopped, and the model in use stays. Files fetched completely are kept.", problem: false);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            // Names a host or a file: a plain download, with no key in it.
+            SetModelMessage($"The download failed, and the model in use stays: {ex.Message}", problem: true);
+        }
+        finally
+        {
+            models.Dispose();
+            _modelDownload = null;
+            VoiceModelChanged();
+        }
+    }
+
+    /// <summary>The dialogue is closing: a download it shows is stopped rather than left running unseen.</summary>
+    public void Closed() => _modelDownload?.Cancel();
 
     // ---- Voices you added to Phonon (ADR-0022): after a restart --------------------------------
 
@@ -711,8 +859,13 @@ public sealed class SettingsViewModel : ViewModelBase
                 new RelayCommand(() => RemoveAddedVoice(v))));
         }
         OnPropertyChanged(nameof(HasAddedVoices));
-        RestartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
+        RestartPending = NeedsRestart();
     }
+
+    /// <summary>What is saved is not what the engines were built with.</summary>
+    private bool NeedsRestart()
+        => EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart()
+           || PhononModel.Choose(_s).Directory != _services.PhononModelAtStart;
 
     /// <summary>The voices added now are not the ones Phonon was built with: listed after a restart.</summary>
     private bool VoicesChangedSinceStart()
@@ -918,7 +1071,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private void Save(Func<RailNarratorSettings, RailNarratorSettings> update)
     {
         if (!Write(update)) return;
-        RestartPending = EngineSignature(_s) != _startupEngine || VoicesChangedSinceStart();
+        RestartPending = NeedsRestart();
     }
 
     /// <summary>Saves a reading preference and applies it now.</summary>

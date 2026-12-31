@@ -1,5 +1,11 @@
 # Next steps and open decisions
 
+Not released yet, 31 December 2026: the larger voice model can be chosen and downloaded in *Settings* ▸
+*Speech* (`feat/choose-voice-model`, ADR-0023, `status.md` item 169). With the release that has it:
+the website's *Voices* paragraph still says it is set up by hand, and `docs/voice-model.md` and the README
+say "versions after 0.1.27"; name the version there. Open: Windows; a download that is stopped starts
+its unfinished file again, which is nearly all of this one.
+
 Not released yet, 30 December 2026: a note deleted in another program no longer comes back when that is
 certain, and is asked about when it is not (`feat/notes-deleted-elsewhere`, ADR-0024, `status.md` item 167).
 Open: trying it with RailReader2 itself, Acrobat and Windows; and whether a page's only or newest

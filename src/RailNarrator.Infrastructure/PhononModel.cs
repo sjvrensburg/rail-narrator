@@ -6,6 +6,88 @@ namespace RailNarrator.Infrastructure;
 public sealed record PhononVoice(string Name, string CatalogPath, string Sha256, string Locale, string Gender);
 
 /// <summary>
+/// One of Gradium's Phonon models Rail Narrator can speak with: its pinned files, licence and
+/// folder. Every one speaks in the same 25 voices and has the same file names, so a folder of
+/// either is laid out alike.
+/// </summary>
+/// <param name="Name">Its name at Gradium, its folder's name, and what <see cref="RailNarratorSettings.PhononModelId"/> holds.</param>
+/// <param name="Gated">Given by Hugging Face only to an account that accepted its terms (<see cref="HubToken"/>).</param>
+/// <param name="ModelFiles">The model's own files: name, size, SHA-256.</param>
+public sealed record PhononSpeechModel(string Name, string Revision, string LicenceName, bool Gated,
+    IReadOnlyList<(string File, long Bytes, string Sha256)> ModelFiles)
+{
+    private const long VoiceBytes = 256_136;
+    private const string Hub = "https://huggingface.co/gradium";
+    private IReadOnlyList<ModelAsset>? _assets;
+
+    public string Licence => $"{LicenceName} (Gradium's {Name}; its voices {PhononModel.VoicesLicenceName})";
+
+    /// <summary>The reader's own copy: where a download from the application puts it.</summary>
+    public string DefaultDirectory => Path.Combine(XdgPaths.Data, "phonon", Name);
+
+    /// <summary>Every file to download, as assets the <see cref="ModelDownloader"/> fetches and verifies, into the model folder.</summary>
+    public IReadOnlyList<ModelAsset> Assets => _assets ??=
+    [
+        .. ModelFiles.Select(f => new ModelAsset(
+            Id: Name + "/" + f.File,
+            Description: "Phonon " + Name + ": " + f.File,
+            Url: $"{Hub}/{Name}/resolve/{Revision}/{f.File}",
+            Revision: "gradium/" + Name + " @ " + Revision,
+            Bytes: f.Bytes, Sha256: f.Sha256, Licence: LicenceName, Required: false, FileName: f.File) { Gated = Gated }),
+        .. PhononModel.Voices.Select(v => new ModelAsset(
+            Id: "phonon-voice/" + v.Name,
+            Description: $"Phonon voice {v.Name} ({v.Locale})",
+            Url: $"{Hub}/phonon-voices/resolve/{PhononModel.VoicesRevision}/{v.CatalogPath}",
+            Revision: "gradium/phonon-voices @ " + PhononModel.VoicesRevision,
+            Bytes: VoiceBytes, Sha256: v.Sha256, Licence: PhononModel.VoicesLicenceName, Required: false,
+            FileName: Path.Combine("voices", v.Name + ".safetensors"))),
+    ];
+
+    public long TotalBytes => Assets.Sum(a => a.Bytes);
+
+    public string HumanSize => $"{TotalBytes / 1_000_000.0:F0} MB";
+
+    /// <summary>
+    /// Whether the model is installed in <paramref name="directory"/>: every file present, and the
+    /// voice list, which is written last. Presence only; the download verifies each file.
+    /// </summary>
+    public bool IsInstalled(string directory)
+        => File.Exists(Path.Combine(directory, "voices.tsv"))
+           && Assets.All(a => File.Exists(Path.Combine(directory, a.FileName)));
+
+    /// <summary>
+    /// Downloads and verifies every file into <paramref name="directory"/>, then writes the voice
+    /// list. Files already there and verified are kept; nothing is fetched without the caller asking.
+    /// </summary>
+    /// <param name="hubToken">Where a gated model's token comes from; the environment when not given.</param>
+    public async Task InstallAsync(string directory, HttpClient? http = null,
+        IProgress<(int Done, int Total, DownloadProgress File)>? progress = null, CancellationToken ct = default,
+        Func<string?>? hubToken = null)
+    {
+        Directory.CreateDirectory(Path.Combine(directory, "voices"));
+        var downloader = new ModelDownloader(directory, http, hubToken);
+        try
+        {
+            int done = 0;
+            foreach (var asset in Assets)
+            {
+                ct.ThrowIfCancellationRequested();
+                int index = done;
+                await downloader.DownloadAsync(asset,
+                    new SynchronousProgress<DownloadProgress>(p => progress?.Report((index, Assets.Count, p))), ct).ConfigureAwait(false);
+                done++;
+            }
+        }
+        finally { downloader.Dispose(); }
+        PhononModel.WriteVoiceIndex(directory);
+    }
+}
+
+/// <summary>The model folder Phonon is opened with, and why it is not the one asked for when it is not.</summary>
+/// <param name="Problem">For the reader; null when what the settings ask for is what is used.</param>
+public sealed record PhononModelChoice(string Directory, string? Problem);
+
+/// <summary>
 /// Phonon's model and voices (ADR-0009), downloaded from inside the application on the reader's
 /// approval, like the other models. A release carries Phonon's runtime beside the application;
 /// this is everything else it needs.
@@ -21,19 +103,90 @@ public sealed record PhononVoice(string Name, string CatalogPath, string Sha256,
 /// </remarks>
 public static class PhononModel
 {
-    public const string ModelName = "phonon-6.8m-en";
-    public const string ModelRevision = "eaeeb489e98d5e6f22cff7cfd5c6d47ca3589b7f";
     public const string VoicesRevision = "da6c9ec0d47be8df5c87c730a3aa97187f3229c3";
-    public const string LicenceName = "CC BY-NC 4.0, no commercial use";
     public const string VoicesLicenceName = "Apache-2.0";
-    public const string Licence = LicenceName + " (Gradium's " + ModelName + "; its voices " + VoicesLicenceName + ")";
-    private const string Hub = "https://huggingface.co/gradium";
 
-    /// <summary>The reader's own copy of Phonon's model: where a download from the application and tools/setup-phonon.sh put it.</summary>
-    public static string DefaultDirectory => Path.Combine(XdgPaths.Data, "phonon", ModelName);
+    /// <summary>The model a release carries (ADR-0023): small and quick to answer.</summary>
+    public static PhononSpeechModel Carried { get; } = new("phonon-6.8m-en", "eaeeb489e98d5e6f22cff7cfd5c6d47ca3589b7f",
+        "CC BY-NC 4.0, no commercial use", Gated: true,
+        [
+            new("config.json", 4_314, "29bc9fd62463aca416dfbccb9401795b4e48aa132860d62454992930ac2b36b1"),
+            new("tokenizer.json", 275_519, "6f96d721c7f5c279af1cc91e986015b67d65b92048dd508d2a441c3b564f2f0f"),
+            new("model.q8.gguf", 14_625_440, "7cb8106a65d662086a93111cc144b01daee5d264626bb481aa788f699f370183"),
+            new("default-voice.safetensors", 256_136, "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"),
+        ]);
+
+    /// <summary>
+    /// The larger, higher-quality model, which a release carried up to 0.1.23: downloaded when the
+    /// reader chooses it in Settings ▸ Speech, and open to anyone. The revision and digests are
+    /// those 0.1.23 pinned, checked against Gradium's files on 31 December 2026.
+    /// </summary>
+    public static PhononSpeechModel Larger { get; } = new("phonon-31m-en", "92741c5b07d085ff840e26fea8ce43110b87852f",
+        "Apache-2.0", Gated: false,
+        [
+            new("config.json", 4_634, "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"),
+            new("tokenizer.json", 277_967, "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"),
+            new("model.q8.gguf", 64_512_352, "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"),
+            new("default-voice.safetensors", 256_136, "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"),
+        ]);
+
+    // The carried model's own, by the names the rest of the application asks for.
+    public static string LicenceName => Carried.LicenceName;
+    public static string Licence => Carried.Licence;
+    public static IReadOnlyList<ModelAsset> Assets => Carried.Assets;
+    public static long TotalBytes => Carried.TotalBytes;
+
+    /// <summary>The reader's own copy of the carried model: where a download from the application and tools/setup-phonon.sh put it.</summary>
+    public static string DefaultDirectory => Carried.DefaultDirectory;
 
     /// <summary>The folder beside the application in which a release carries the model and its voices.</summary>
-    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, ModelName);
+    public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, Carried.Name);
+
+    /// <summary>Whether the carried model is installed in <paramref name="directory"/> (<see cref="PhononSpeechModel.IsInstalled"/>).</summary>
+    public static bool IsInstalled(string directory) => Carried.IsInstalled(directory);
+
+    /// <summary>
+    /// The model folder the settings come to. A folder they name is used when it holds a model,
+    /// whichever that is; else the larger model when it is chosen and installed whole; else the
+    /// carried one (<see cref="Locate"/>). What was asked for and is missing is said, and never
+    /// leaves the reader without a voice while there is one.
+    /// </summary>
+    public static PhononModelChoice Choose(RailNarratorSettings settings, string? largerDirectory = null, string? own = null, string? bundled = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        string carried = Locate(own, bundled);
+        string? missing = null;
+        if (settings.PhononModelDirectory is { Length: > 0 } named)
+        {
+            if (HoldsAModel(named)) return new(named, null);
+            missing = $"The voice model's folder named in the settings file ('{named}') does not hold a whole model";
+        }
+        else if (settings.PhononModelId == Larger.Name)
+        {
+            string larger = largerDirectory ?? Larger.DefaultDirectory;
+            if (Larger.IsInstalled(larger)) return new(larger, null);
+            missing = "The larger voice model is chosen, but its files are not all there";
+        }
+        return new(carried, missing is null || !IsInstalled(carried) ? null
+            : missing + ", so Phonon speaks with the small one. Choose the voice model again in Settings ▸ Speech.");
+    }
+
+    /// <summary>The model the settings name, whether or not it is installed; null for a folder of the reader's own.</summary>
+    public static PhononSpeechModel? Named(RailNarratorSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.PhononModelDirectory is not { Length: > 0 } named)
+            return settings.PhononModelId == Larger.Name ? Larger : Carried;
+        return Same(named, Larger.DefaultDirectory) ? Larger : Same(named, Carried.DefaultDirectory) ? Carried : null;
+
+        static bool Same(string a, string b)
+            => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.GetFullPath(b),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    /// <summary>What Phonon's library needs to open a folder. Any of Gradium's models, with whichever voices.</summary>
+    private static bool HoldsAModel(string directory)
+        => new[] { "config.json", "tokenizer.json", "model.q8.gguf" }.All(f => File.Exists(Path.Combine(directory, f)));
 
     /// <summary>
     /// The model folder to use when no setting names one: the reader's own when it holds the
@@ -46,15 +199,6 @@ public static class PhononModel
         bundled ??= BundledDirectory;
         return IsInstalled(own) || !IsInstalled(bundled) ? own : bundled;
     }
-
-    /// <summary>The model's own files: name, size, SHA-256.</summary>
-    public static IReadOnlyList<(string File, long Bytes, string Sha256)> ModelFiles { get; } =
-    [
-        new("config.json", 4_314, "29bc9fd62463aca416dfbccb9401795b4e48aa132860d62454992930ac2b36b1"),
-        new("tokenizer.json", 275_519, "6f96d721c7f5c279af1cc91e986015b67d65b92048dd508d2a441c3b564f2f0f"),
-        new("model.q8.gguf", 14_625_440, "7cb8106a65d662086a93111cc144b01daee5d264626bb481aa788f699f370183"),
-        new("default-voice.safetensors", 256_136, "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"),
-    ];
 
     /// <summary>The 25 British and American English voices, Maeve (the default) among them.</summary>
     public static IReadOnlyList<PhononVoice> Voices { get; } =
@@ -86,36 +230,6 @@ public static class PhononModel
         new("Bryony", "voices/gfP44RlHwr2kEwk7.safetensors", "bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b", "en-gb", "female"),
     ];
 
-    private const long VoiceBytes = 256_136;
-
-    /// <summary>Every file to download, as assets the <see cref="ModelDownloader"/> fetches and verifies, into the model folder.</summary>
-    public static IReadOnlyList<ModelAsset> Assets { get; } =
-    [
-        .. ModelFiles.Select(f => new ModelAsset(
-            Id: ModelName + "/" + f.File,
-            Description: "Phonon " + ModelName + ": " + f.File,
-            Url: $"{Hub}/{ModelName}/resolve/{ModelRevision}/{f.File}",
-            Revision: "gradium/" + ModelName + " @ " + ModelRevision,
-            Bytes: f.Bytes, Sha256: f.Sha256, Licence: LicenceName, Required: false, FileName: f.File) { Gated = true }),
-        .. Voices.Select(v => new ModelAsset(
-            Id: "phonon-voice/" + v.Name,
-            Description: $"Phonon voice {v.Name} ({v.Locale})",
-            Url: $"{Hub}/phonon-voices/resolve/{VoicesRevision}/{v.CatalogPath}",
-            Revision: "gradium/phonon-voices @ " + VoicesRevision,
-            Bytes: VoiceBytes, Sha256: v.Sha256, Licence: VoicesLicenceName, Required: false,
-            FileName: Path.Combine("voices", v.Name + ".safetensors"))),
-    ];
-
-    public static long TotalBytes => Assets.Sum(a => a.Bytes);
-
-    /// <summary>
-    /// Whether the model is installed in <paramref name="directory"/>: every file present, and the
-    /// voice list, which is written last. Presence only; the download verifies each file.
-    /// </summary>
-    public static bool IsInstalled(string directory)
-        => File.Exists(Path.Combine(directory, "voices.tsv"))
-           && Assets.All(a => File.Exists(Path.Combine(directory, a.FileName)));
-
     /// <summary>The voice list the provider reads (<c>voices.tsv</c>: name, locale, gender), written atomically.</summary>
     public static void WriteVoiceIndex(string directory)
     {
@@ -124,32 +238,5 @@ public static class PhononModel
         string path = Path.Combine(directory, "voices.tsv"), temp = path + ".part";
         File.WriteAllText(temp, text.ToString(), new UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
-    }
-
-    /// <summary>
-    /// Downloads and verifies every file into <paramref name="directory"/>, then writes the voice
-    /// list. Files already there and verified are kept; nothing is fetched without the caller asking.
-    /// </summary>
-    /// <param name="hubToken">Where the gated model's token comes from; the environment when not given.</param>
-    public static async Task InstallAsync(string directory, HttpClient? http = null,
-        IProgress<(int Done, int Total, DownloadProgress File)>? progress = null, CancellationToken ct = default,
-        Func<string?>? hubToken = null)
-    {
-        Directory.CreateDirectory(Path.Combine(directory, "voices"));
-        var downloader = new ModelDownloader(directory, http, hubToken);
-        try
-        {
-            int done = 0;
-            foreach (var asset in Assets)
-            {
-                ct.ThrowIfCancellationRequested();
-                int index = done;
-                await downloader.DownloadAsync(asset,
-                    new Progress<DownloadProgress>(p => progress?.Report((index, Assets.Count, p))), ct).ConfigureAwait(false);
-                done++;
-            }
-        }
-        finally { downloader.Dispose(); }
-        WriteVoiceIndex(directory);
     }
 }
