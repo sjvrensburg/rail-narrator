@@ -49,6 +49,11 @@
   </provides>
 
   <releases>
+    <release version="0.1.29" date="2026-12-31">
+      <description>
+        <p>Messages are cards over the corner of the page, where they are harder to miss: questions and failures stay until they are closed. A model download or an audiobook export can be stopped from its card.</p>
+      </description>
+    </release>
     <release version="0.1.28" date="2026-12-31">
       <description>
         <p>A larger, higher-quality voice model can be chosen and downloaded in Settings. A note deleted in another PDF program is removed here too when that is certain, and asked about when it is not.</p>
