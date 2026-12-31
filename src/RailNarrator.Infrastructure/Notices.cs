@@ -184,15 +184,27 @@ public sealed class NoticeBoard(Func<TimeSpan, Action, IDisposable> after, Func<
     {
         ArgumentNullException.ThrowIfNull(notice);
         if (!notice.Passes || notice.Timer is not null || !Shown.Contains(notice)) return;
-        notice.Timer = after(TimeToRead(notice.Text), () =>
+        IDisposable? timer = null;
+        timer = after(TimeToRead(notice.Text), () =>
         {
-            if (notice.Timer is null) return;   // held, or gone, while the call was on its way
-            notice.Timer.Dispose();
+            if (timer is null || notice.Timer != timer) return;   // held, begun again or gone while the call was on its way
+            timer.Dispose();
             notice.Timer = null;
             // An outcome is news when the reader comes back to the window.
             if (canBeSeen?.Invoke() ?? true) Remove(notice);
             else Release(notice);
         });
+        notice.Timer = timer;
+    }
+
+    /// <summary>The reader is back at the cards: what waited for them has its whole time from now, not what was left of a round.</summary>
+    public void SeenAgain()
+    {
+        foreach (var notice in Shown.Where(n => n.Timer is not null).ToList())
+        {
+            Hold(notice);
+            Release(notice);
+        }
     }
 
     private void Remove(Notice notice)

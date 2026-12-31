@@ -63,6 +63,28 @@ public sealed class NoticeBoardTests
     }
 
     [Fact]
+    public void ACardThatWaited_HasItsWholeTimeOnceTheReaderIsBack()
+    {
+        var pointedAt = new Notice("pointed at", NoticeKind.Done);
+        _board.Show(new("saved", NoticeKind.Done));
+        _board.Show(new("failed", NoticeKind.Error));
+        _board.Show(pointedAt);
+        _board.Hold(pointedAt);
+        _seen = false;
+        PassTime();
+        var due = _timers.Single(t => t.Live);   // the round it is waiting in, which may end at once
+
+        _seen = true;
+        _board.SeenAgain();
+        due.Fire();
+        Assert.Equal(["saved", "failed", "pointed at"], Texts);
+        Assert.Equal(NoticeBoard.TimeToRead("saved"), Assert.Single(_timers, t => t.Live).Time);
+
+        PassTime();
+        Assert.Equal(["failed", "pointed at"], Texts);
+    }
+
+    [Fact]
     public void ATimerThatWasOnItsWay_DoesNotCloseACardNowPointedAt()
     {
         var card = new Notice("saved", NoticeKind.Done);

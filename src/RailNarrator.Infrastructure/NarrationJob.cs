@@ -251,7 +251,13 @@ public static class AudiobookExporter
             }
             catch (Exception) when (!process.HasExited)
             {
-                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    // Windows does not delete a file that is still open in ffmpeg.
+                    process.WaitForExit(5000);
+                }
+                catch (InvalidOperationException) { }
                 throw;
             }
             catch (IOException)
