@@ -69,15 +69,15 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// <summary>
     /// Phonon's library and model folder: the settings; else, for the library, the one beside the
     /// application (a release carries it there) or the setup script's; and for the model and its
-    /// voices, the reader's own folder when it holds them, else the one a release carries beside
-    /// the application (<see cref="PhononModel.BundledDirectory"/>).
+    /// voices, the one the reader chose, the reader's own copy of the small one, or the one a
+    /// release carries beside the application (<see cref="PhononModel.Choose"/>).
     /// </summary>
     public static (string Library, string Model) PhononPaths(RailNarratorSettings settings)
     {
         string installed = Path.Combine(XdgPaths.Data, "phonon");
         string beside = Path.Combine(AppContext.BaseDirectory, PhononTtsProvider.LibraryFileName);
         string library = settings.PhononLibraryPath ?? (File.Exists(beside) ? beside : Path.Combine(installed, PhononTtsProvider.LibraryFileName));
-        return (library, settings.PhononModelDirectory ?? PhononModel.Locate());
+        return (library, PhononModel.Choose(settings).Directory);
     }
 
     /// <summary>
@@ -147,6 +147,12 @@ public sealed class ServiceRegistry : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<string> AddedVoicesAtStart { get; init; } = [];
 
+    /// <summary>The model folder Phonon was built with: another one is used after a restart.</summary>
+    public string? PhononModelAtStart { get; init; }
+
+    /// <summary>Why Phonon does not speak with the voice model the settings ask for, for the reader; null when it does.</summary>
+    public string? VoiceModelProblem { get; init; }
+
     /// <summary>
     /// The added voices Phonon's library did not take, each with its reason, for the reader. Asking
     /// starts the speech model, so not on the UI thread. Empty when Phonon is not the engine in use:
@@ -199,6 +205,9 @@ public sealed class ServiceRegistry : IAsyncDisposable
         // Phonon (ADR-0009), registered when its runtime and model are installed; with the voices the
         // reader added (ADR-0022), each given to the library by file once the model is open.
         var (phononLibrary, phononModel) = PhononPaths(settings);
+        string? voiceModelProblem = SpeechProviderIds.Resolve(settings.SpeechProviderId) == PhononTtsProvider.Id
+            ? PhononModel.Choose(settings).Problem : null;
+        if (voiceModelProblem is not null) notes.Add(voiceModelProblem);
         var addedVoices = new AddedVoiceStore();
         IReadOnlyList<string> addedVoiceIds = [];
         PhononTtsProvider? phonon = null;
@@ -454,6 +463,8 @@ public sealed class ServiceRegistry : IAsyncDisposable
             SegmentResolver = segmentResolver,
             StartupNotes = notes,
             AddedVoicesAtStart = addedVoiceIds,
+            PhononModelAtStart = phononModel,
+            VoiceModelProblem = voiceModelProblem,
             Phonon = phonon,
             LayoutSummary = backend.Capabilities.Classes.Count > 0
                 ? $"{LayoutModelName(backend.AnalyzerId)} on {backend.ResolvedDevice.Description}"

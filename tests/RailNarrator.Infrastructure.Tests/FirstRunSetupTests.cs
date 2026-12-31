@@ -104,7 +104,7 @@ public sealed class FirstRunSetupTests : IDisposable
         var downloads = FirstRunSetup.Downloads(everything, Read());
 
         Assert.Equal(3, downloads.Count);
-        Assert.True(downloads[0].Phonon);
+        Assert.Equal(PhononModel.Carried, downloads[0].Phonon);
         Assert.Equal(PhononModel.TotalBytes, downloads[0].Bytes);
         Assert.Equal("huggingface.co", downloads[0].Host);
         Assert.Equal([ModelManifest.Layout], downloads[1].Assets);

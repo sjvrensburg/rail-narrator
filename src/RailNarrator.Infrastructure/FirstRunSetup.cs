@@ -26,8 +26,8 @@ public enum SetupVoice { None, Phonon }
 public sealed record SetupChoices(SetupVoice Voice, bool LayoutModel, bool FormulaModel);
 
 /// <summary>One line of what will be downloaded: what it is, how big, under which licence, from where.</summary>
-/// <param name="Phonon">Phonon's files go to its own folder through <see cref="PhononModel.InstallAsync"/>.</param>
-public sealed record SetupDownload(string Name, long Bytes, string Licence, string Host, IReadOnlyList<ModelAsset> Assets, bool Phonon = false)
+/// <param name="Phonon">The Phonon model these files are; they go to a folder of its own through <see cref="PhononSpeechModel.InstallAsync"/>.</param>
+public sealed record SetupDownload(string Name, long Bytes, string Licence, string Host, IReadOnlyList<ModelAsset> Assets, PhononSpeechModel? Phonon = null)
 {
     public string HumanSize => $"{Bytes / 1_000_000.0:F0} MB";
 }
@@ -107,8 +107,7 @@ public static class FirstRunSetup
         ArgumentNullException.ThrowIfNull(state);
         var list = new List<SetupDownload>();
         if (choices.Voice == SetupVoice.Phonon && state.PhononRuntime && !state.PhononModel)
-            list.Add(new SetupDownload("Phonon speech model and 25 voices", PhononModel.TotalBytes, PhononModel.Licence,
-                Host(PhononModel.Assets[0]), PhononModel.Assets, Phonon: true));
+            list.Add(Phonon(PhononModel.Carried, "Phonon speech model and 25 voices"));
         if (choices.LayoutModel && !state.LayoutModel) list.Add(One("Layout model (PP-DocLayoutV4)", ModelManifest.Layout));
         if (choices.FormulaModel && !state.FormulaModel)
         {
@@ -121,6 +120,10 @@ public static class FirstRunSetup
 
         static SetupDownload One(string name, ModelAsset asset) => new(name, asset.Bytes, asset.Licence, Host(asset), [asset]);
     }
+
+    /// <summary>A Phonon model with its voices, as one download.</summary>
+    public static SetupDownload Phonon(PhononSpeechModel model, string name)
+        => new(name, model.TotalBytes, model.Licence, Host(model.Assets[0]), model.Assets, model);
 
     private static string Host(ModelAsset asset)
         => Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) ? uri.Host : asset.Url;
@@ -160,11 +163,11 @@ public static class FirstRunSetup
             var download = downloads[i];
             int index = i;
             long start = before;
-            if (download.Phonon)
+            if (download.Phonon is { } phonon)
             {
                 // Its files are reported one at a time: the bytes of those already done are added up here.
                 long[] sizes = [.. download.Assets.Select(a => a.Bytes)];
-                await PhononModel.InstallAsync(phononDirectory, http,
+                await phonon.InstallAsync(phononDirectory, http,
                     new SynchronousProgress<(int Done, int Total, DownloadProgress File)>(p =>
                         progress?.Report(new SetupProgress(download.Name, index, downloads.Count,
                             start + sizes.Take(p.Done).Sum() + Math.Min(p.File.BytesReceived, sizes[Math.Min(p.Done, sizes.Length - 1)]),
@@ -186,10 +189,10 @@ public static class FirstRunSetup
             progress?.Report(new SetupProgress(download.Name, index, downloads.Count, before, total, "complete"));
         }
     }
+}
 
-    /// <summary>Reports on the calling thread, in order: the bytes of a whole set-up must not go backwards.</summary>
-    private sealed class SynchronousProgress<T>(Action<T> report) : IProgress<T>
-    {
-        public void Report(T value) => report(value);
-    }
+/// <summary>Reports on the calling thread, in order: the bytes of several files must not go backwards.</summary>
+internal sealed class SynchronousProgress<T>(Action<T> report) : IProgress<T>
+{
+    public void Report(T value) => report(value);
 }

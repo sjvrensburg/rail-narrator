@@ -14,15 +14,30 @@ Narrator can use it instead, with the same 25 voices.
 The difference is small on ordinary prose: over 25 passages of a paper, the maintainer could barely
 tell them apart. On a slow or busy computer the larger model may keep you waiting after a click.
 
-There is no button for this yet. You make a folder for the larger model and name it in the settings
-file. It runs on your computer, as the one that comes with Rail Narrator does.
+It runs on your computer, as the one that comes with Rail Narrator does.
 
-If you used Rail Narrator 0.1.23 or earlier and downloaded the Phonon speech model from its menu, you
-may have the folder already (`phonon-31m-en`, where step 1 puts it). Then only step 2 is left.
+## In Settings (0.1.28 and later)
 
-## 1. Make the folder
+In *Settings* ▸ *Speech*, set *Voice model* to *Larger: higher quality* and press *Download* (71 MB with
+its voices, from Hugging Face; no account is needed). Restart when it is done. To go back, choose
+*Small*: nothing is downloaded or removed, and speech already made with either model is kept.
 
-### Linux
+Your voice stays the one you chose, and voices you added are kept. Each passage is spoken afresh the
+first time, because it is another model's speech. A narration saved with a document plays as it was
+recorded; save it again to hear it in the new model.
+
+If you already have the larger model, from the steps below or from Rail Narrator 0.1.23 or earlier,
+there is nothing to download.
+
+## By hand (0.1.24 to 0.1.27)
+
+These versions have no such setting. You make a folder for the larger model and name it in the settings
+file. If you used Rail Narrator 0.1.23 or earlier and downloaded the Phonon speech model from its menu,
+you may have the folder already (`phonon-31m-en`, where step 1 puts it). Then only step 2 is left.
+
+### 1. Make the folder
+
+#### Linux
 
 These commands make `~/.local/share/rail-narrator/phonon/phonon-31m-en` and download the model's four
 files into it (65 MB, from Hugging Face; no account is needed):
@@ -49,7 +64,7 @@ From the archive, in the folder you unpacked:
 cp -r usr/lib/rail-narrator/phonon-6.8m-en/voices* "$model/"
 ```
 
-### Windows
+#### Windows
 
 1. In File Explorer's address bar, open `%LOCALAPPDATA%\rail-narrator`. Make a folder `phonon` in it,
    and in that a folder `phonon-31m-en`.
@@ -62,7 +77,7 @@ Do not put the new folder inside Rail Narrator's own: an update replaces what is
 
 The folder now holds the four files, `voices.tsv` and `voices`.
 
-## 2. Name it in the settings file
+### 2. Name it in the settings file
 
 Close Rail Narrator and open its settings file in a text editor:
 `~/.config/rail-narrator/settings.json` on Linux, `%APPDATA%\rail-narrator\settings.json` on Windows.
@@ -78,15 +93,11 @@ with `/`:
   "PhononModelDirectory": "C:/Users/you/AppData/Local/rail-narrator/phonon/phonon-31m-en",
 ```
 
-Start Rail Narrator again. Your voice stays the one you chose, and voices you added are kept. Each
-passage is spoken afresh the first time, because it is another model's speech. A narration saved
-with a document plays as it was recorded; save it again to hear it in the new model.
-
-*Settings* ▸ *Speech* still describes the model that comes with Rail Narrator, whichever is in use. If
+Start Rail Narrator again. In these versions *Settings* ▸ *Speech* still describes the model that comes with Rail Narrator, whichever is in use. If
 Rail Narrator says that no voice is installed, the path or the folder's contents are not right: check
 them against step 1 rather than downloading from the menu, which would put the smaller model's files in
 that folder.
 
-## Going back
+### Going back
 
 Close Rail Narrator, set the line to `"PhononModelDirectory": null,` and start it again.

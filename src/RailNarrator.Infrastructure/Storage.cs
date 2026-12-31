@@ -130,7 +130,13 @@ public sealed record RailNarratorSettings
     /// <summary>Phonon's C library; defaults to the one beside the application, then the setup script's.</summary>
     public string? PhononLibraryPath { get; init; }
 
-    /// <summary>Phonon's model folder; defaults to the setup script's.</summary>
+    /// <summary>
+    /// Phonon's voice model: <c>phonon-31m-en</c>, the larger one the reader downloads
+    /// (<see cref="PhononModel.Larger"/>), or null for the one a release carries, as an id not known is read.
+    /// </summary>
+    public string? PhononModelId { get; init; }
+
+    /// <summary>A model folder named by hand, used before <see cref="PhononModelId"/> when it holds a model.</summary>
     public string? PhononModelDirectory { get; init; }
 
     /// <summary>The Phonon voice; Maeve (British English) when not chosen.</summary>
