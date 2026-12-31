@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         _viewModel.RestartRequested += Restart;
         _viewModel.PageRequested += page => Surface.ShowPageFromTop(page);
         NoticesHost.FocusLeft += () => Surface.Focus();
+        Activated += (_, _) => _viewModel.Notices.SeenAgain();
         SetUpSidebar();
         SetUpNoteCard();
         SetUpFileDrop();

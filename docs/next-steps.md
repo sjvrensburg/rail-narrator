@@ -1,7 +1,8 @@
 # Next steps and open decisions
 
-Handover note, 31 December 2026, not released yet: messages are cards over the page, as RailReader2's
-(`feat/message-cards`, `status.md` item 170). Open: a screen reader, and Windows.
+Handover note, 31 December 2026, 0.1.29 (`docs/releases/v0.1.29.md`): messages are cards over the page,
+as RailReader2's (PR #170, `status.md` item 170). Open: a screen reader, Windows, and a real playback
+error's card.
 
 Handover note, 31 December 2026, 0.1.28 (`docs/releases/v0.1.28.md`):
 

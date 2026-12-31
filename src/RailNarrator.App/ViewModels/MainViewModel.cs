@@ -285,7 +285,12 @@ public sealed partial class MainViewModel : ViewModelBase, IAsyncDisposable
     public bool IsLoading
     {
         get => _isLoading;
-        private set { if (Set(ref _isLoading, value)) RefreshCommands(); }
+        private set
+        {
+            if (!Set(ref _isLoading, value)) return;
+            RefreshCommands();
+            if (!value) Notices.SeenAgain();   // from under the loading veil
+        }
     }
 
     /// <summary>The file being opened, by name.</summary>

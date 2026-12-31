@@ -312,6 +312,26 @@ public sealed class SavedNarrationTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExportStoppedPartway_LeavesNoPartOfAFile_AndTheEarlierAudiobook()
+    {
+        if (AudiobookExporter.FindFfmpeg() is null) return;
+        var plan = Paper();
+        string path = Path.Combine(_dir, "paper.narration");
+        await using var tts = new FakeTtsProvider();
+        await NarrationJob.RunAsync(plan, "paper.pdf", path, Engines(tts));
+        using var saved = SavedNarration.TryOpen(path, plan.Header.Extraction.DocumentContentHash, out _);
+        string book = Path.Combine(_dir, "paper.m4b");
+        await File.WriteAllTextAsync(book, "the earlier one");
+        using var stop = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AudiobookExporter.ExportAsync(saved!, "t", null, book,
+            new SynchronousProgress<(int Done, int Total)>(_ => stop.Cancel()), stop.Token));
+
+        Assert.Equal([book], Directory.GetFiles(_dir, "*.m4b"));
+        Assert.Equal("the earlier one", await File.ReadAllTextAsync(book));
+    }
+
+    [Fact]
     public async Task WithoutFfmpeg_TheExportSaysWhatIsMissing()
     {
         var plan = Paper();
