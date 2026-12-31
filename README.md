@@ -111,9 +111,9 @@ restart. Add only a voice made from a recording you have the right to use.
 
 **A higher-quality voice model.** Phonon's voices speak through a small model, chosen because it answers
 quickly. Gradium's larger one has the same voices, is a 71 MB download and may be used commercially:
-*Settings* ▸ *Speech* ▸ *Voice model*, in versions after 0.1.27.
+*Settings* ▸ *Speech* ▸ *Voice model*, in 0.1.28 and later.
 [Using the higher-quality voice model](docs/voice-model.md) says how the two compare, and how to set it
-up by hand in 0.1.27.
+up by hand in earlier versions.
 
 **A speech server instead of a model on this computer.** Any server that answers OpenAI's
 `/v1/audio/speech` can be the voice: OpenAI itself, or one on your own machine or network. In

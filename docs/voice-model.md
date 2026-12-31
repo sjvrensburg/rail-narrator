@@ -16,7 +16,7 @@ tell them apart. On a slow or busy computer the larger model may keep you waitin
 
 It runs on your computer, as the one that comes with Rail Narrator does.
 
-## In Settings (versions after 0.1.27)
+## In Settings (0.1.28 and later)
 
 In *Settings* ▸ *Speech*, set *Voice model* to *Larger: higher quality* and press *Download* (71 MB with
 its voices, from Hugging Face; no account is needed). Restart when it is done. To go back, choose
