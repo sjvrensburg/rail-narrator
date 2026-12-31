@@ -29,7 +29,8 @@ machine was busy.
   as before.
 - **A reader's own copy of the 31m** (`phonon/phonon-31m-en` in the data directory, from an
   earlier download or `tools/setup-phonon.sh`) is no longer looked for; `PhononModelDirectory`
-  in settings still names any model folder, the 31m among them. Every cached clip is spoken
+  in settings still names any model folder, the 31m among them (the reader's steps:
+  `docs/voice-model.md`). Every cached clip is spoken
   again once, since the model is in the audio's revision.
 
 ## Measured

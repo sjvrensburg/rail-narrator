@@ -43,7 +43,7 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": ["Linux", "Windows"],
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "softwareVersion": "0.1.18",
+    "softwareVersion": "0.1.27",
     "license": "https://opensource.org/licenses/MIT",
     "author": { "@type": "Person", "name": "Stéfan Janse van Rensburg" },
     "codeRepository": "https://github.com/sjvrensburg/rail-narrator"
@@ -129,7 +129,8 @@
       <figcaption>
         57 seconds, with sound. Recorded from version 0.1.20 as installed. The cuts, the zooms
         and the captions under the window were added afterwards; what the application shows
-        and says was not changed. The second document is
+        and says was not changed. Its voice is Maeve on the speech model carried then; the
+        recordings below have the smaller one carried now. The second document is
         Vaswani et al., &ldquo;Attention Is All You Need&rdquo; (2017), arXiv:1706.03762.
       </figcaption>
     </figure>
@@ -200,7 +201,8 @@
 
         <p class="player__foot">
           The sample: <a href="samples/smoothing-note.pdf">smoothing-note.pdf</a>, written for this
-          page. <a href="#how-made">How these recordings were made</a>.
+          page. <a href="#how-made">How these recordings were made</a>. These are the voices as
+          installed; you can switch to a <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/voice-model.md">higher-quality voice model</a>.
         </p>
       </div>
     </div>
@@ -238,14 +240,14 @@
       <article class="reading reading--para">
         <h3>The formula model</h3>
         <p class="reading__what">Reads the equation symbol by symbol. 594&nbsp;MB, runs on your computer and sends nothing out.</p>
-        <button type="button" class="mini-play needs-js" data-src="samples/eq1-formula.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:13</span></button>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-formula.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:15</span></button>
         <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> y hat sub t plus one equals lambda y sub t plus the quantity one minus lambda, end quantity, y hat sub t</blockquote>
       </article>
       <article class="reading reading--para">
         <h3>A language model</h3>
         <p class="reading__what">Says what the maths means, in the paper&rsquo;s own terms. Claude (here) or OpenAI with a key from your account, or a model on your own computer.</p>
-        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:13</span></button>
-        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> next period&rsquo;s forecast, y hat, takes lambda times this period&rsquo;s observation plus one minus lambda times this period&rsquo;s forecast.</blockquote>
+        <button type="button" class="mini-play needs-js" data-src="samples/eq1-claude.mp3"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play <span class="mini-play__time">0:14</span></button>
+        <blockquote><span class="lead-in">The forecast for the next period is a weighted average of the newest observation and the previous forecast:</span> next period&rsquo;s forecast, y hat, is lambda times today&rsquo;s observation plus one minus lambda times today&rsquo;s forecast.</blockquote>
       </article>
     </div>
 
@@ -344,7 +346,7 @@
       </div>
       <div class="feature" data-reveal>
         <h3>Voices</h3>
-        <p><strong>Phonon</strong> comes with Rail Narrator: fast, with 25 British and American voices. Or any speech server that answers OpenAI&rsquo;s speech route can read: OpenAI itself, or Kokoro on your own machine. Phonon&rsquo;s speech model is for non-commercial use (<a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>); for commercial use, read with a speech server.</p>
+        <p><strong>Phonon</strong> comes with Rail Narrator: fast, with 25 British and American voices. Or any speech server that answers OpenAI&rsquo;s speech route can read: OpenAI itself, or Kokoro on your own machine. Phonon&rsquo;s speech model is for non-commercial use (<a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>); for commercial use, read with a speech server, or with Gradium&rsquo;s larger, <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/voice-model.md">higher-quality model</a>: the same voices, Apache 2.0, a free 65&nbsp;MB download that you set up by hand.</p>
       </div>
       <div class="feature" data-reveal>
         <h3>Word timing that is measured</h3>
@@ -490,9 +492,10 @@
       <p>
         The sample note was written for this page and typeset with LaTeX. Each recording is the
         file Rail Narrator saved with <code>rail-narrator narrate smoothing-note.pdf</code>,
-        with the version as released, which brings its voice, layout model (PP-DocLayoutV4) and
-        word aligner: 0.1.18 for the recordings with Claude, 0.1.17 for the others, whose
-        reading 0.1.18 does not change. The formula model read the equations where it is named, and Claude
+        with version 0.1.27 as released, which brings its voices, layout model (PP-DocLayoutV4)
+        and word aligner. The voices speak through the small model it comes with; you can
+        <a href="https://github.com/sjvrensburg/rail-narrator/blob/main/docs/voice-model.md">switch to
+        Gradium&rsquo;s larger, higher-quality one</a>. The formula model read the equations where it is named, and Claude
         (<code>claude-opus-5-5</code>) where it is named, asked afresh for each voice, so the
         voices word the maths differently. For the web its audio
         was brought to one loudness (&minus;16&nbsp;LUFS, so that changing voice does not change

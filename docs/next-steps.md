@@ -19,7 +19,8 @@ lookahead no longer prepares passages already read, and Avalonia is at 12.2.2 (P
 RailReaderCore is at 0.107.1 with PDFium 162 (PR #161, item 162, ADR-0001). Open: Windows, and Acrobat
 with a PDF written here; most of
 the window under Avalonia 12.2; two pages of the papers measured lose a clause to the layout
-model's boxes (read again with Core 0.108.0); and the website's samples still speak with
+model's boxes (read again with Core 0.108.0). The website's samples were made again with 0.1.27 and
+phonon-6.8m-en on 30 December 2026 (`status.md` item 168); its film is still 0.1.20's, with
 phonon-31m-en.
 
 Handover note, 16 December 2026, released as 0.1.24 (`docs/releases/v0.1.24.md`): a release
@@ -395,24 +396,12 @@ In rough priority order:
   a second server slot for the transcription.
 - **Proof-read a sample of rule readings against the printed equations**, symbol by symbol. So
   far they have been checked only for leftover notation.
-- **Identify the flaky Audio test.** It failed once in a full-solution run while the LLM was
-  busy on the same machine, then passed four times. On 2026-11-19 the Audio suite passed 40 times
-  out of 40 on the reference machine with one and a half busy loops per core, so plain CPU
-  starvation does not bring it out. Next time it fails, keep the test's name and message; if it
-  must be hunted, try memory pressure or the LLM server running, which is what was different.
-  Settled on 2026-11-27 (`status.md` item 120): `EngineLockingTests.StateEvents_AreRaisedOutsideTheEngineLock`
-  failed once on the Windows runner for 0.1.7 ("Buffering was raised while the engine lock was
-  held"). That Buffering is raised outside the lock; the test's probe waited on the thread pool from
-  a handler that already blocked a pool thread. The probe now has a thread of its own.
-  Also on 2026-11-23, `NarrationCoordinatorTests.APassageLongerThanTheProviderAccepts_IsSpokenInPieces_AsOneClip`
-  failed once in a full-solution run and passed in ten runs of its suite alone; its message was
-  not kept either. A guess to check: the load and the Play each prepare the passage under their
-  own generation, so the fake engine may record the pieces twice.
-  A candidate since 2026-11-23: `EngineLockingTests.SeeksRacingClipTransitions_DoNotDeadlock` ran
-  into its 60 s deadline once in a full-solution run with a load average of 11, then passed three
-  isolated runs. The message was lost again, but reaching the deadline means the UI thread kept
-  ticking and the transitions fell short: the reading stopped advancing, or was slowed more than
-  eightfold. Run it in a loop under that load and keep the count of transitions it reports.
+- **Flaky tests: the two that were unexplained are settled** (2026-12-30; `status.md`, *Verified by
+  tests*). Each was looped on the code of its day and on today's. Another failure of either is a new
+  fault: keep its message.
+  `EngineLockingTests.StateEvents_AreRaisedOutsideTheEngineLock` was settled on 2026-11-27
+  (`status.md` item 120): the test's probe waited on the thread pool from a handler that already
+  blocked a pool thread, and now has a thread of its own.
   On Windows CI, a Pdf test twice read a fixture's text as NUL characters (2026-11-24 and
   2026-11-26). The cause is DirectWrite losing the fixture PDF's glyph-to-Unicode table in Skia's
   writer, and the fixture now writes such a PDF again (`status.md` item 119). If it comes back,
